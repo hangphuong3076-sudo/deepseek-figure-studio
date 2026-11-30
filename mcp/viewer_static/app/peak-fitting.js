@@ -83,6 +83,27 @@
     var refs = global.FigPresets.peakReferences();
     var xReverse = chart.characterization.x_reverse === true;
     var templates = refs.templates.filter(function (item) { return item.technique === technique; });
+    var region = (chart.data.source_info && chart.data.source_info.block &&
+      chart.data.source_info.block.label) || chartEl.name || "";
+    var MANUAL_TEMPLATE = "__manual__";
+    function normalizeRegion(value) {
+      return String(value || "").toLowerCase().replace(/\s+/g, "");
+    }
+    function xpsRegionMatch(template, value) {
+      var target = normalizeRegion(template.region);
+      var current = normalizeRegion(value);
+      if (!target || !current) return false;
+      if (target === "m2p") return /^(fe|co|ni|mn|cu)2p(?:\d|$)/.test(current);
+      return current === target ||
+        (current.indexOf(target) === 0 && /[\d/]/.test(current.charAt(target.length)));
+    }
+    var isC1s = technique === "xps" && xpsRegionMatch({ region: "C 1s" }, region);
+    var suggested = technique === "xps"
+      ? templates.find(function (item) { return xpsRegionMatch(item, region); })
+      : templates.find(function (item) {
+        return region && new RegExp(item.id.indexOf("raman") === 0 ? "raman" :
+          item.id.split("-")[1], "i").test(region);
+      });
     var body = node("div", { className: "peak-fit-layout", "data-testid": "peak-fit-dialog" });
     var controls = node("div", { className: "peak-fit-controls" });
     var right = node("div", { className: "peak-fit-right" });
@@ -95,25 +116,33 @@
     }));
     var nPoints = valueInput(5, 1, 1);
     var templateSelect = node("select", { "data-testid": "peak-fit-template" });
+    if (technique === "xps") {
+      templateSelect.appendChild(node("option", { value: MANUAL_TEMPLATE,
+        text: "不使用模板（手动添加组分）" }));
+    }
     templates.forEach(function (item) {
       templateSelect.appendChild(node("option", { value: item.id, text: item.name || item.id }));
     });
-    var region = (chart.data.source_info && chart.data.source_info.block &&
-      chart.data.source_info.block.label) || chartEl.name || "";
-    var suggested = templates.find(function (item) {
-      return region && new RegExp(item.id.indexOf("raman") === 0 ? "raman" :
-        item.id.split("-")[1], "i").test(region);
-    });
     if (suggested) templateSelect.value = suggested.id;
+    else if (technique === "xps") templateSelect.value = MANUAL_TEMPLATE;
     var material = node("input", { type: "text", placeholder: "材料描述（可选）" });
     var chargeSelect = node("select", { "data-testid": "peak-fit-charge" });
+    var chargeSource = node("select", { "data-testid": "peak-fit-charge-source" });
     var chargeOn = node("input", { type: "checkbox", "data-testid": "peak-fit-charge-on" });
     var chargeMeasured = valueInput(Math.max.apply(null, table.x));
     chargeMeasured.setAttribute("data-testid", "peak-fit-charge-measured");
     var chargeTarget = valueInput(284.8);
     chargeTarget.setAttribute("data-testid", "peak-fit-charge-target");
+    var manualDelta = valueInput(0);
+    manualDelta.setAttribute("data-testid", "peak-fit-manual-delta");
+    var manualDeltaField = field("手动 Δ (eV)", manualDelta);
+    manualDeltaField.hidden = true;
     var chargeDelta = node("span", { className: "peak-fit-charge-delta",
       "data-testid": "peak-fit-charge-delta" });
+    var chargeNote = node("div", { className: "peak-fit-charge-note",
+      "data-testid": "peak-fit-charge-note" });
+    var chargeWarning = node("div", { className: "peak-fit-charge-warning",
+      "data-testid": "peak-fit-charge-warning" });
     var chargePick = node("button", { type: "button", className: "ui-btn",
       text: "在预览中选峰位", "data-testid": "peak-fit-charge-pick" });
     var chargeAuto = node("button", { type: "button", className: "ui-btn",
@@ -133,26 +162,87 @@
     var aiController = null;
     var rawWindowMin = Math.min.apply(null, table.x);
     var rawWindowMax = Math.max.apply(null, table.x);
+    var sourceInfo = chart.data.source_info || {};
+    var sourceInstrument = sourceInfo.instrument || {};
+    var currentCorrection = sourceInstrument.charge_correction || null;
+    var sourceSha = String(sourceInfo.sha256 || chart.data.raw_source_sha256 || "")
+      .replace(/^sha256:/i, "").toLowerCase();
+    var siblingCorrection = null;
+    if (technique === "xps" && !isC1s && sourceSha && Array.isArray(doc.elements)) {
+      doc.elements.some(function (el) {
+        if (!el || el.id === chartId || el.type !== "chart" || !el.chart) return false;
+        var siblingData = el.chart.data || {};
+        var siblingInfo = siblingData.source_info || {};
+        var siblingSha = String(siblingInfo.sha256 || siblingData.raw_source_sha256 || "")
+          .replace(/^sha256:/i, "").toLowerCase();
+        var siblingRegion = (siblingInfo.block && siblingInfo.block.label) || el.name || "";
+        if (siblingSha !== sourceSha || !xpsRegionMatch({ region: "C 1s" }, siblingRegion)) {
+          return false;
+        }
+        var fit = el.chart.fit || {};
+        var fitCorrection = (fit.spec && fit.spec.charge_correction) ||
+          (fit.result && fit.result.charge_correction);
+        if (!fitCorrection || !isFinite(Number(fitCorrection.shift))) return false;
+        siblingCorrection = fitCorrection;
+        return true;
+      });
+    }
+    var currentWasManual = /manual|手动/i.test(String(
+      currentCorrection && currentCorrection.reference_component || ""));
+    var reusedCorrection = !isC1s ? (siblingCorrection ||
+      (currentCorrection && !currentWasManual &&
+        isFinite(Number(currentCorrection.shift)) ? currentCorrection : null)) : null;
+    var correctionAlreadyApplied = !!currentCorrection;
+    if (!isC1s) {
+      var inheritedOption = node("option", {
+        value: "c1s", text: "沿用同源 C 1s 拟合的 Δ"
+      });
+      inheritedOption.disabled = !reusedCorrection;
+      chargeSource.appendChild(inheritedOption);
+      var manualOption = node("option", {
+        value: "manual", text: "手动输入 Δ (eV)"
+      });
+      manualOption.disabled = correctionAlreadyApplied;
+      chargeSource.appendChild(manualOption);
+      chargeSource.appendChild(node("option", {
+        value: "none", text: "不校正"
+      }));
+      chargeSource.value = reusedCorrection ? "c1s" : "none";
+    }
+    var activeTemplateWindow = null;
+    var manualWindow = false;
     var windowLabel = technique === "xps" ? "能量窗口 (eV)" : "拉曼位移窗口 (cm⁻¹)";
+    var windowNotice = node("div", { className: "peak-fit-window-notice",
+      "data-testid": "peak-fit-window-notice" });
 
     controls.appendChild(node("h3", { text: "拟合设置" }));
     var windowSection = node("details", { className: "peak-fit-section" });
     windowSection.open = true;
     windowSection.append(node("summary", { text: "窗口与背景" }),
       field(windowLabel, node("span", {}, windowInputs)),
+      windowNotice,
       field("背景", bg), field("端点平均点数", nPoints));
     controls.appendChild(windowSection);
     if (technique === "xps") {
       var chargeSection = node("details", { className: "peak-fit-section" });
       chargeSection.open = true;
       chargeSection.appendChild(node("summary", { text: "荷电校正" }));
-      chargeSection.appendChild(field("启用", chargeOn));
-      chargeSection.appendChild(field("参考组分", chargeSelect));
-      chargeSection.appendChild(field("测得位置 eV", node("span", {}, [chargeMeasured, chargeAuto])));
-      chargeSection.appendChild(field("目标 eV", chargeTarget));
-      chargeSection.appendChild(node("div", { className: "peak-fit-charge-line" }, [
-        chargePick, chargeDelta
-      ]));
+      if (isC1s) {
+        chargeSection.appendChild(field("启用", chargeOn));
+        chargeSection.appendChild(field("参考组分", chargeSelect));
+        chargeSection.appendChild(field("测得位置 eV",
+          node("span", {}, [chargeMeasured, chargeAuto])));
+        chargeSection.appendChild(field("目标 eV", chargeTarget));
+      } else {
+        chargeSection.appendChild(field("Δ 来源", chargeSource));
+        chargeSection.appendChild(manualDeltaField);
+      }
+      var chargeLine = node("div", { className: "peak-fit-charge-line" });
+      if (isC1s) chargeLine.appendChild(chargePick);
+      chargeLine.appendChild(chargeDelta);
+      chargeSection.appendChild(chargeLine);
+      chargeSection.appendChild(chargeNote);
+      if (!isC1s) chargeSection.appendChild(chargeWarning);
       chargeSection.appendChild(field("同时应用到同一文件的其他区域", chargeSiblings));
       controls.appendChild(chargeSection);
     }
@@ -164,12 +254,14 @@
     var aiCancel = node("button", { type: "button", className: "ui-btn", text: "取消",
       "data-testid": "peak-fit-ai-cancel" });
     aiCancel.disabled = true;
+    var templateNote = node("div", { className: "peak-fit-template-note",
+      "data-testid": "peak-fit-template-note" });
     templateSection.append(field("参考模板", templateSelect), field("材料描述", material),
       node("div", { className: "peak-fit-row" }, [
         aiButton, aiCancel,
         node("button", { type: "button", className: "ui-btn", text: "添加组分",
           "data-testid": "peak-fit-add" })
-      ]));
+      ]), templateNote);
     controls.appendChild(templateSection);
     var componentSection = node("details", {
       className: "peak-fit-section peak-fit-component-section",
@@ -190,25 +282,84 @@
     body.appendChild(right);
     body.appendChild(componentSection);
 
-    function updateChargeLabel() {
-      var delta = chargeOn.checked
+    function setTemplateWindow(window) {
+      var dataLo = rawWindowMin + activeDelta, dataHi = rawWindowMax + activeDelta;
+      var lo = dataLo, hi = dataHi;
+      if (Array.isArray(window) && window.length >= 2) {
+        var templateLo = Math.min(Number(window[0]), Number(window[1]));
+        var templateHi = Math.max(Number(window[0]), Number(window[1]));
+        lo = Math.max(templateLo, dataLo);
+        hi = Math.min(templateHi, dataHi);
+        var count = table.x.filter(function (x) {
+          var shifted = x + activeDelta;
+          return shifted >= lo && shifted <= hi;
+        }).length;
+        if (hi < lo || count < 10) {
+          lo = dataLo; hi = dataHi;
+          windowNotice.textContent =
+            "模板窗口与数据范围不重叠，已改用数据全范围；请检查荷电校正";
+        } else windowNotice.textContent = "";
+      } else windowNotice.textContent = "";
+      windowInputs[0].value = lo.toFixed(2);
+      windowInputs[1].value = hi.toFixed(2);
+    }
+    function requestedChargeDelta() {
+      if (isC1s) return chargeOn.checked
         ? Number(chargeTarget.value) - Number(chargeMeasured.value) : 0;
+      if (chargeSource.value === "c1s") {
+        return reusedCorrection ? Number(reusedCorrection.shift) : 0;
+      }
+      return chargeSource.value === "manual" ? Number(manualDelta.value) : 0;
+    }
+    function updateChargeNote() {
+      if (!isC1s && chargeSource.value === "c1s" && reusedCorrection) {
+        chargeNote.textContent = "沿用 C 1s 的荷电校正 Δ=" +
+          Number(reusedCorrection.shift).toFixed(2) + " eV" +
+          (correctionAlreadyApplied ? "；当前区域已校正，不会重复平移" : "");
+      } else if (correctionAlreadyApplied && (isC1s ? chargeOn.checked : true)) {
+        chargeNote.textContent = "当前区域已记录荷电校正，不会重复平移";
+      } else chargeNote.textContent = "";
+    }
+    function updateChargeWarning() {
+      if (isC1s || correctionAlreadyApplied || activeDelta !== 0 || !components.length) {
+        chargeWarning.textContent = "";
+        return;
+      }
+      var main = movingMaxima(table.x, table.y, rawWindowMin, rawWindowMax)[0] ||
+        { position: table.x[table.y.indexOf(Math.max.apply(null, table.y))] };
+      var mainPeak = main.position + activeDelta;
+      var distance = Math.min.apply(null, components.map(function (component) {
+        return Math.abs(mainPeak - Number(component.center));
+      }));
+      chargeWarning.textContent = distance > 2
+        ? "该区域可能未做荷电校正：建议先在 C 1s 子图完成校正并勾选“同时应用到同一文件的其他区域”，或在此手动输入 Δ"
+        : "";
+    }
+    function updateChargeLabel() {
+      var delta = requestedChargeDelta();
       chargeDelta.textContent = "Δ = " + (isFinite(delta) ? delta.toFixed(2) : "—") + " eV";
+      manualDeltaField.hidden = isC1s || chargeSource.value !== "manual";
+      updateChargeNote();
+      updateChargeWarning();
     }
     function updateCorrection(rebase) {
-      var next = chargeOn.checked
-        ? Number(chargeTarget.value) - Number(chargeMeasured.value) : 0;
-      var shift = isFinite(next) ? next - activeDelta : 0;
+      var next = requestedChargeDelta();
+      var inherited = isC1s ? chargeOn.checked : chargeSource.value === "c1s";
+      var effective = correctionAlreadyApplied && inherited ? 0 : next;
+      var shift = isFinite(effective) ? effective - activeDelta : 0;
       if (rebase && shift) {
         windowInputs.forEach(function (input) { input.value = (Number(input.value) + shift).toFixed(2); });
-        components.forEach(function (component) {
-          component.center += shift;
-          if (component.center_bounds) component.center_bounds = component.center_bounds.map(function (v) {
-            return v + shift;
+        if (isC1s) {
+          components.forEach(function (component) {
+            component.center += shift;
+            if (component.center_bounds) component.center_bounds = component.center_bounds.map(function (v) {
+              return v + shift;
+            });
           });
-        });
+        }
       }
-      activeDelta = isFinite(next) ? next : 0;
+      activeDelta = isFinite(effective) ? effective : 0;
+      if (!manualWindow) setTemplateWindow(activeTemplateWindow);
       result = null;
       updateChargeLabel();
       drawPreview();
@@ -252,25 +403,62 @@
     }
     function applyTemplate() {
       var template = templates.find(function (item) { return item.id === templateSelect.value; });
+      manualWindow = false;
+      if (technique === "xps" && templateSelect.value === MANUAL_TEMPLATE) {
+        templateNote.textContent = "";
+        activeTemplateWindow = null;
+        constraintRules = [];
+        components = [];
+        chargeSelect.replaceChildren();
+        chargeSelect.disabled = true;
+        if (isC1s) {
+          chargeOn.checked = false;
+          chargeTarget.value = "0";
+        }
+        activeDelta = correctionAlreadyApplied && !isC1s ? 0 : requestedChargeDelta();
+        setTemplateWindow(null);
+        result = null;
+        status.textContent = "手动添加组分";
+        updateChargeLabel();
+        draw();
+        return;
+      }
       if (!template) return;
       var templateWindow = technique === "xps" ? template.window_eV : template.window_cm1;
       if (technique === "xps") {
-        var rawPeak = movingMaxima(table.x, table.y, rawWindowMin, rawWindowMax)[0] ||
-          { position: table.x[table.y.indexOf(Math.max.apply(null, table.y))] };
-        if (!manualChargeMeasured && rawPeak) chargeMeasured.value = rawPeak.position.toFixed(2);
-        var defaultRef = /C\s*1s/i.test(region) && template.components
-          ? template.components.find(function (component) {
-            return /C\s*[–—-]\s*C|C\s*1s/i.test(String(component.label));
-          }) : null;
-        chargeOn.checked = !!defaultRef;
-        chargeTarget.value = defaultRef ? "284.8" : "0";
-        activeDelta = chargeOn.checked
-          ? Number(chargeTarget.value) - Number(chargeMeasured.value) : 0;
-        if (templateWindow) {
-          windowInputs[0].value = Number(templateWindow[0]).toFixed(2);
-          windowInputs[1].value = Number(templateWindow[1]).toFixed(2);
+        if (isC1s) {
+          var rawPeak = movingMaxima(table.x, table.y, rawWindowMin, rawWindowMax)[0] ||
+            { position: table.x[table.y.indexOf(Math.max.apply(null, table.y))] };
+          if (!manualChargeMeasured && rawPeak) chargeMeasured.value = rawPeak.position.toFixed(2);
+          var defaultRef = xpsRegionMatch(template, region) && template.components
+            ? template.components.find(function (component) {
+              return /C\s*[–—-]\s*C|C\s*1s/i.test(String(component.label));
+            }) : null;
+          chargeOn.checked = !!defaultRef;
+          chargeTarget.value = defaultRef ? "284.8" : "0";
+          activeDelta = chargeOn.checked && !correctionAlreadyApplied
+            ? Number(chargeTarget.value) - Number(chargeMeasured.value) : 0;
+        } else {
+          activeDelta = correctionAlreadyApplied ? 0 : requestedChargeDelta();
         }
+        activeTemplateWindow = Array.isArray(templateWindow) ? templateWindow : null;
+        setTemplateWindow(activeTemplateWindow);
+        templateNote.textContent = template.notes || "";
+      }
+      var guidanceOnly = technique === "xps" &&
+        (!Array.isArray(template.components) || !template.components.length);
+      if (guidanceOnly) {
+        constraintRules = [];
+        components = [];
+        chargeSelect.replaceChildren();
+        chargeSelect.disabled = true;
+        activeTemplateWindow = null;
+        setTemplateWindow(null);
+        result = null;
+        status.textContent = template.notes || "该模板仅作参考，不会自动添加组分";
         updateChargeLabel();
+        draw();
+        return;
       }
       var proposal = global.FigAI.templatePeakProposal(template,
         templateWindow || [Number(windowInputs[0].value), Number(windowInputs[1].value)]);
@@ -293,13 +481,18 @@
           component.eta_fixed = true;
         });
       }
-      if (technique === "xps") {
+      if (isC1s && components.length) {
         chargeSelect.replaceChildren();
         components.forEach(function (component, index) {
           component.id = component.id || "peak-" + (index + 1);
           chargeSelect.appendChild(node("option", { value: component.id,
             text: component.label || ("组分 " + (index + 1)) }));
         });
+        chargeSelect.disabled = false;
+        chargeMeasured.disabled = false;
+        chargeTarget.disabled = false;
+        chargeAuto.disabled = false;
+        chargePick.disabled = false;
         var reference = components.find(function (component) {
           return /C\s*[–—-]\s*C|C\s*1s/i.test(String(component.label));
         });
@@ -311,8 +504,8 @@
           var selectedReference = components[0];
           if (selectedReference) chargeTarget.value = Number(selectedReference.center).toFixed(2);
         }
-        updateChargeLabel();
       }
+      if (technique === "xps") updateChargeLabel();
       bg.value = proposal.background;
       result = null;
       status.textContent = proposal.label;
@@ -673,6 +866,44 @@
       });
       preview.replaceChildren(svg);
     }
+    function chargeCorrectionSpec() {
+      if (isC1s) {
+        if (!chargeOn.checked) return null;
+        var c1sCorrection = {
+          component_id: chargeSelect.value,
+          reference_component: (components.find(function (c) {
+            return c.id === chargeSelect.value;
+          }) || {}).label,
+          measured_position_eV: Number(chargeMeasured.value),
+          target_eV: Number(chargeTarget.value),
+          shift: activeDelta,
+          apply_to_siblings: chargeSiblings.checked
+        };
+        if (correctionAlreadyApplied) c1sCorrection.already_applied = true;
+        return c1sCorrection;
+      }
+      if (chargeSource.value === "c1s" && reusedCorrection) {
+        var correction = {
+          component_id: reusedCorrection.component_id,
+          reference_component: reusedCorrection.reference_component || "C 1s",
+          measured_position_eV: Number(reusedCorrection.measured_position_eV),
+          target_eV: Number(reusedCorrection.target_eV),
+          shift: Number(reusedCorrection.shift),
+          apply_to_siblings: chargeSiblings.checked,
+          reference_region: "C 1s"
+        };
+        if (correctionAlreadyApplied) correction.already_applied = true;
+        return correction;
+      }
+      if (chargeSource.value === "manual") {
+        return {
+          reference_component: "Manual Δ",
+          shift: Number(manualDelta.value),
+          apply_to_siblings: chargeSiblings.checked
+        };
+      }
+      return null;
+    }
     function fitSpec() {
       var win = [Number(windowInputs[0].value), Number(windowInputs[1].value)];
       var maxY = Math.max.apply(null, table.y);
@@ -704,13 +935,7 @@
           });
           return all;
         }, [])),
-        charge_correction: chargeOn.checked ? {
-          component_id: chargeSelect.value,
-          reference_component: (components.find(function (c) { return c.id === chargeSelect.value; }) || {}).label,
-          measured_position_eV: Number(chargeMeasured.value),
-          target_eV: Number(chargeTarget.value), shift: activeDelta,
-          apply_to_siblings: chargeSiblings.checked
-        } : null,
+        charge_correction: chargeCorrectionSpec(),
         references_used: components.reduce(function (all, c) {
           (c.source_ids || []).forEach(function (id) { if (all.indexOf(id) < 0) all.push(id); });
           return all;
@@ -787,7 +1012,8 @@
           [result.residual[i]]);
       });
       var rows;
-      var shift = result.charge_correction ? Number(result.charge_correction.shift) || 0 : 0;
+      var shift = result.charge_correction && !result.charge_correction.already_applied
+        ? Number(result.charge_correction.shift) || 0 : 0;
       var originalXName = "Original " + chart.mapping.x;
       var columns = current.columns.slice();
       if (shift && columns.indexOf(originalXName) < 0) columns.push(originalXName);
@@ -847,9 +1073,12 @@
           label: String(c.label).replace(/\s*\([^)]*\)|\s*卫星峰$/, "") };
       }));
       var correction = spec.charge_correction;
-      if (sourceInfo && correction) {
+      if (sourceInfo && correction && !correction.already_applied) {
         sourceInfo.instrument = sourceInfo.instrument || {};
-        sourceInfo.instrument.charge_correction = correction;
+        var savedCorrection = Object.assign({}, correction);
+        delete savedCorrection.already_applied;
+        delete savedCorrection.reference_region;
+        sourceInfo.instrument.charge_correction = savedCorrection;
         data.source_info = sourceInfo;
       }
       if (sourceInfo && sourceInfo.value_fingerprint && global.FigDiagram &&
@@ -860,7 +1089,9 @@
       }
       var xLabel = (chart.axes && chart.axes.xLabel) ||
         (chart.characterization && chart.characterization.x_label) || chart.mapping.x;
-      if (correction) xLabel = xLabel + " (荷电校正 Δ=" + correction.shift.toFixed(2) + " eV)";
+      if (correction && !correction.already_applied) {
+        xLabel = xLabel + " (荷电校正 Δ=" + correction.shift.toFixed(2) + " eV)";
+      }
       var chartProperties = {
         characterization: { fit_source: "fitted_in_app", fit_model: "peak-fit/1",
           curves: curves, peak_annotations: [] },
@@ -899,7 +1130,10 @@
           });
           var nextInfo = JSON.parse(JSON.stringify(siblingInfo));
           nextInfo.instrument = nextInfo.instrument || {};
-          nextInfo.instrument.charge_correction = correction;
+          var siblingCorrectionInfo = Object.assign({}, correction);
+          delete siblingCorrectionInfo.already_applied;
+          delete siblingCorrectionInfo.reference_region;
+          nextInfo.instrument.charge_correction = siblingCorrectionInfo;
           if (nextInfo.value_fingerprint && global.FigDiagram &&
               typeof global.FigDiagram.hash === "function") {
             nextInfo.value_fingerprint = {
@@ -953,6 +1187,8 @@
       link.click(); URL.revokeObjectURL(link.href);
     }
     templateSelect.addEventListener("change", applyTemplate);
+    chargeSource.addEventListener("change", function () { updateCorrection(true); });
+    manualDelta.addEventListener("change", function () { updateCorrection(true); });
     chargeSelect.addEventListener("change", function () {
       var component = components.find(function (c) { return c.id === chargeSelect.value; });
       if (component && /C\s*[–—-]\s*C|C\s*1s/i.test(component.label)) {
@@ -979,6 +1215,7 @@
     });
     windowInputs.forEach(function (input) {
       input.addEventListener("change", function () {
+        manualWindow = true;
         if (!manualChargeMeasured && chargeOn.checked) {
           var peak = movingMaxima(table.x, table.y,
             Number(windowInputs[0].value) - activeDelta,

@@ -1479,6 +1479,332 @@ class WizardUITest(unittest.TestCase):
                 self.assertGreaterEqual(layout["cellH"], 44.9, fixture.name)
                 page.context.close()
 
+    def test_35_xps_peak_fit_templates_match_vamas_regions(self):
+        path = Path(r"E:\绘图框架\示例数据\仪器原始数据\01_XPS\XPS_VAMAS_C1s-N1s-O1s_未荷电校正.vms")
+        if not path.is_file():
+            self.skipTest("缺少 VAMAS C1s/N1s/O1s 样本")
+        page = self.open_page(1280, 900)
+        try:
+            self._open_instrument(page, path)
+            self._finish_instrument(page)
+            shots = Path(tempfile.gettempdir()) / "fig_e2e"
+            shots.mkdir(parents=True, exist_ok=True)
+            for region, template_id in (
+                    ("n1s", "xps-n1s-ndoped-carbon"),
+                    ("o1s", "xps-o1s-oxide-carbon")):
+                chart = page.evaluate("""region => App.doc.elements.find(el => {
+                  if (!el || el.type !== 'chart' || !el.chart.data.source_info) return false;
+                  const info = el.chart.data.source_info;
+                  const label = String((info.block && info.block.label) || el.name || '')
+                    .replace(/\\s+/g, '').toLowerCase();
+                  return info.instrument && info.instrument.format_id === 'vamas' &&
+                    label === region;
+                })""", region)
+                self.assertIsNotNone(chart, region + " chart not found")
+                page.locator("#tab-layers").click()
+                page.locator('.layer-row[data-id="%s"]' % chart["id"]).click()
+                page.locator("#tab-props").click()
+                page.get_by_role("button", name="分峰拟合", exact=True).click()
+                page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
+                state = page.evaluate("""chartId => {
+                  const el = document.querySelector('.peak-fit-dialog') ||
+                    document.querySelector('[data-testid="peak-fit-dialog"]');
+                  const select = el.querySelector('[data-testid="peak-fit-template"]');
+                  const inputs = [...el.querySelectorAll('.peak-fit-field')]
+                    .find(field => field.textContent.includes('能量窗口'))
+                    .querySelectorAll('input');
+                  const chart = App.doc.elements.find(item =>
+                    item && item.id === chartId);
+                  const data = chart.chart.data.inline, mapping = chart.chart.mapping;
+                  const index = data.columns.indexOf(mapping.x);
+                  const xs = data.rows.map(row => Number(row[index])).filter(Number.isFinite);
+                  const yi = data.columns.indexOf(mapping.y);
+                  const main = data.rows.reduce((best, row) =>
+                    Number(row[yi]) > Number(best[yi]) ? row : best);
+                  const centers = [...el.querySelectorAll('.peak-fit-component-row')]
+                    .map(row => Number(row.children[2].querySelector('input').value));
+                  const path = el.querySelector('.peak-fit-preview path.peak-fit-raw');
+                  return {template: select.value,
+                    source: el.querySelector('[data-testid="peak-fit-charge-source"]').value,
+                    ownReferenceCount: el.querySelectorAll('[data-testid="peak-fit-charge"]').length,
+                    warning: el.querySelector('[data-testid="peak-fit-charge-warning"]').textContent,
+                    main: Number(main[index]), centers: centers,
+                    correction: chart.chart.data.source_info.instrument.charge_correction || null,
+                    window: [...inputs].map(input => Number(input.value)),
+                    min: Math.min(...xs), max: Math.max(...xs),
+                    preview: el.querySelector('.peak-fit-preview').textContent,
+                    path: path && path.getAttribute('d')};
+                }""", chart["id"])
+                self.assertEqual(state["template"], template_id, region)
+                self.assertEqual(state["ownReferenceCount"], 0, region)
+                self.assertNotIn("窗口内没有数据点", state["preview"], region)
+                self.assertTrue(state["path"], region + " preview has no data path")
+                self.assertLessEqual(max(state["window"][0], state["min"]),
+                                     min(state["window"][1], state["max"]), region)
+                if region == "n1s":
+                    self.assertEqual(state["source"], "none")
+                    self.assertEqual(state["warning"],
+                        "该区域可能未做荷电校正：建议先在 C 1s 子图完成校正并勾选“同时应用到同一文件的其他区域”，或在此手动输入 Δ",
+                        state)
+                    page.locator('[data-testid="peak-fit-charge-source"]').select_option("manual")
+                    page.locator('[data-testid="peak-fit-manual-delta"]').fill("-6.70")
+                    page.locator('[data-testid="peak-fit-manual-delta"]').press("Tab")
+                    manual = page.evaluate("""chartId => {
+                      const dialog = document.querySelector('[data-testid="peak-fit-dialog"]');
+                      const chart = App.doc.elements.find(item => item && item.id === chartId).chart;
+                      const data = chart.data.inline, mapping = chart.mapping;
+                      const xi = data.columns.indexOf(mapping.x), yi = data.columns.indexOf(mapping.y);
+                      const row = data.rows.reduce((best, item) =>
+                        Number(item[yi]) > Number(best[yi]) ? item : best);
+                      const delta = Number(dialog.querySelector(
+                        '[data-testid="peak-fit-charge-delta"]').textContent.split('=')[1]
+                          .replace('eV', '').trim());
+                      const peak = Number(row[xi]) + delta;
+                      const ranges = [...dialog.querySelectorAll('.peak-fit-component-row')]
+                        .map(item => [...item.children[3].querySelectorAll('input')]
+                          .map(input => Number(input.value)));
+                      const field = [...dialog.querySelectorAll('.peak-fit-field')]
+                        .find(item => item.textContent.includes('能量窗口'));
+                      return {rawPeak: Number(row[xi]), delta: delta, peak: peak,
+                        inTemplate: ranges.some(range =>
+                          peak >= range[0] && peak <= range[1]),
+                        ranges: ranges,
+                        window: [...field.querySelectorAll('input')].map(input =>
+                          Number(input.value)),
+                        warning: dialog.querySelector(
+                          '[data-testid="peak-fit-charge-warning"]').textContent};
+                    }""", chart["id"])
+                    self.assertGreater(manual["rawPeak"], 405.4)
+                    self.assertLess(manual["rawPeak"], 405.9)
+                    self.assertAlmostEqual(manual["delta"], -6.70, places=2)
+                    self.assertAlmostEqual(manual["peak"], manual["rawPeak"] - 6.7, places=2)
+                    self.assertTrue(manual["inTemplate"], "manual Δ should align the main peak with a template range")
+                    self.assertAlmostEqual(manual["window"][0], 394, delta=0.1)
+                    self.assertAlmostEqual(manual["window"][1], 408, delta=0.1)
+                    self.assertIn([400.9, 401.9], manual["ranges"])
+                    self.assertIn([402, 405], manual["ranges"])
+                    self.assertFalse(manual["warning"])
+                    self.assertLessEqual(manual["window"][0], manual["peak"])
+                    self.assertGreaterEqual(manual["window"][1], manual["peak"])
+                    page.evaluate("""() => {
+                      const toast = document.querySelector('#toast-root');
+                      if (toast) toast.replaceChildren();
+                      const panel = document.querySelector('.peak-fit-right');
+                      if (panel) panel.scrollTop = 0;
+                    }""")
+                    page.screenshot(path=str(shots / "xps_n1s_fit_dialog.png"), full_page=True)
+                    page.get_by_role("button", name="拟合", exact=True).click()
+                    page.wait_for_function(
+                        "() => document.querySelector('.peak-fit-stats').textContent.includes('R²')",
+                        timeout=15000)
+                    page.get_by_role("button", name="确认并写入图表", exact=True).click()
+                    page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                           state="detached", timeout=10000)
+                    stored = page.evaluate("""chartId => {
+                      const chart = App.doc.elements.find(item => item && item.id === chartId).chart;
+                      const correction = chart.fit && chart.fit.spec.charge_correction;
+                      return correction && {shift: correction.shift,
+                        source: correction.reference_component};
+                    }""", chart["id"])
+                    self.assertAlmostEqual(stored["shift"], -6.7, places=2)
+                    self.assertEqual(stored["source"], "Manual Δ")
+                    continue
+                page.locator(".peak-fit-modal .ui-modal-close").click()
+                page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                       state="detached", timeout=5000)
+            page.evaluate("""() => {
+              const charts = App.doc.elements.filter(el =>
+                el && el.type === 'chart' && el.chart.data.source_info &&
+                el.chart.data.source_info.instrument.format_id === 'vamas');
+              const c1 = charts.find(el => String(el.name || '').replace(/\\s+/g, '')
+                .toLowerCase() === 'c1s');
+              const n1 = charts.find(el => String(el.name || '').replace(/\\s+/g, '')
+                .toLowerCase() === 'n1s');
+              const correction = {component_id: 'peak-2', reference_component: 'C-C / C-H',
+                measured_position_eV: 291.5, target_eV: 284.8, shift: -6.7,
+                apply_to_siblings: true};
+              c1.chart.fit = {spec: {charge_correction: correction},
+                result: {charge_correction: correction}};
+              return n1.id;
+            }""")
+            n_chart = page.evaluate("""() => App.doc.elements.find(el =>
+              el && el.type === 'chart' && /n\\s*1s/i.test(el.name || ''))""")
+            page.locator("#tab-layers").click()
+            page.locator('.layer-row[data-id="%s"]' % n_chart["id"]).click()
+            page.locator("#tab-props").click()
+            page.get_by_role("button", name="分峰拟合", exact=True).click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
+            inherited = page.evaluate("""() => {
+              const dialog = document.querySelector('[data-testid="peak-fit-dialog"]');
+              const field = [...dialog.querySelectorAll('.peak-fit-field')]
+                .find(item => item.textContent.includes('能量窗口'));
+              return {source: dialog.querySelector(
+                  '[data-testid="peak-fit-charge-source"]').value,
+                delta: dialog.querySelector(
+                  '[data-testid="peak-fit-charge-delta"]').textContent,
+                note: dialog.querySelector(
+                  '[data-testid="peak-fit-charge-note"]').textContent,
+                window: [...field.querySelectorAll('input')].map(input =>
+                    Number(input.value))};
+            }""")
+            self.assertEqual(inherited["source"], "c1s")
+            self.assertIn("-6.70", inherited["delta"])
+            self.assertIn("沿用 C 1s 的荷电校正", inherited["note"])
+            n_data_range = page.evaluate("""id => {
+              const chart = App.doc.elements.find(el => el && el.id === id).chart;
+              const x = chart.data.inline.rows.map(row =>
+                Number(row[chart.data.inline.columns.indexOf(chart.mapping.x)]));
+              return [Math.min(...x), Math.max(...x)];
+            }""", n_chart["id"])
+            self.assertLessEqual(max(inherited["window"][0], n_data_range[0]),
+                                 min(inherited["window"][1], n_data_range[1]))
+            page.locator(".peak-fit-modal .ui-modal-close").click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                   state="detached", timeout=5000)
+            page.locator("#tab-layers").click()
+            page.locator('.layer-row[data-id="%s"]' % n_chart["id"]).click()
+            page.locator("#tab-props").click()
+            page.get_by_role("button", name="分峰拟合", exact=True).click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
+            shifted = page.evaluate("""() => {
+              const dialog = document.querySelector('[data-testid="peak-fit-dialog"]');
+              const field = [...dialog.querySelectorAll('.peak-fit-field')]
+                .find(item => item.textContent.includes('能量窗口'));
+              return {source: dialog.querySelector(
+                  '[data-testid="peak-fit-charge-source"]').value,
+                note: dialog.querySelector('[data-testid="peak-fit-charge-note"]').textContent,
+                window: [...field.querySelectorAll('input')].map(item => Number(item.value))};
+            }""")
+            self.assertEqual(shifted["source"], "c1s")
+            self.assertIn("不会重复平移", shifted["note"])
+            self.assertAlmostEqual(shifted["window"][0], 394, delta=0.1)
+            page.locator(".peak-fit-modal .ui-modal-close").click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                   state="detached", timeout=5000)
+        finally:
+            page.context.close()
+
+    def test_36_xps_peak_fit_sle_and_avantage_regions_open_with_data(self):
+        fixtures = [
+            (ROOT / "docs" / "optimization" / "instruments" / "fixtures" / "xps_eds" /
+             "specs_sle_16086027_RRGV13_fresh.sle", "specs_sle", 8),
+            (Path(r"E:\绘图框架\示例数据\仪器原始数据\01_XPS\XPS_ThermoAvantage_C1s-O1s-N1s-全谱.xlsx"),
+             "thermo_avantage", 4),
+        ]
+        for path, format_id, expected_count in fixtures:
+            with self.subTest(format_id=format_id):
+                if not path.is_file():
+                    self.skipTest("缺少 XPS 样本：" + path.name)
+                page = self.open_page(1280, 900)
+                try:
+                    self._open_instrument(page, path)
+                    self._finish_instrument(page)
+                    charts = page.evaluate("""format => App.doc.elements.filter(el =>
+                      el && el.type === 'chart' && el.chart.data.source_info &&
+                      el.chart.data.source_info.instrument.format_id === format)""",
+                      format_id)
+                    self.assertEqual(len(charts), expected_count, path.name)
+                    for chart in charts:
+                        page.locator("#tab-layers").click()
+                        page.locator('.layer-row[data-id="%s"]' % chart["id"]).click()
+                        page.locator("#tab-props").click()
+                        page.get_by_role("button", name="分峰拟合", exact=True).click()
+                        page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
+                        state = page.evaluate("""chartId => {
+                          const dialog = document.querySelector('[data-testid="peak-fit-dialog"]');
+                          const chart = App.doc.elements.find(item => item && item.id === chartId);
+                          const info = chart.chart.data.source_info;
+                          const label = String((info.block && info.block.label) || chart.name || '');
+                          const data = chart.chart.data.inline;
+                          const xs = data.rows.map(row =>
+                            Number(row[data.columns.indexOf(chart.chart.mapping.x)]));
+                          const field = [...dialog.querySelectorAll('.peak-fit-field')]
+                            .find(item => item.textContent.includes('能量窗口'));
+                          const path = dialog.querySelector('.peak-fit-preview path.peak-fit-raw');
+                          return {label: label, template: dialog.querySelector(
+                            '[data-testid="peak-fit-template"]').value,
+                            rows: dialog.querySelectorAll('.peak-fit-component-row').length,
+                            path: path && path.getAttribute('d'),
+                            preview: dialog.querySelector('.peak-fit-preview').textContent,
+                            notes: dialog.querySelector('[data-testid="peak-fit-template-note"]').textContent,
+                            window: [...field.querySelectorAll('input')].map(input =>
+                              Number(input.value)),
+                            min: Math.min(...xs), max: Math.max(...xs)};
+                        }""", chart["id"])
+                        normalized = state["label"].replace(" ", "").lower()
+                        self.assertTrue(state["path"], state["label"])
+                        self.assertNotIn("窗口内没有数据点", state["preview"], state["label"])
+                        if normalized.startswith(("ti2p", "al2p", "f1s", "survey")):
+                            self.assertEqual(state["template"], "__manual__", state["label"])
+                            self.assertEqual(state["rows"], 0, state["label"])
+                            self.assertAlmostEqual(state["window"][0], state["min"],
+                                                   delta=0.1, msg=state["label"])
+                            self.assertAlmostEqual(state["window"][1], state["max"],
+                                                   delta=0.1, msg=state["label"])
+                        page.locator(".peak-fit-modal .ui-modal-close").click()
+                        page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                               state="detached", timeout=5000)
+
+                    if format_id == "specs_sle":
+                        chart = charts[0]
+                        page.evaluate("""id => {
+                          const el = App.doc.elements.find(item => item && item.id === id);
+                          el.chart.data.source_info.block =
+                            el.chart.data.source_info.block || {};
+                          el.name = 'Fe 2p';
+                          el.chart.data.source_info.block.label = 'Fe 2p';
+                        }""", chart["id"])
+                        page.locator("#tab-layers").click()
+                        page.locator('.layer-row[data-id="%s"]' % chart["id"]).click()
+                        page.locator("#tab-props").click()
+                        page.get_by_role("button", name="分峰拟合", exact=True).click()
+                        page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
+                        self.assertEqual(page.locator(
+                            '[data-testid="peak-fit-template"]').input_value(),
+                            "xps-transition-metal-2p")
+                        self.assertEqual(page.locator(".peak-fit-component-row").count(), 0)
+                        self.assertTrue(page.locator(
+                            '[data-testid="peak-fit-template-note"]').inner_text())
+                        page.locator(".peak-fit-modal .ui-modal-close").click()
+                        page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                               state="detached", timeout=5000)
+
+                        page.evaluate("""id => {
+                          const el = App.doc.elements.find(item => item && item.id === id);
+                          const data = el.chart.data.inline;
+                          const xi = data.columns.indexOf(el.chart.mapping.x);
+                          el.name = 'N 1s';
+                          el.chart.data.source_info.block.label = 'N 1s';
+                          data.rows.forEach((row, index) => { row[xi] = 600 + index; });
+                        }""", chart["id"])
+                        page.locator("#tab-layers").click()
+                        page.locator('.layer-row[data-id="%s"]' % chart["id"]).click()
+                        page.locator("#tab-props").click()
+                        page.get_by_role("button", name="分峰拟合", exact=True).click()
+                        page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
+                        fallback = page.evaluate("""id => {
+                          const dialog = document.querySelector('[data-testid="peak-fit-dialog"]');
+                          const chart = App.doc.elements.find(item => item && item.id === id);
+                          const data = chart.chart.data.inline;
+                          const x = data.rows.map(row =>
+                            Number(row[data.columns.indexOf(chart.chart.mapping.x)]));
+                          const fields = [...dialog.querySelectorAll('.peak-fit-field')]
+                            .find(field => field.textContent.includes('能量窗口'))
+                            .querySelectorAll('input');
+                          return {window: [...fields].map(input => Number(input.value)),
+                            min: Math.min(...x), max: Math.max(...x),
+                            notice: dialog.querySelector(
+                              '[data-testid="peak-fit-window-notice"]').textContent};
+                        }""", chart["id"])
+                        self.assertAlmostEqual(fallback["window"][0], fallback["min"], delta=0.1)
+                        self.assertAlmostEqual(fallback["window"][1], fallback["max"], delta=0.1)
+                        self.assertIn("已改用数据全范围", fallback["notice"])
+                        page.locator(".peak-fit-modal .ui-modal-close").click()
+                        page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                               state="detached", timeout=5000)
+                finally:
+                    page.context.close()
+
     def test_28_legacy_spectra_and_battery_csvs_use_instrument_flow(self):
         fixtures = ROOT / "docs" / "optimization" / "instruments" / "fixtures"
         cases = [
