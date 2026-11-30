@@ -23,6 +23,7 @@
   var _templates = null;  // deep copy of templates.json templates array
   var _styles = null;     // deep copy of styles.json styles array (可选)
   var _diagramThemes = null; // deep copy of diagram_themes.json themes (可选)
+  var _peakReferences = null;
   var _uidCounter = 0;
 
   // ------------------------------------------------------- name heuristics
@@ -273,6 +274,9 @@
     var sv = bundle.styles;
     if (Array.isArray(sv)) sv = { styles: sv };
     _styles = (_isObj(sv) && Array.isArray(sv.styles)) ? _deepCopy(sv.styles) : [];
+    var refs = bundle.peakReferences || bundle.peak_references;
+    _peakReferences = _isObj(refs) && Array.isArray(refs.templates)
+      ? _deepCopy(refs) : null;
     // R9：diagram_themes.json 可选：{themes:{id:theme}} 或 {id:theme}；
     // 缺省时 FigDiagram 回退到内核内置同名主题。
     var dt = bundle.diagramThemes || bundle.diagram_themes;
@@ -584,6 +588,10 @@
   function styles() {
     _requireLoaded();
     return _deepCopy(_styles || []);
+  }
+
+  function peakReferences() {
+    return _peakReferences ? _deepCopy(_peakReferences) : null;
   }
 
   function style(id) {
@@ -2250,8 +2258,8 @@
       note: "同一分类求和（sum）后归一化为占比" },
     line: { required: ["x", "y"], aggregation: "none",
       note: "不聚合：按 x 排序连线；非数值 y 行被排除" },
-    line_multi: { required: ["x", "y", "group"], aggregation: "none",
-      note: "不聚合：按 group 拆系列，各自按 x 排序连线" },
+    line_multi: { required: ["x", "y"], aggregation: "none",
+      note: "不聚合：有 group 时按组拆系列；无 group 时绘制单系列，均按 x 排序连线" },
     area: { required: ["x", "y"], aggregation: "none",
       note: "不聚合：按 x 排序填充面积" },
     scatter: { required: ["x", "y"], aggregation: "none",
@@ -2302,7 +2310,8 @@
       return {
         slot: slot,
         description: desc,
-        optional: !desc || /可选/.test(desc),
+        optional: !desc || /可选/.test(desc) ||
+          (tpl.chart_type === "line_multi" && slot === "group"),
         numeric: /数值|占比|权重|效应|CI|log2FC|log10|PC[12]|FPR|TPR|生存率|size/i.test(desc)
       };
     });
@@ -2329,6 +2338,7 @@
     journal: journal,
     styles: styles,
     style: style,
+    peakReferences: peakReferences,
     diagramTheme: diagramTheme,
     diagramThemes: diagramThemes,
     templates: templates,

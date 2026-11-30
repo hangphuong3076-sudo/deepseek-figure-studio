@@ -63,7 +63,7 @@
   var CP_CHAR_X_SCALES = ["linear", "log10"];
   var CP_CHAR_NORMALIZE = ["none", "max_to_unity"];
   // 来源申报固定值：拟合曲线必须来自用户已产生的拟合结果，而非本工具推断
-  var CP_FIT_SOURCES = ["provided_by_user_fit"];
+  var CP_FIT_SOURCES = ["provided_by_user_fit", "fitted_in_app"];
 
   // R04：presentation 展示覆盖（chart.presentation）白名单。
   // 只允许样式字段；null 语义＝删除该级覆盖（恢复继承）；
@@ -2238,6 +2238,14 @@
           }
         }
       }
+      if (props.fit !== undefined) {
+        if (props.fit === null) {
+          if (chart.fit !== undefined) { delete chart.fit; any = true; }
+        } else if (!deepEq(chart.fit || null, deepCopy(props.fit))) {
+          chart.fit = deepCopy(props.fit);
+          any = true;
+        }
+      }
     }
     return any;
   }
@@ -3376,7 +3384,7 @@
           break;
         case "fit_source":
           if (CP_FIT_SOURCES.indexOf(v) < 0) {
-            errors.push("characterization.fit_source 必须是 provided_by_user_fit（拟合曲线只能来自用户已提供的拟合结果）");
+            errors.push("characterization.fit_source 必须是 provided_by_user_fit 或 fitted_in_app");
           }
           break;
         case "curves":
@@ -4407,7 +4415,7 @@
         var cpTop = Object.keys(cp);
         for (var ct = 0; ct < cpTop.length; ct++) {
           if (["axes", "characterization", "presentation",
-               "references", "bands", "significance", "letters"].indexOf(cpTop[ct]) < 0) {
+               "references", "bands", "significance", "letters", "fit"].indexOf(cpTop[ct]) < 0) {
             errors.push("properties 不允许的键: " + safeStr(cpTop[ct]));
           }
         }
@@ -4468,6 +4476,37 @@
         }
         if (cp.presentation !== undefined) {
           validatePresentationPatch(cp.presentation, errors);
+        }
+        if (cp.fit !== undefined && cp.fit !== null) {
+          var fit = cp.fit;
+          if (typeof fit !== "object" || Array.isArray(fit)) {
+            errors.push("properties.fit 必须是对象或 null");
+          } else {
+            var fitKeys = ["schema", "engine_version", "spec", "result",
+              "components", "references_used", "created_at"];
+            Object.keys(fit).forEach(function (key) {
+              if (fitKeys.indexOf(key) < 0) errors.push("fit 不允许的键: " + safeStr(key));
+            });
+            if (fit.schema !== "peak-fit/1") errors.push("fit.schema 必须是 peak-fit/1");
+            if (typeof fit.engine_version !== "string" || !fit.engine_version) {
+              errors.push("fit.engine_version 必须是非空字符串");
+            }
+            if (!fit.spec || typeof fit.spec !== "object" || Array.isArray(fit.spec)) {
+              errors.push("fit.spec 必须是对象");
+            }
+            if (!fit.result || typeof fit.result !== "object" || Array.isArray(fit.result)) {
+              errors.push("fit.result 必须是摘要对象");
+            }
+            if (!Array.isArray(fit.components) || fit.components.length > 12) {
+              errors.push("fit.components 必须是最多 12 个组分的数组");
+            }
+            if (!Array.isArray(fit.references_used)) {
+              errors.push("fit.references_used 必须是数组");
+            }
+            if (typeof fit.created_at !== "string" || !fit.created_at) {
+              errors.push("fit.created_at 必须是非空字符串");
+            }
+          }
         }
         // R6：chart 级表征标注（references/bands/significance/letters）结构校验
         validateChartExtras(cp, errors);
@@ -4730,9 +4769,9 @@
                uncertainty_source: SC_SOURCES }
     },
     set_chart_properties: {
-      usage: "set_chart_properties: {targets:[chartId], properties:{axes?, characterization?, presentation?, references?, bands?, significance?, letters?}}（图表属性唯一入口；不改 chartType 与原始数据行）",
+      usage: "set_chart_properties: {targets:[chartId], properties:{axes?, characterization?, presentation?, references?, bands?, significance?, letters?, fit?}}（图表属性唯一入口；不改 chartType 与原始数据行）",
       requiresType: "chart",
-      fields: ["axes", "characterization", "presentation", "references", "bands", "significance", "letters"],
+      fields: ["axes", "characterization", "presentation", "references", "bands", "significance", "letters", "fit"],
       enums: {
         "axes.keys": CP_AXES_KEYS,
         "axes.xScale/yScale": CP_AXES_SCALES,

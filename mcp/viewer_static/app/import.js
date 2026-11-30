@@ -261,6 +261,52 @@
     });
   }
 
+  function postInstrumentDetect(file) {
+    var head = file.slice(0, 65536);
+    return readArrayBuffer(head).then(function (buffer) {
+      return global.fetch('/api/instrument/detect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_name: file.name,
+          size: file.size,
+          head_base64: arrayBufferToBase64(buffer)
+        })
+      });
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var body;
+        try { body = JSON.parse(text); }
+        catch (err) { throw new Error('仪器检测服务返回的不是有效 JSON'); }
+        if (!res.ok || !body || body.ok === false) {
+          throw new Error((body && body.error) || ('仪器检测失败：HTTP ' + res.status));
+        }
+        return body;
+      });
+    });
+  }
+
+  function postInstrumentOpen(file, formatId) {
+    var url = '/api/instrument/open?file_name=' + encodeURIComponent(file.name);
+    if (formatId) url += '&format_id=' + encodeURIComponent(formatId);
+    return global.fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var body;
+        try { body = JSON.parse(text); }
+        catch (err) { throw new Error('仪器读取服务返回的不是有效 JSON'); }
+        if (!res.ok || !body || body.ok === false) {
+          throw new Error((body && body.error) || ('仪器读取失败：HTTP ' + res.status));
+        }
+        if (!body.dataset || !body.table) throw new Error('仪器读取服务响应缺少数据集或表格');
+        return body;
+      });
+    });
+  }
+
   // ------------------------------------------------------------------
   // data import
   // ------------------------------------------------------------------
@@ -745,6 +791,139 @@
   function openDataWizard(app, data, filename, recs, provenance, cb, parseInfo, wizardOpts) {
     wizardOpts = wizardOpts || {};
     var appName = baseName(filename);
+    function instrumentCharacterization(built, mapping) {
+      var flow = wizardOpts.instrumentFlow;
+      if (!flow) return;
+      var info = flow.techniqueInfo || {};
+      var labels = (info.labels && info.labels.en) || [];
+      var firstBlock = flow.blocks[0];
+      function axisLabel(name, quantity, fallback) {
+        var column = firstBlock && firstBlock.columns.filter(function (item) {
+          return item.name === name;
+        })[0];
+        var expectedUnit = (fallback || '').match(/\(([^)]+)\)/);
+        return column && column.quantity === quantity &&
+          (!column.unit || !expectedUnit || column.unit === expectedUnit[1])
+          ? (fallback || name) : (name || fallback || '—');
+      }
+      var xLabel = axisLabel(mapping && mapping.x, info.default_x, labels[0]);
+      var yLabel = axisLabel(mapping && mapping.y, info.default_y, labels[1]);
+      if (flow.dataset.technique === 'cv') {
+        var params = flow.dataset.acquisition || {};
+        var ref = Object.keys(params).filter(function (key) {
+          return /reference.*electrode|参比电极/i.test(key);
+        })[0];
+        if (ref) {
+          var refValue = params[ref] && params[ref].value !== undefined
+            ? params[ref].value : params[ref];
+          xLabel = 'Potential vs ' + refValue + ' (V)';
+        }
+      }
+      var techniqueNames = {
+        xps: 'XPS', raman: 'Raman', xrd: 'XRD', ftir: 'FTIR',
+        bet: 'BET', uvvis: 'UV-Vis', eds: 'EDS', cv: 'Cyclic voltammetry',
+        eis: 'EIS Nyquist', gcd: 'Galvanostatic cycling',
+        battery_cycle: 'Battery cycling', amperometric: 'Amperometric i-t',
+        tga: 'TGA', dsc: 'DSC',
+        gcms: 'GC-MS'
+      };
+      (built.elements || []).forEach(function (element) {
+        if (!element || element.type !== 'chart' || !element.chart) return;
+        var chart = element.chart;
+        chart.axes = Object.assign({}, chart.axes || {}, {
+          xLabel: xLabel,
+          yLabel: yLabel
+        });
+        chart.characterization = Object.assign({}, chart.characterization || {}, {
+          technique: techniqueNames[flow.dataset.technique] || flow.dataset.technique,
+          x_reverse: info.x_reversed === true,
+          equal_aspect: info.aspect === 'equal',
+          x_label: xLabel,
+          y_label: yLabel
+        });
+      });
+    }
+    function composeInstrumentBuilds(builds, canvas) {
+      function shownLabel(label) {
+        var value = String(label || "");
+        var region = /^([A-Z][a-z]?)(?:\s*)(\d+[spdf])$/i.exec(value);
+        return region ? region[1] + " " + region[2] : value;
+      }
+      function labelChart(chart, label) {
+        if (!chart || !label) return;
+        chart.name = label;
+        if (chart.chart) chart.chart.axes = Object.assign({}, chart.chart.axes || {}, {
+          title: label
+        });
+      }
+      if (builds.length === 1) {
+        labelChart((builds[0].elements || []).filter(function (e) {
+          return e && e.type === "chart";
+        })[0], shownLabel(builds[0]._instrumentBlockLabel));
+        return builds[0];
+      }
+      var C = global.Compose;
+      if (!C || typeof C._buildStructure !== 'function' ||
+          typeof C._gridFor !== 'function') {
+        fail('组图排版功能未加载，无法把多个仪器区块放到同一画布');
+      }
+      var charts = builds.map(function (built) {
+        return (built.elements || []).filter(function (element) {
+          return element && element.type === 'chart';
+        })[0];
+      });
+      if (charts.some(function (chart) { return !chart; })) {
+        fail('仪器模板没有生成可组图的 chart 元素');
+      }
+      var width = Math.max(20, (Number(canvas.width_mm) || 120) - 10);
+      var height = Math.max(20, (Number(canvas.height_mm) || 90) - 10);
+      var grid = C._gridFor('auto', charts.length);
+      var gap = 3;
+      var cellW = (width - gap * (grid.cols - 1)) / grid.cols;
+      var cellH = (height - gap * (grid.rows - 1)) / grid.rows;
+      var sel = charts.map(function (chart, index) {
+        return {
+          kind: 'current',
+          tabId: 'instrument-import',
+          tabTitle: '仪器数据',
+          el: chart,
+          srcDoc: { elements: builds[index].elements, canvas: canvas }
+        };
+      });
+      var structure = C._buildStructure(sel, {
+        layout: 'auto',
+        width: width,
+        x: 5,
+        y: 5,
+        gap: gap,
+        aspect: cellW / cellH
+      });
+      var panels = structure.elements.filter(function (element) {
+        return element && element.type === 'panel' &&
+          element.parent_id === structure.rootId;
+      });
+      builds.forEach(function (built, index) {
+        var label = built._instrumentBlockLabel;
+        var displayLabel = shownLabel(label);
+        var chart = charts[index];
+        labelChart(chart, displayLabel);
+        var panel = panels[index];
+        if (!label || !panel) return;
+        panel.name = displayLabel;
+        var chartCopy = structure.elements.filter(function (element) {
+          return element && element.type === "chart" && element.parent_id === panel.id;
+        })[0];
+        labelChart(chartCopy, displayLabel);
+      });
+      return {
+        elements: structure.elements,
+        warnings: builds.reduce(function (all, built) {
+          return all.concat(built.warnings || []);
+        }, []),
+        effectiveCanvas: canvas,
+        _canvasOps: builds[0]._canvasOps || []
+      };
+    }
     // 预览与最终创建共用同一构建函数：同一 draft 状态 → 同一几何/映射/
     // 有效画布（元素 id 因构建而不同，但提交后即固定进历史）。
     // G19/G20：ctx.data 为生效数据（含单元格修改），缺省回退闭包 data。
@@ -768,6 +947,7 @@
       }
       var built = global.FigPresets.templateFromStats(templateId, buildData, opts);
       if (opts.canvas_fill == null) fitBuiltIntoCanvas(built, canvasRes.canvas);
+      instrumentCharacterization(built, mapping);
       built.effectiveCanvas = canvasRes.canvas;
       built._canvasOps = canvasRes.ops;
       return built;
@@ -789,7 +969,8 @@
         data: data,
         // R7：第 2 步模板列表给全量可用模板（按分数排序，徽标区分
         // 推荐/可用/不适合）；recs 仍保留给回退推荐对话框。
-        recommendations: (function () {
+        recommendations: wizardOpts.instrumentFlow
+          ? wizardOpts.instrumentFlow.recommendations : (function () {
           try {
             var st = global.FigData.columnStats(data);
             var big = recommendList(st, { n: WIZARD_RECOMMEND_N });
@@ -803,12 +984,17 @@
         buildDraft: buildDraftShared,
         parse: parseCfg,
         recommend: function (d) {
+          if (wizardOpts.instrumentFlow) {
+            return wizardOpts.instrumentFlow.recommendations;
+          }
           try {
             var st = global.FigData.columnStats(d);
             return recommendList(st, { n: WIZARD_RECOMMEND_N });
           } catch (e) { return recs; }
         },
         allowCellEdit: wizardOpts.allowCellEdit !== false,
+        instrumentFlow: wizardOpts.instrumentFlow || null,
+        defaultMapping: wizardOpts.defaultMapping || null,
         canPlaceNewTab: !!(global.Tabs && typeof Tabs.available === "function" &&
           Tabs.available() && app.doc && Array.isArray(app.doc.elements) &&
           app.doc.elements.length > 0),
@@ -819,10 +1005,74 @@
           return Promise.resolve().then(function () {
             // 与预览共用同一 buildDraft：提交的就是预览看到的构建结果
             // （元素、几何、映射、有效画布一致；同一 draft 状态确定性重建）。
-            var buildResult = buildDraftShared(templateId, mapping, canvasChoice, title, ctx);
-            var commitProv = provenanceForCommit(provenance, ctx);
-            var ops = (buildResult._canvasOps || []).concat(
-              buildTableOps(buildResult, filename, templateId, commitProv, wizardOpts.notePrefix));
+            var buildResult;
+            var commitProv;
+            var ops;
+            if (wizardOpts.instrumentFlow) {
+              var flow = wizardOpts.instrumentFlow;
+              var selectedIds = ctx.instrumentSelection || flow.blocks.map(function (block) {
+                return block.id;
+              });
+              var selectedBlocks = flow.blocks.filter(function (block) {
+                return selectedIds.indexOf(block.id) >= 0;
+              });
+              if (!selectedBlocks.length) fail('请至少选择一个仪器数据区块');
+              if (ctx.instrumentMode === 'each') {
+                var blockBuilds = selectedBlocks.map(function (block) {
+                  var blockMapping = {};
+                  Object.keys(mapping || {}).forEach(function (key) {
+                    var value = mapping[key];
+                    if (Array.isArray(value)) {
+                      var valid = value.filter(function (name) {
+                        return block.data.columns.indexOf(name) >= 0;
+                      });
+                      if (valid.length) blockMapping[key] = valid;
+                    } else if (value == null || block.data.columns.indexOf(value) >= 0) {
+                      blockMapping[key] = value;
+                    }
+                  });
+                  if (!blockMapping.x || !blockMapping.y) {
+                    blockMapping = flow.mappingFor('each', [block]);
+                  }
+                  var blockCtx = Object.assign({}, ctx, {
+                    data: block.data,
+                    parsedData: block.data,
+                    edits: [],
+                    axesExtra: null
+                  });
+                  var built = buildDraftShared(templateId, blockMapping, canvasChoice,
+                    title ? title + ' · ' + block.label : block.label, blockCtx);
+                  built._instrumentBlockLabel = block.label;
+                  (built.elements || []).forEach(function (element) {
+                    if (element && element.type === 'chart' && element.chart) {
+                      element.name = block.label;
+                    }
+                  });
+                  var blockProv = JSON.parse(JSON.stringify(flow.sourceInfo));
+                  blockProv.blocks = [{ id: block.id, label: block.label }];
+                  blockProv.block_id = block.id;
+                  blockProv.block_label = block.label;
+                  attachSourceInfo(built.elements, provenanceForCommit(blockProv, blockCtx));
+                  return built;
+                });
+                var canvas = blockBuilds[0].effectiveCanvas;
+                buildResult = composeInstrumentBuilds(blockBuilds, canvas);
+                commitProv = flow.sourceInfo;
+                ops = (buildResult._canvasOps || []).concat(
+                  buildTableOps(buildResult, filename, templateId, null, wizardOpts.notePrefix));
+              } else {
+                buildResult = buildDraftShared(templateId, mapping, canvasChoice, title, ctx);
+                commitProv = provenanceForCommit(flow.sourceInfo, ctx);
+                attachSourceInfo(buildResult.elements, commitProv);
+                ops = (buildResult._canvasOps || []).concat(
+                  buildTableOps(buildResult, filename, templateId, null, wizardOpts.notePrefix));
+              }
+            } else {
+              buildResult = buildDraftShared(templateId, mapping, canvasChoice, title, ctx);
+              commitProv = provenanceForCommit(provenance, ctx);
+              ops = (buildResult._canvasOps || []).concat(
+                buildTableOps(buildResult, filename, templateId, commitProv, wizardOpts.notePrefix));
+            }
             var label = wizardOpts.historyLabel || ('导入数据：' + filename);
             // R3 #5：向导选择「新建画布标签页」→ 先开新标签（空文档、
             // 按向导所选画布尺寸），再把图表作为一笔历史提交进去。
@@ -1015,6 +1265,300 @@
       return;
     }
     return applyParsedDataTable(data, filename, cb, provenance, parseInfo);
+  }
+
+  function instrumentTables(result) {
+    var summaryBlocks = result.dataset.blocks || [];
+    var sourceTable = result.table;
+    if (!summaryBlocks.length || !sourceTable ||
+        !Array.isArray(sourceTable.columns) || !Array.isArray(sourceTable.rows)) {
+      throw new Error('仪器数据没有可预览的数据块');
+    }
+    var long = summaryBlocks.length > 1 && sourceTable.columns[0] === 'Block';
+    var rowOffset = 0;
+    return summaryBlocks.map(function (block) {
+      var names = block.columns.map(function (column) { return column.name; });
+      var blockRows = sourceTable.rows.slice(rowOffset, rowOffset + block.row_count);
+      rowOffset += block.row_count;
+      var rows = long ? blockRows.map(function (row) {
+        return names.map(function (name) {
+          var index = sourceTable.columns.indexOf(name);
+          return index >= 0 ? row[index] : null;
+        });
+      }) : blockRows;
+      return {
+        id: block.id,
+        label: block.label,
+        columns: block.columns,
+        data: { columns: names, rows: rows }
+      };
+    });
+  }
+
+  function instrumentSourceInfo(dataset, blocks) {
+    var instrument = {
+      format_id: dataset.format_id,
+      reader_version: dataset.reader_version,
+      technique: dataset.technique
+    };
+    ['vendor', 'model', 'software'].forEach(function (key) {
+      if (dataset.instrument && dataset.instrument[key] != null) {
+        instrument[key] = dataset.instrument[key];
+      }
+    });
+    var out = {
+      file_name: dataset.source.file_name,
+      sha256: dataset.source.sha256,
+      size: dataset.source.size,
+      instrument: instrument,
+      acquisition: dataset.acquisition || {},
+      blocks: blocks.map(function (block) {
+        return { id: block.id, label: block.label };
+      })
+    };
+    if (blocks.length === 1) {
+      out.block_id = blocks[0].id;
+      out.block_label = blocks[0].label;
+    }
+    return out;
+  }
+
+  function makeInstrumentFlow(dataset, detection, blocks) {
+    var info = dataset.technique_info || {};
+    var betBranchBlocks = dataset.technique === 'bet' && blocks.length > 1 &&
+      blocks.some(function (block) { return /adsorp/i.test(block.label || ''); }) &&
+      blocks.some(function (block) { return /desorp/i.test(block.label || ''); });
+    var defaultMode = blocks.length > 12 ? 'overlay' :
+      (dataset.technique === 'xps' ? 'each' :
+      (betBranchBlocks || ['cv', 'eis', 'battery_cycle'].indexOf(dataset.technique) >= 0
+        ? 'overlay' : 'each'));
+    function columnFor(block, quantity, role) {
+      var match = block.columns.filter(function (column) {
+        return (quantity && column.quantity === quantity) || column.role === role;
+      })[0];
+      return match ? match.name : null;
+    }
+    function negativeImaginary(block) {
+      return block.columns.filter(function (column) {
+        return column.quantity === 'minus_z_imag';
+      })[0];
+    }
+    function rawImaginary(block) {
+      return block.columns.filter(function (column) {
+        return column.quantity === 'z_imag' ||
+          /z\s*imag|im\s*\(\s*z|imaginary\s*\(?z/i.test(column.name || '');
+      })[0];
+    }
+    function negativeImaginaryName(column) {
+      return '−Z″ (' + (column.unit || 'Ω') + ')';
+    }
+    function prepared(block) {
+      if (dataset.technique !== 'eis' || negativeImaginary(block)) return block;
+      var source = rawImaginary(block);
+      if (!source) return block;
+      var index = block.data.columns.indexOf(source.name);
+      var name = negativeImaginaryName(source);
+      return Object.assign({}, block, {
+        columns: block.columns.concat([{
+          name: name, quantity: 'minus_z_imag', unit: source.unit, role: 'y'
+        }]),
+        data: {
+          columns: block.data.columns.concat(name),
+          rows: block.data.rows.map(function (row) {
+            return row.concat(typeof row[index] === 'number' ? -row[index] : null);
+          })
+        }
+      });
+    }
+    function mappingFor(mode, selected) {
+      var block = prepared(selected[0]);
+      var mapping = {
+        x: columnFor(block, info.default_x, 'x'),
+        y: columnFor(block, info.default_y, 'y')
+      };
+      if (dataset.technique === 'eis') {
+        var nyquist = negativeImaginary(block);
+        var rawImaginaryValue = rawImaginary(block);
+        if (nyquist) mapping.y = nyquist.name;
+        else if (rawImaginaryValue) mapping.y = negativeImaginaryName(rawImaginaryValue);
+      }
+      if (dataset.technique === 'battery_cycle') {
+        var dischargeCapacity = block.columns.filter(function (column) {
+          return /discharge.*capacity|capacity.*discharge/i.test(
+            column.quantity + ' ' + column.name);
+        })[0];
+        var capacity = block.columns.filter(function (column) {
+          return /capacity/i.test(column.quantity + ' ' + column.name);
+        })[0];
+        if (dischargeCapacity || capacity) {
+          mapping.x = (dischargeCapacity || capacity).name;
+        }
+      }
+      if (mode === 'overlay') mapping.group = 'Block';
+      if (mode === 'each' &&
+          ['tga', 'dsc'].indexOf(dataset.technique) >= 0) mapping.group = 'Block';
+      if (dataset.technique === 'bet') {
+        var branches = block.columns.filter(function (column) {
+          return column.role === 'y' && /adsorp|desorp/i.test(column.quantity + ' ' + column.name);
+        });
+        if (branches.length > 1) {
+          mapping.ys = branches.map(function (column) { return column.name; });
+          mapping.y = mapping.ys[0];
+          delete mapping.group;
+        } else {
+          var branch = block.columns.filter(function (column) {
+            return column.role === 'group' || /branch|adsorption.?desorption|adsorption.?desorption/i.test(
+              column.quantity + ' ' + column.name);
+          })[0];
+          if (branch) mapping.group = branch.name;
+          else if (mode === 'overlay' && selected.length > 1) mapping.group = 'Block';
+          else delete mapping.group;
+        }
+      }
+      if (dataset.technique === 'battery_cycle' && selected.length === 1) {
+        var cycle = block.columns.filter(function (column) {
+          return column.quantity === 'cycle_index' || /cycle/i.test(column.name || '');
+        })[0];
+        if (cycle) mapping.group = cycle.name;
+      }
+      var dtg = block.columns.filter(function (column) {
+        return /dtg|derivative|mass_loss_rate/i.test(
+          column.quantity + ' ' + column.name);
+      })[0];
+      if (dataset.technique === 'tga' && dtg && mapping.y) {
+        mapping.ys = [mapping.y, dtg.name];
+      }
+      return mapping;
+    }
+    function dataFor(mode, selected) {
+      if (mode === 'each') {
+        var only = prepared(selected[0]);
+        if (['tga', 'dsc'].indexOf(dataset.technique) < 0) return only.data;
+        return {
+          columns: ['Block'].concat(only.data.columns),
+          rows: only.data.rows.map(function (row) {
+            return [only.label].concat(row);
+          })
+        };
+      }
+      selected = selected.map(prepared);
+      var columns = ['Block'];
+      selected.forEach(function (block) {
+        block.data.columns.forEach(function (name) {
+          if (columns.indexOf(name) < 0) columns.push(name);
+        });
+      });
+      var rows = [];
+      selected.forEach(function (block) {
+        var indexes = block.data.columns.map(function (name) { return columns.indexOf(name); });
+        block.data.rows.forEach(function (row) {
+          var combined = new Array(columns.length).fill(null);
+          combined[0] = block.label;
+          row.forEach(function (value, index) { combined[indexes[index]] = value; });
+          rows.push(combined);
+        });
+      });
+      return { columns: columns, rows: rows };
+    }
+    var templateIds = (info.templates || []).slice();
+    var recommendations = templateIds.map(function (id, index) {
+      return { template_id: id, score: Math.max(1, 100 - index),
+        reasons: ['按仪器数据推荐'] };
+    });
+    var sourceInfo = instrumentSourceInfo(dataset, blocks);
+    if (dataset.technique === 'eis' && blocks.some(function (block) {
+      return !negativeImaginary(block) && !!rawImaginary(block);
+    })) {
+      sourceInfo.instrument = sourceInfo.instrument || {};
+      sourceInfo.instrument.derived_columns = [{
+        name: negativeImaginaryName(rawImaginary(blocks.filter(rawImaginary)[0])),
+        derived_from: rawImaginary(blocks.filter(rawImaginary)[0]).name,
+        operation: "negate"
+      }];
+    }
+    return {
+      dataset: dataset,
+      detection: detection || [],
+      blocks: blocks,
+      techniqueInfo: info,
+      defaultMode: defaultMode,
+      largeBlockNote: blocks.length > 12
+        ? '区块超过 12 个，已默认叠加以避免生成无法导出的密集面板；可在此步改为逐区块。' : null,
+      recommendations: recommendations,
+      dataFor: dataFor,
+      mappingFor: mappingFor,
+      sourceInfo: sourceInfo
+    };
+  }
+
+  function openInstrumentFile(file, detection, cb) {
+    setReadingStatus(file.name, true);
+    return postInstrumentOpen(file, detection.format_id).then(function (result) {
+      var blocks = instrumentTables(result);
+      var flow = makeInstrumentFlow(result.dataset, result.detection || [detection], blocks);
+      if (!flow.recommendations.length) {
+        throw new Error('该技术没有可用的图表模板');
+      }
+      var selected = blocks.slice();
+      var data = flow.dataFor(flow.defaultMode, selected);
+      var mapping = flow.mappingFor(flow.defaultMode, selected);
+      return applyParsedDataTable(data, file.name, cb, flow.sourceInfo, null, {
+        instrumentFlow: flow,
+        defaultMapping: mapping,
+        allowCellEdit: false,
+        skipMemory: true
+      });
+    }).catch(function (err) {
+      toastError(err.message);
+      if (cb) cb(err);
+      return null;
+    }).then(function (value) {
+      setReadingStatus(file.name, false);
+      return value;
+    });
+  }
+
+  function legacyTableImport(file, cb) {
+    if (isSpreadsheetFile(file)) return applySpreadsheetFile(file, cb);
+    return applyDataFile(file, cb);
+  }
+
+  function routeInstrumentOrTable(file, cb) {
+    var type = String(file && file.type || '').toLowerCase();
+    if (['tsv', 'json'].indexOf(extOf(file && file.name)) >= 0 ||
+        type === 'application/json' ||
+        type === 'text/tab-separated-values') {
+      return applyDataFile(file, cb);
+    }
+    return postInstrumentDetect(file).then(function (result) {
+      var candidate = result.candidates && result.candidates[0];
+      if (candidate && candidate.supported === true) {
+        return openInstrumentFile(file, candidate, cb);
+      }
+      if (isSpreadsheetFile(file) || extOf(file && file.name) === 'txt' ||
+          extOf(file && file.name) === 'csv' || type === 'text/csv' ||
+          String(file && file.type || '').toLowerCase() === 'text/plain') {
+        return legacyTableImport(file, cb);
+      }
+      var tried = (result.tried || []).join('、') || '已支持的仪器格式';
+      var detail = candidate
+        ? '；候选 ' + candidate.format_id + ' 尚无可用 reader'
+        : '';
+      var error = new Error('无法识别为已支持的仪器格式：' + file.name +
+        '；已尝试 ' + tried + detail);
+      toastError(error.message);
+      if (cb) cb(error);
+      return null;
+    }).catch(function (err) {
+      if (isSpreadsheetFile(file) || extOf(file && file.name) === 'txt' ||
+          extOf(file && file.name) === 'csv' || type === 'text/csv' ||
+          String(file && file.type || '').toLowerCase() === 'text/plain') {
+        return legacyTableImport(file, cb);
+      }
+      toastError(err.message);
+      if (cb) cb(err);
+      return null;
+    });
   }
 
   // 大文件解析是同步长任务：先在状态栏显示「正在读取…」并让出一帧，
@@ -1754,17 +2298,16 @@
   function openData(cb) {
     requireApp();
     var input = fileInput(
-      '.csv,.json,.tsv,.xlsx,.xlsm,.xls,text/csv,application/json,text/tab-separated-values,' +
+      '.csv,.json,.tsv,.xlsx,.xlsm,.xls,.txt,.vms,.spe,.sle,.wdf,.wip,' +
+      '.raw,.brml,.ras,.rasx,.xrdml,.spa,.jdx,.dx,.aif,.rep,.msa,.spc,' +
+      '.h5oina,.mpt,.mpr,.dta,.ndax,.ngb,.cdf,.d,text/csv,application/json,' +
+      'text/tab-separated-values,' +
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,' +
       'application/vnd.ms-excel.sheet.macroenabled.12,application/vnd.ms-excel',
       function (file) {
-        picked = true;
-        if (isSpreadsheetFile(file)) {
-          applySpreadsheetFile(file, cb);
-          return;
-        }
-        applyDataFile(file, cb);
-      });
+      picked = true;
+      routeInstrumentOrTable(file, cb);
+    });
     var picked = false;
     input.click();
     // 受限环境（如内嵌浏览器）可能不弹文件选择框：给出可操作的替代路径，
@@ -1875,23 +2418,15 @@
       toast('工程文件请用「工程 → 导入工程文件」打开', { type: 'info' });
       return false;
     }
-    if (isSpreadsheetFile(file)) { applySpreadsheetFile(file); return true; }
     if (isSvgFile(file)) { applySvgFile(file); return true; }
-    if (['csv', 'tsv', 'json', 'txt'].indexOf(ext) >= 0 ||
-        type === 'text/csv' || type === 'application/json' ||
-        type === 'text/tab-separated-values' || type === 'text/plain') {
-      applyDataFile(file);
-      return true;
-    }
     if (type.indexOf('image/') === 0) {
       readFile(file, 'dataURL').then(function (dataUrl) {
         applyImageData(dataUrl, name);
       }).catch(function (err) { toastError(err.message); });
       return true;
     }
-    toast('不支持的文件类型：' + (ext || '未知') +
-      '。可以拖入 CSV / TSV / JSON / Excel、SVG 或图片。', { type: 'info' });
-    return false;
+    routeInstrumentOrTable(file);
+    return true;
   }
 
   function anyModalOpen() {

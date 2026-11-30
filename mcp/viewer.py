@@ -37,6 +37,13 @@
                          仅限 loopback + application/json；真实解析 xlsx/xlsm/xls，返回
                          data/stats/recommended/sheets/notices/source_info；不写当前工程、
                          不调用模型，工作簿最大 20 MiB
+  POST /api/fit/bet      {p,n,unit,adsorbate?,p_range?,bjh?:{branch}} 仅 loopback；纯计算
+  POST /api/fit/eis      {f,z_real,im,im_convention,circuit,initial?,bounds?,weighting?}
+                         仅 loopback；纯计算，不写文档（写回由前端经 validated ops 提交）
+  POST /api/instrument/detect {file_name,size,head_base64}
+                         检测只读取最多 64 KiB 文件头；另兼容 MCP 用 data_base64
+  POST /api/instrument/open  application/octet-stream + ?file_name=...（也兼容 JSON）
+                         仅限 loopback；文件上限 300 MiB；返回数据集摘要与可绘制表格
 
   GET/POST /api/doc      GET 同 /api/current（含 exists 空态字段）；
                          POST 兼容显式整文档推送，
@@ -72,6 +79,7 @@ history 保存在工程顶层；读取时经 docio.load_project 还原到 doc.hi
 from __future__ import annotations
 
 import argparse
+import base64
 from collections import OrderedDict
 import hashlib
 import json
@@ -107,11 +115,16 @@ SHARED_PRESETS_DIR = next(
     _SHARED_PRESETS_CANDIDATES[-1],
 )
 PRESET_FILES = ("journals.json", "templates.json", "palettes.json", "styles.json",
-                "diagram_themes.json")
+                "diagram_themes.json", "peak_references.json")
 
 sys.path.insert(0, str(PY_DIR))
 
 import applog as APPLOG  # noqa: E402
+
+try:
+    import fitting as FITTING  # noqa: E402
+except Exception:  # pragma: no cover
+    FITTING = None
 
 try:
     VERSION = json.loads(
@@ -156,11 +169,14 @@ else:  # pragma: no cover
 # R03 教学示例目录（examples/teaching；只经 /teaching/*.json 白名单提供）
 TEACHING_DIR = PLUGIN_DIR.parent / "examples" / "teaching"
 
-from server import MAX_SPREADSHEET_BYTES, BridgeCallError, ToolError, \
+from server import MAX_SPREADSHEET_BYTES, MAX_INSTRUMENT_BYTES, INSTRUMENTS, \
+    tool_figure_detect_instrument, tool_figure_open_instrument, BridgeCallError, ToolError, \
     _export_filename, _filter_scoped_svg_content, _render_svg, _spreadsheet_preview, \
-    _svg_physical_dimensions, _validate_export_panel  # noqa: E402
+    _svg_physical_dimensions, _validate_export_panel, \
+    bet_analyze_arrays, eis_fit_arrays  # noqa: E402
 
 MAX_SPREADSHEET_JSON_BYTES = 4 * ((MAX_SPREADSHEET_BYTES + 2) // 3) + 65536
+MAX_INSTRUMENT_JSON_BYTES = 4 * ((MAX_INSTRUMENT_BYTES + 2) // 3) + 65536
 
 
 class RequestTooLarge(ValueError):
@@ -869,7 +885,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
         else:
             self._send_bytes(data, ctype)
 
-    def _read_body(self, max_bytes=None) -> bytes:
+    def _read_body(self, max_bytes=None, too_large_message=None) -> bytes:
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError as exc:
@@ -878,7 +894,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
             raise ValueError("Content-Length 必须是非负整数")
         if max_bytes is not None and length > max_bytes:
             self.close_connection = True
-            raise RequestTooLarge("JSON 请求体不得超过 %d 字节" % max_bytes)
+            raise RequestTooLarge(too_large_message or
+                                  "JSON 请求体不得超过 %d 字节" % max_bytes)
         if length == 0:
             return b""
         return self.rfile.read(length)
@@ -930,16 +947,18 @@ class ViewerHandler(BaseHTTPRequestHandler):
                     self._send_json(
                         {"ok": False, "error": "非法 Origin：%s" % origin}, 403)
                     return False
-            # /api/import-spreadsheet 保留路由内自带的 Content-Type 检查
-            # （ValueError -> 400），不在此统一拦截为 415。
             path = urllib.parse.urlparse(self.path).path
             if path != "/api/import-spreadsheet":
                 content_type = (self.headers.get("Content-Type") or "") \
                     .split(";", 1)[0].strip().lower()
-                if content_type != "application/json":
+                raw_instrument = (
+                    path == "/api/instrument/open" and
+                    content_type == "application/octet-stream")
+                if content_type != "application/json" and not raw_instrument:
                     self._send_json(
                         {"ok": False,
-                         "error": "Content-Type 必须是 application/json"}, 415)
+                         "error": "Content-Type 必须是 application/json（仪器原始文件使用 application/octet-stream）"},
+                        415)
                     return False
         return True
 
@@ -1390,6 +1409,15 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if path == "/api/import-spreadsheet":
                 self._handle_import_spreadsheet()
                 return
+            if path == "/api/fit/peaks":
+                self._handle_peak_fit()
+                return
+            if path in ("/api/fit/bet", "/api/fit/eis"):
+                self._handle_analysis_fit(path)
+                return
+            if path in ("/api/instrument/detect", "/api/instrument/open"):
+                self._handle_instrument(path)
+                return
             body = self._read_json_body()
             if path in ("/api/current", "/api/doc"):
                 self._handle_save(body, path)
@@ -1470,6 +1498,129 @@ class ViewerHandler(BaseHTTPRequestHandler):
             file_name=body.get("file_name"),
             sheet=body.get("sheet"), header_row=body.get("header_row"))
         self._send_json(result)
+
+    def _handle_instrument(self, path):
+        if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            self.close_connection = True
+            self._send_json({"ok": False, "error": "仪器文件读取仅允许本机 loopback 请求"}, 403)
+            return
+        if INSTRUMENTS is None:
+            self.close_connection = True  # request body is left unread
+            self._send_json({"ok": False, "error": "仪器读取模块未能加载（可能缺少依赖），暂时无法识别或打开仪器文件；"
+                             "请检查插件 Python 环境后重启服务"}, 503)
+            return
+        content_type = (self.headers.get("Content-Type") or "") \
+            .split(";", 1)[0].strip().lower()
+        if content_type == "application/octet-stream":
+            if path.endswith("/detect"):
+                raise ValueError("仪器检测只接受包含文件头的 JSON 请求")
+            raw = self._read_body(
+                max_bytes=MAX_INSTRUMENT_BYTES,
+                too_large_message="仪器文件不得超过 %d 字节" % MAX_INSTRUMENT_BYTES)
+            if not raw:
+                raise ValueError("仪器文件不能为空")
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            file_name = (self.headers.get("X-Instrument-File-Name") or
+                         (query.get("file_name") or [""])[0])
+            if not file_name or len(file_name) > 255:
+                raise ValueError("仪器文件名必须为 1 到 255 个字符")
+            format_id = (query.get("format_id") or [None])[0]
+            layout = (query.get("layout") or ["long"])[0]
+            block_ids = (query.get("block_ids") or [None])[0]
+            if block_ids:
+                block_ids = [value for value in block_ids.split(",") if value]
+            candidates = INSTRUMENTS.detect(file_name, raw[:65536], len(raw))
+            dataset = INSTRUMENTS.read(raw, file_name, format_id=format_id)
+            self._send_json({
+                "ok": True,
+                "detection": candidates,
+                "dataset": INSTRUMENTS.summarize(dataset),
+                "table": INSTRUMENTS.to_table(
+                    dataset, block_ids=block_ids, layout=layout),
+            })
+            return
+        body = self._read_json_body(max_bytes=MAX_INSTRUMENT_JSON_BYTES)
+        if not isinstance(body, dict):
+            raise ValueError("仪器文件请求体必须是 JSON 对象")
+        if path.endswith("/detect") and set(body) == {
+                "file_name", "size", "head_base64"}:
+            if not isinstance(body["file_name"], str) or not body["file_name"].strip():
+                raise ValueError("仪器检测 file_name 必须是非空文件名")
+            size = body["size"]
+            if isinstance(size, bool) or not isinstance(size, int):
+                raise ValueError("仪器检测 size 必须是非负整数")
+            try:
+                head = base64.b64decode(body["head_base64"], validate=True)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("仪器检测文件头不是有效 Base64") from exc
+            if len(head) > 65536:
+                raise ValueError("仪器检测文件头不得超过 65536 字节")
+            candidates = INSTRUMENTS.detect(body["file_name"], head, size)
+            self._send_json({
+                "ok": True,
+                "file_name": body["file_name"],
+                "size": size,
+                "candidates": candidates,
+                "tried": sorted(INSTRUMENTS.READERS),
+            })
+            return
+        allowed = ({"file_name", "data_base64"} if path.endswith("/detect") else
+                   {"file_name", "data_base64", "format_id", "layout", "block_ids"})
+        if set(body) - allowed or not {"file_name", "data_base64"}.issubset(body):
+            raise ValueError("仪器 HTTP 接口仅接受 file_name 与 data_base64（open 可附加格式/布局选项）")
+        result = (tool_figure_detect_instrument(body)
+                  if path.endswith("/detect")
+                  else tool_figure_open_instrument(body))
+        self._send_json(result)
+
+    def _handle_peak_fit(self):
+        if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            self.close_connection = True
+            self._send_json({"ok": False, "error": "分峰拟合仅允许本机 loopback 请求"}, 403)
+            return
+        if FITTING is None:
+            self._send_json({"ok": False, "error": "分峰拟合引擎不可用"}, 503)
+            return
+        body = self._read_json_body(max_bytes=64 * 1024 * 1024)
+        if not isinstance(body, dict) or set(body) != {"x", "y", "spec"}:
+            raise ValueError("请求必须且只能包含 x、y、spec")
+        result = FITTING.fit_peaks(body["x"], body["y"], body["spec"])
+        self._send_json({"ok": True, "result": result})
+
+    def _handle_analysis_fit(self, path):
+        label = "BET 分析" if path.endswith("/bet") else "EIS 拟合"
+        if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            self.close_connection = True
+            self._send_json({"ok": False, "error": label + "仅允许本机 loopback 请求"}, 403)
+            return
+        body = self._read_json_body(max_bytes=64 * 1024 * 1024)
+        if not isinstance(body, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        if path.endswith("/bet"):
+            allowed, required = {"p", "n", "unit", "adsorbate", "p_range", "bjh"}, {"p", "n", "unit"}
+        else:
+            allowed = {"f", "z_real", "im", "im_convention", "circuit", "initial",
+                       "bounds", "weighting"}
+            required = {"f", "z_real", "im", "im_convention", "circuit"}
+        if set(body) - allowed or required - set(body):
+            raise ValueError("请求必须包含 %s，可选 %s" % (
+                "、".join(sorted(required)), "、".join(sorted(allowed - required)) or "无"))
+        for key in ("p", "n", "f", "z_real", "im"):
+            if key in body and (not isinstance(body[key], list) or len(body[key]) > 300000):
+                raise ValueError("%s 必须是不超过 300000 项的数组" % key)
+        try:
+            if path.endswith("/bet"):
+                result = bet_analyze_arrays(body["p"], body["n"], body["unit"],
+                                            body.get("adsorbate", "N2"), body.get("p_range"),
+                                            body.get("bjh"))
+            else:
+                result = eis_fit_arrays(body["f"], body["z_real"], body["im"],
+                                        body["im_convention"], body["circuit"],
+                                        body.get("initial"), body.get("bounds"),
+                                        body.get("weighting", "modulus"))
+        except (TypeError, KeyError, IndexError) as exc:
+            raise ValueError("%s失败：%s" % (label, exc)) from exc
+        self._send_json({"ok": True, "result": result})
 
     def _handle_save(self, body, path):
         doc = self._extract_doc(body)

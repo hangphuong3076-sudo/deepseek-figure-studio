@@ -1,0 +1,1072 @@
+(function (global) {
+  "use strict";
+
+  function node(tag, attrs, children) {
+    var svgTags = /^(svg|path|circle|line|text)$/i;
+    var el = svgTags.test(tag)
+      ? document.createElementNS("http://www.w3.org/2000/svg", tag)
+      : document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (key) {
+      if (key === "text") el.textContent = attrs[key];
+      else if (key === "value") el.value = attrs[key];
+      else if (key === "className") {
+        if (svgTags.test(tag)) el.setAttribute("class", attrs[key]);
+        else el.className = attrs[key];
+      }
+      else el.setAttribute(key, attrs[key]);
+    });
+    (children || []).forEach(function (child) { el.appendChild(child); });
+    return el;
+  }
+  function field(label, input) {
+    var wrap = node("label", { className: "peak-fit-field" });
+    wrap.appendChild(node("span", { text: label }));
+    wrap.appendChild(input);
+    return wrap;
+  }
+  function valueInput(value, step, min, precision) {
+    var number = Number(value);
+    var shown = isFinite(number)
+      ? (precision === 3 ? Number(number.toPrecision(3)).toString() : number.toFixed(2))
+      : value;
+    return node("input", { type: "number", value: shown, step: step || "any",
+      min: min === undefined ? "" : min });
+  }
+  function chartData(chart) {
+    var data = chart.data && chart.data.inline;
+    if (!data || !Array.isArray(data.columns) || !Array.isArray(data.rows)) {
+      throw new Error("分峰拟合需要图表内联数据");
+    }
+    var mapping = chart.mapping || {};
+    var xi = data.columns.indexOf(mapping.x), yi = data.columns.indexOf(mapping.y);
+    if (xi < 0 || yi < 0) throw new Error("图表未映射 x/y 数据列");
+    var rows = data.rows.filter(function (row) {
+      return row && isFinite(Number(row[xi])) && isFinite(Number(row[yi]));
+    });
+    if (rows.length < 5) throw new Error("有效拟合点少于 5 个");
+    return { data: data, rows: rows, xi: xi, yi: yi,
+      x: rows.map(function (row) { return Number(row[xi]); }),
+      y: rows.map(function (row) { return Number(row[yi]); }) };
+  }
+  function svgPath(points, sx, sy) {
+    return points.map(function (p, i) {
+      return (i ? "L" : "M") + sx(p[0]).toFixed(2) + "," + sy(p[1]).toFixed(2);
+    }).join(" ");
+  }
+  function movingMaxima(x, y, lo, hi) {
+    var selected = x.map(function (v, i) { return [v, y[i]]; })
+      .filter(function (p) { return p[0] >= lo && p[0] <= hi; })
+      .sort(function (a, b) { return a[0] - b[0]; });
+    var smooth = selected.map(function (_, i) {
+      var a = Math.max(0, i - 2), b = Math.min(selected.length, i + 3);
+      return selected.slice(a, b).reduce(function (sum, p) { return sum + p[1]; }, 0) / (b - a);
+    });
+    var peaks = [];
+    for (var i = 1; i < smooth.length - 1; i++) {
+      if (smooth[i] > smooth[i - 1] && smooth[i] >= smooth[i + 1]) {
+        peaks.push({ position: selected[i][0], height: smooth[i] });
+      }
+    }
+    return peaks.sort(function (a, b) { return b.height - a.height; }).slice(0, 12);
+  }
+
+  function open(chartId) {
+    var app = global.App, doc = app && app.doc;
+    var chartEl = global.FigDoc && global.FigDoc.get(doc, chartId);
+    if (!chartEl || chartEl.type !== "chart") throw new Error("未找到拟合图表");
+    var chart = chartEl.chart || {};
+    var technique = String((chart.characterization || {}).technique || "").toLowerCase();
+    if (technique !== "xps" && technique !== "raman") {
+      throw new Error("仅支持 XPS/Raman 图表");
+    }
+    var table = chartData(chart);
+    var refs = global.FigPresets.peakReferences();
+    var xReverse = chart.characterization.x_reverse === true;
+    var templates = refs.templates.filter(function (item) { return item.technique === technique; });
+    var body = node("div", { className: "peak-fit-layout", "data-testid": "peak-fit-dialog" });
+    var controls = node("div", { className: "peak-fit-controls" });
+    var right = node("div", { className: "peak-fit-right" });
+    var preview = node("div", { className: "peak-fit-preview" });
+    var windowInputs = [valueInput(Math.min.apply(null, table.x)),
+      valueInput(Math.max.apply(null, table.x))];
+    var bg = node("select", {}, ["shirley", "linear", "none"].map(function (name) {
+      var o = node("option", { value: name, text: name });
+      return o;
+    }));
+    var nPoints = valueInput(5, 1, 1);
+    var templateSelect = node("select", { "data-testid": "peak-fit-template" });
+    templates.forEach(function (item) {
+      templateSelect.appendChild(node("option", { value: item.id, text: item.name || item.id }));
+    });
+    var region = (chart.data.source_info && chart.data.source_info.block &&
+      chart.data.source_info.block.label) || chartEl.name || "";
+    var suggested = templates.find(function (item) {
+      return region && new RegExp(item.id.indexOf("raman") === 0 ? "raman" :
+        item.id.split("-")[1], "i").test(region);
+    });
+    if (suggested) templateSelect.value = suggested.id;
+    var material = node("input", { type: "text", placeholder: "材料描述（可选）" });
+    var chargeSelect = node("select", { "data-testid": "peak-fit-charge" });
+    var chargeOn = node("input", { type: "checkbox", "data-testid": "peak-fit-charge-on" });
+    var chargeMeasured = valueInput(Math.max.apply(null, table.x));
+    chargeMeasured.setAttribute("data-testid", "peak-fit-charge-measured");
+    var chargeTarget = valueInput(284.8);
+    chargeTarget.setAttribute("data-testid", "peak-fit-charge-target");
+    var chargeDelta = node("span", { className: "peak-fit-charge-delta",
+      "data-testid": "peak-fit-charge-delta" });
+    var chargePick = node("button", { type: "button", className: "ui-btn",
+      text: "在预览中选峰位", "data-testid": "peak-fit-charge-pick" });
+    var chargeAuto = node("button", { type: "button", className: "ui-btn",
+      text: "自动", "data-testid": "peak-fit-charge-auto" });
+    var chargeSiblings = node("input", { type: "checkbox",
+      "data-testid": "peak-fit-charge-siblings" });
+    var peakList = node("div", { className: "peak-fit-components" });
+    var stats = node("div", { className: "peak-fit-stats" });
+    var status = node("div", { className: "peak-fit-status", "aria-live": "polite" });
+    var showResidual = node("input", { type: "checkbox", "data-testid": "peak-fit-residual" });
+    var components = [];
+    var constraintRules = [];
+    var result = null;
+    var activeDelta = 0;
+    var manualChargeMeasured = false;
+    var pickingChargePosition = false;
+    var aiController = null;
+    var rawWindowMin = Math.min.apply(null, table.x);
+    var rawWindowMax = Math.max.apply(null, table.x);
+    var windowLabel = technique === "xps" ? "能量窗口 (eV)" : "拉曼位移窗口 (cm⁻¹)";
+
+    controls.appendChild(node("h3", { text: "拟合设置" }));
+    var windowSection = node("details", { className: "peak-fit-section" });
+    windowSection.open = true;
+    windowSection.append(node("summary", { text: "窗口与背景" }),
+      field(windowLabel, node("span", {}, windowInputs)),
+      field("背景", bg), field("端点平均点数", nPoints));
+    controls.appendChild(windowSection);
+    if (technique === "xps") {
+      var chargeSection = node("details", { className: "peak-fit-section" });
+      chargeSection.open = true;
+      chargeSection.appendChild(node("summary", { text: "荷电校正" }));
+      chargeSection.appendChild(field("启用", chargeOn));
+      chargeSection.appendChild(field("参考组分", chargeSelect));
+      chargeSection.appendChild(field("测得位置 eV", node("span", {}, [chargeMeasured, chargeAuto])));
+      chargeSection.appendChild(field("目标 eV", chargeTarget));
+      chargeSection.appendChild(node("div", { className: "peak-fit-charge-line" }, [
+        chargePick, chargeDelta
+      ]));
+      chargeSection.appendChild(field("同时应用到同一文件的其他区域", chargeSiblings));
+      controls.appendChild(chargeSection);
+    }
+    var templateSection = node("details", { className: "peak-fit-section" });
+    templateSection.open = true;
+    templateSection.appendChild(node("summary", { text: "模板与 AI 建议" }));
+    var aiButton = node("button", { type: "button", className: "ui-btn", text: "AI 建议",
+      "data-testid": "peak-fit-ai" });
+    var aiCancel = node("button", { type: "button", className: "ui-btn", text: "取消",
+      "data-testid": "peak-fit-ai-cancel" });
+    aiCancel.disabled = true;
+    templateSection.append(field("参考模板", templateSelect), field("材料描述", material),
+      node("div", { className: "peak-fit-row" }, [
+        aiButton, aiCancel,
+        node("button", { type: "button", className: "ui-btn", text: "添加组分",
+          "data-testid": "peak-fit-add" })
+      ]));
+    controls.appendChild(templateSection);
+    var componentSection = node("details", {
+      className: "peak-fit-section peak-fit-component-section",
+      "data-testid": "peak-fit-components"
+    });
+    componentSection.open = true;
+    componentSection.appendChild(node("summary", { text: "组分表" }));
+    componentSection.appendChild(peakList);
+    var resultSection = node("details", { className: "peak-fit-section" });
+    resultSection.open = true;
+    resultSection.appendChild(node("summary", { text: "结果" }));
+    resultSection.appendChild(field("显示残差小图", showResidual));
+    resultSection.appendChild(stats);
+    resultSection.appendChild(status);
+    right.appendChild(controls);
+    right.appendChild(resultSection);
+    body.appendChild(preview);
+    body.appendChild(right);
+    body.appendChild(componentSection);
+
+    function updateChargeLabel() {
+      var delta = chargeOn.checked
+        ? Number(chargeTarget.value) - Number(chargeMeasured.value) : 0;
+      chargeDelta.textContent = "Δ = " + (isFinite(delta) ? delta.toFixed(2) : "—") + " eV";
+    }
+    function updateCorrection(rebase) {
+      var next = chargeOn.checked
+        ? Number(chargeTarget.value) - Number(chargeMeasured.value) : 0;
+      var shift = isFinite(next) ? next - activeDelta : 0;
+      if (rebase && shift) {
+        windowInputs.forEach(function (input) { input.value = (Number(input.value) + shift).toFixed(2); });
+        components.forEach(function (component) {
+          component.center += shift;
+          if (component.center_bounds) component.center_bounds = component.center_bounds.map(function (v) {
+            return v + shift;
+          });
+        });
+      }
+      activeDelta = isFinite(next) ? next : 0;
+      result = null;
+      updateChargeLabel();
+      drawPreview();
+    }
+    function initialHeight(center) {
+      var lo = Number(windowInputs[0].value), hi = Number(windowInputs[1].value);
+      var points = table.x.map(function (x, i) { return [x + activeDelta, table.y[i]]; })
+        .filter(function (p) { return p[0] >= lo && p[0] <= hi; })
+        .sort(function (a, b) { return a[0] - b[0]; });
+      if (!points.length) return 1;
+      var n = Math.max(1, Math.min(Number(nPoints.value) || 5, Math.floor(points.length / 2)));
+      var y0 = points.slice(0, n).reduce(function (sum, p) { return sum + p[1]; }, 0) / n;
+      var y1 = points.slice(-n).reduce(function (sum, p) { return sum + p[1]; }, 0) / n;
+      var baseline = points.map(function (p) {
+        return y0 + (p[0] - lo) / Math.max(1e-12, hi - lo) * (y1 - y0);
+      });
+      if (bg.value === "none") baseline = points.map(function () { return 0; });
+      if (bg.value === "shirley" && points.length > 1) {
+        for (var iteration = 0; iteration < 50; iteration++) {
+          var cumulative = [0];
+          for (var i = 1; i < points.length; i++) {
+            var a = Math.max(0, points[i - 1][1] - baseline[i - 1]);
+            var b = Math.max(0, points[i][1] - baseline[i]);
+            cumulative.push(cumulative[i - 1] +
+              (a + b) * (points[i][0] - points[i - 1][0]) / 2);
+          }
+          var total = cumulative[cumulative.length - 1];
+          if (!total) break;
+          var next = cumulative.map(function (value) { return y0 + (y1 - y0) * value / total; });
+          var change = Math.max.apply(null, next.map(function (value, index) {
+            return Math.abs(value - baseline[index]);
+          }));
+          baseline = next;
+          if (change < 1e-6 * Math.max(1, Math.abs(y0), Math.abs(y1))) break;
+        }
+      }
+      var nearestIndex = points.reduce(function (best, p, index) {
+        return Math.abs(p[0] - center) < Math.abs(points[best][0] - center) ? index : best;
+      }, 0);
+      return Math.max(0.01, points[nearestIndex][1] - baseline[nearestIndex]);
+    }
+    function applyTemplate() {
+      var template = templates.find(function (item) { return item.id === templateSelect.value; });
+      if (!template) return;
+      var templateWindow = technique === "xps" ? template.window_eV : template.window_cm1;
+      if (technique === "xps") {
+        var rawPeak = movingMaxima(table.x, table.y, rawWindowMin, rawWindowMax)[0] ||
+          { position: table.x[table.y.indexOf(Math.max.apply(null, table.y))] };
+        if (!manualChargeMeasured && rawPeak) chargeMeasured.value = rawPeak.position.toFixed(2);
+        var defaultRef = /C\s*1s/i.test(region) && template.components
+          ? template.components.find(function (component) {
+            return /C\s*[–—-]\s*C|C\s*1s/i.test(String(component.label));
+          }) : null;
+        chargeOn.checked = !!defaultRef;
+        chargeTarget.value = defaultRef ? "284.8" : "0";
+        activeDelta = chargeOn.checked
+          ? Number(chargeTarget.value) - Number(chargeMeasured.value) : 0;
+        if (templateWindow) {
+          windowInputs[0].value = Number(templateWindow[0]).toFixed(2);
+          windowInputs[1].value = Number(templateWindow[1]).toFixed(2);
+        }
+        updateChargeLabel();
+      }
+      var proposal = global.FigAI.templatePeakProposal(template,
+        templateWindow || [Number(windowInputs[0].value), Number(windowInputs[1].value)]);
+      constraintRules = proposal.constraints || [];
+      components = proposal.components.map(function (item) {
+        return Object.assign({}, item, { height: initialHeight(item.center),
+          fixed: false });
+      });
+      if (technique === "xps" && components.length) {
+        var strongest = Math.max.apply(null, components.map(function (c) { return c.height; }));
+        components.forEach(function (component) {
+          if (component.height >= strongest * 0.01) return;
+          component.center = (component.center_bounds[0] + component.center_bounds[1]) / 2;
+          component.fwhm = (component.fwhm_bounds[0] + component.fwhm_bounds[1]) / 2;
+          component.height = Math.max(0.01, component.height);
+          component.eta = 0.5;
+          component.center_fixed = true;
+          component.fwhm_fixed = true;
+          component.height_fixed = true;
+          component.eta_fixed = true;
+        });
+      }
+      if (technique === "xps") {
+        chargeSelect.replaceChildren();
+        components.forEach(function (component, index) {
+          component.id = component.id || "peak-" + (index + 1);
+          chargeSelect.appendChild(node("option", { value: component.id,
+            text: component.label || ("组分 " + (index + 1)) }));
+        });
+        var reference = components.find(function (component) {
+          return /C\s*[–—-]\s*C|C\s*1s/i.test(String(component.label));
+        });
+        chargeSelect.value = (chargeOn.checked && reference)
+          ? reference.id : (components[0] && components[0].id);
+        if (chargeOn.checked && reference) chargeTarget.value = "284.8";
+        else {
+          chargeOn.checked = false;
+          var selectedReference = components[0];
+          if (selectedReference) chargeTarget.value = Number(selectedReference.center).toFixed(2);
+        }
+        updateChargeLabel();
+      }
+      bg.value = proposal.background;
+      result = null;
+      status.textContent = proposal.label;
+      draw();
+    }
+    function draw() {
+      var tableEl = node("table", { className: "peak-fit-table" });
+      var head = node("thead");
+      var headRow = node("tr");
+      ["颜色", "名称", "中心 eV", "中心范围", "FWHM", "FWHM范围",
+        "线形", "η", "固定", "依据", "×"].forEach(function (label) {
+        headRow.appendChild(node("th", { text: label }));
+      });
+      head.appendChild(headRow);
+      tableEl.appendChild(head);
+      var tbody = node("tbody");
+      components.forEach(function (component, index) {
+        var row = node("tr", { className: "peak-fit-component-row" });
+        var color = ["#2878b5", "#e07b39", "#439b64", "#9b62a8", "#d0a52e", "#43a4a0"]
+          [index % 6];
+        var label = node("input", { type: "text", value: component.label,
+          "aria-label": "组分名称" });
+        var center = valueInput(component.center, "any");
+        var width = valueInput(component.fwhm, "any", 0.001);
+        var shape = node("select", { "aria-label": "峰形" });
+        ["gaussian", "lorentzian", "pseudo_voigt", "split_pseudo_voigt"].forEach(function (s) {
+          shape.appendChild(node("option", { value: s, text: s.replace(/_/g, " ") }));
+        });
+        shape.value = component.shape;
+        var eta = valueInput(component.eta == null ? 0.5 : component.eta, 0.01, 0);
+        var height = valueInput(component.height || 1, "any", 0, 3);
+        var remove = node("button", { type: "button", text: "×", className: "ui-btn",
+          title: "移除组分", "aria-label": "移除组分" });
+        var centerBounds = component.center_bounds || [component.center - 0.3, component.center + 0.3];
+        var widthBounds = component.fwhm_bounds || [component.fwhm * 0.5, component.fwhm * 2];
+        var heightBounds = component.height_bounds ||
+          [0, Math.max(1, Math.max.apply(null, table.y) * 2)];
+        var cLo = valueInput(centerBounds[0]), cHi = valueInput(centerBounds[1]);
+        var wLo = valueInput(widthBounds[0], "any", 0.001);
+        var wHi = valueInput(widthBounds[1], "any", 0.001);
+        var hLo = valueInput(heightBounds[0], "any", 0);
+        var hHi = valueInput(heightBounds[1], "any", 0);
+        var fixedCenter = node("input", { type: "checkbox" });
+        fixedCenter.checked = component.center_fixed === true;
+        var fixedWidth = node("input", { type: "checkbox" });
+        fixedWidth.checked = component.fwhm_fixed === true;
+        var fixedHeight = node("input", { type: "checkbox" });
+        fixedHeight.checked = component.height_fixed === true;
+        var fixedEta = node("input", { type: "checkbox" });
+        fixedEta.checked = component.eta_fixed === true;
+        var splitLow = valueInput(component.fwhm_low || component.fwhm, "any", 0.001);
+        var splitHigh = valueInput(component.fwhm_high || component.fwhm, "any", 0.001);
+        var constraints = node("input", { type: "text",
+          value: JSON.stringify(component.constraints || []), placeholder: "约束 JSON" });
+        var citation = (component.source_ids || []).map(function (id) {
+          var source = refs.sources[id];
+          return id === "model_inference" ? "模型推断" :
+            id + ": " + (typeof source === "string" ? source :
+              (source && (source.title || source.reference || source.url) || ""));
+        }).join("\n") || "模型推断";
+        var sourceId = (component.source_ids || []).filter(function (id) {
+          return id !== "model_inference";
+        })[0];
+        var chip = node("span", { className: "peak-fit-citation",
+          title: citation, text: sourceId || "模型推断" });
+        var cell = function (child, className) {
+          return node("td", { className: className || "" }, [child]);
+        };
+        row.appendChild(cell(node("span", { className: "peak-fit-color-chip",
+          title: color, style: "background:" + color })));
+        row.appendChild(cell(label));
+        row.appendChild(cell(center));
+        row.appendChild(cell(node("span", { className: "peak-fit-range" }, [cLo, cHi])));
+        row.appendChild(cell(width));
+        row.appendChild(cell(node("span", { className: "peak-fit-range" }, [wLo, wHi])));
+        row.appendChild(cell(shape));
+        row.appendChild(cell(eta));
+        row.appendChild(cell(fixedCenter));
+        row.appendChild(cell(chip));
+        row.appendChild(cell(remove));
+        var advanced = node("details", { className: "peak-fit-advanced" });
+        advanced.appendChild(node("summary", { text: "高级参数" }));
+        advanced.append(node("div", { className: "peak-fit-advanced-grid" }, [
+          field("高度", height), field("高度范围", node("span", { className: "peak-fit-range" }, [hLo, hHi])),
+          field("FWHM 固定", fixedWidth), field("高度固定", fixedHeight),
+          field("η 固定", fixedEta),
+          field("低侧 FWHM", splitLow), field("高侧 FWHM", splitHigh),
+          field("约束", constraints)
+        ]));
+        advanced.querySelectorAll(".peak-fit-field").forEach(function (entry) {
+          if (/低侧|高侧/.test(entry.textContent) &&
+              component.shape !== "split_pseudo_voigt") entry.hidden = true;
+        });
+        var advancedRow = node("tr", { className: "peak-fit-advanced-row" });
+        advancedRow.appendChild(node("td", { colspan: "11" }, [advanced]));
+        tbody.append(row, advancedRow);
+        [label, center, width, shape, eta, height].forEach(function (input, inputIndex) {
+          input.addEventListener("change", function () {
+            if (inputIndex === 0) component.label = input.value;
+            if (inputIndex === 1) {
+              component.center = Number(input.value);
+              if (component.center < centerBounds[0] || component.center > centerBounds[1]) {
+                component.center_bounds = [component.center - 0.3, component.center + 0.3];
+              }
+            }
+            if (inputIndex === 2) component.fwhm = Number(input.value);
+            if (inputIndex === 3) component.shape = input.value;
+            if (inputIndex === 4) component.eta = Number(input.value);
+            if (inputIndex === 5) component.height = Number(input.value);
+            result = null;
+            drawPreview();
+          });
+        });
+        cLo.addEventListener("change", function () { component.center_bounds = [Number(cLo.value), Number(cHi.value)]; });
+        cHi.addEventListener("change", function () { component.center_bounds = [Number(cLo.value), Number(cHi.value)]; });
+        wLo.addEventListener("change", function () { component.fwhm_bounds = [Number(wLo.value), Number(wHi.value)]; });
+        wHi.addEventListener("change", function () { component.fwhm_bounds = [Number(wLo.value), Number(wHi.value)]; });
+        hLo.addEventListener("change", function () { component.height_bounds = [Number(hLo.value), Number(hHi.value)]; });
+        hHi.addEventListener("change", function () { component.height_bounds = [Number(hLo.value), Number(hHi.value)]; });
+        fixedCenter.addEventListener("change", function () { component.center_fixed = fixedCenter.checked; });
+        fixedWidth.addEventListener("change", function () { component.fwhm_fixed = fixedWidth.checked; });
+        fixedHeight.addEventListener("change", function () { component.height_fixed = fixedHeight.checked; });
+        fixedEta.addEventListener("change", function () { component.eta_fixed = fixedEta.checked; });
+        splitLow.addEventListener("change", function () { component.fwhm_low = Number(splitLow.value); });
+        splitHigh.addEventListener("change", function () { component.fwhm_high = Number(splitHigh.value); });
+        constraints.addEventListener("change", function () {
+          try {
+            var parsed = JSON.parse(constraints.value || "[]");
+            if (!Array.isArray(parsed)) throw new Error("约束必须是数组");
+            component.constraints = parsed;
+            status.textContent = "";
+          } catch (err) { status.textContent = err.message; }
+        });
+        remove.addEventListener("click", function () {
+          components.splice(index, 1); result = null; draw();
+        });
+        fixedCenter.addEventListener("change", function () { component.center_fixed = fixedCenter.checked; });
+        fixedWidth.addEventListener("change", function () { component.fwhm_fixed = fixedWidth.checked; });
+        fixedHeight.addEventListener("change", function () { component.height_fixed = fixedHeight.checked; });
+        fixedEta.addEventListener("change", function () { component.eta_fixed = fixedEta.checked; });
+        splitLow.addEventListener("change", function () { component.fwhm_low = Number(splitLow.value); });
+        splitHigh.addEventListener("change", function () { component.fwhm_high = Number(splitHigh.value); });
+        cLo.addEventListener("change", function () { component.center_bounds = [Number(cLo.value), Number(cHi.value)]; });
+        cHi.addEventListener("change", function () { component.center_bounds = [Number(cLo.value), Number(cHi.value)]; });
+        wLo.addEventListener("change", function () { component.fwhm_bounds = [Number(wLo.value), Number(wHi.value)]; });
+        wHi.addEventListener("change", function () { component.fwhm_bounds = [Number(wLo.value), Number(wHi.value)]; });
+        hLo.addEventListener("change", function () { component.height_bounds = [Number(hLo.value), Number(hHi.value)]; });
+        hHi.addEventListener("change", function () { component.height_bounds = [Number(hLo.value), Number(hHi.value)]; });
+      });
+      tableEl.appendChild(tbody);
+      peakList.replaceChildren(tableEl);
+      drawPreview();
+    }
+    function drawPreview() {
+      var lo = Number(windowInputs[0].value), hi = Number(windowInputs[1].value);
+      var points = table.x.map(function (x, i) { return [x + activeDelta, table.y[i]]; })
+        .filter(function (p) { return p[0] >= lo && p[0] <= hi; })
+        .sort(function (a, b) { return a[0] - b[0]; });
+      if (!points.length) {
+        preview.textContent = "窗口内没有数据点";
+        return;
+      }
+      var W = 720, H = 300, left = 66, right = 14, top = 20, bottom = 54;
+      var ymin = Math.min.apply(null, points.map(function (p) { return p[1]; }));
+      var ymax = Math.max.apply(null, points.map(function (p) { return p[1]; }));
+      var sx = function (x) {
+        var fraction = (x - lo) / (hi - lo);
+        return xReverse ? W - right - fraction * (W - left - right) :
+          left + fraction * (W - left - right);
+      };
+      var sy = function (y) { return top + (ymax - y) / Math.max(1e-12, ymax - ymin) * (H - top - bottom); };
+      var baseStart = points.slice(0, Math.max(1, Number(nPoints.value)))
+        .reduce(function (sum, p) { return sum + p[1]; }, 0) /
+        Math.max(1, Math.min(points.length, Number(nPoints.value)));
+      var baseEnd = points.slice(-Math.max(1, Number(nPoints.value)))
+        .reduce(function (sum, p) { return sum + p[1]; }, 0) /
+        Math.max(1, Math.min(points.length, Number(nPoints.value)));
+      function baseAt(x) {
+        if (!result || !result.x || !result.background) {
+          return baseStart + (x - lo) / Math.max(1e-12, hi - lo) * (baseEnd - baseStart);
+        }
+        var xs = result.x, bs = result.background;
+        var i = 1;
+        while (i < xs.length && xs[i] < x) i++;
+        if (i >= xs.length) return bs[bs.length - 1];
+        if (i === 0) return bs[0];
+        var t = (x - xs[i - 1]) / Math.max(1e-12, xs[i] - xs[i - 1]);
+        return bs[i - 1] + t * (bs[i] - bs[i - 1]);
+      }
+      var svg = node("svg", { viewBox: "0 0 " + W + " " + H, role: "img",
+        "aria-label": "分峰拟合预览", "data-testid": "peak-fit-preview" });
+      svg.appendChild(node("path", { d: svgPath(points, sx, sy), class: "peak-fit-raw" }));
+      for (var xt = 0; xt <= 4; xt++) {
+        var xv = lo + (hi - lo) * xt / 4, xp = sx(xv);
+        svg.appendChild(node("line", { x1: xp, x2: xp, y1: H - bottom, y2: H - bottom + 5,
+          class: "peak-fit-axis", "data-axis-tick": "x" }));
+        svg.appendChild(node("text", { x: xp, y: H - bottom + 19, "text-anchor": "middle",
+          class: "peak-fit-tick", "data-axis-tick": "x",
+          text: Number(xv.toPrecision(3)).toString() }));
+      }
+      for (var yt = 0; yt <= 4; yt++) {
+        var yv = ymin + (ymax - ymin) * yt / 4, yp = sy(yv);
+        svg.appendChild(node("line", { x1: left - 5, x2: left, y1: yp, y2: yp,
+          class: "peak-fit-axis", "data-axis-tick": "y" }));
+        svg.appendChild(node("text", { x: left - 8, y: yp + 4, "text-anchor": "end",
+          class: "peak-fit-tick", "data-axis-tick": "y",
+          text: Number(yv.toPrecision(3)).toString() }));
+      }
+      svg.appendChild(node("line", { x1: left, x2: W - right, y1: top, y2: top, class: "peak-fit-axis" }));
+      svg.appendChild(node("line", { x1: left, x2: W - right, y1: H - bottom, y2: H - bottom, class: "peak-fit-axis" }));
+      svg.appendChild(node("line", { x1: left, x2: left, y1: top, y2: H - bottom, class: "peak-fit-axis" }));
+      svg.appendChild(node("line", { x1: W - right, x2: W - right, y1: top, y2: H - bottom, class: "peak-fit-axis" }));
+      var axes = chart.axes || {}, mapping = chart.mapping || {};
+      svg.appendChild(node("text", { x: (left + W - right) / 2, y: H - 7,
+        "text-anchor": "middle", class: "peak-fit-axis-label",
+        "data-testid": "peak-fit-xlabel", text: axes.xLabel || mapping.x || "x" }));
+      svg.appendChild(node("text", { x: 16, y: (top + H - bottom) / 2,
+        transform: "rotate(-90 16 " + ((top + H - bottom) / 2) + ")",
+        "text-anchor": "middle", class: "peak-fit-axis-label",
+        "data-testid": "peak-fit-ylabel", text: axes.yLabel || mapping.y || "y" }));
+      if (result) {
+        var xs = result.x;
+        var curvePath = function (ys) {
+          return svgPath(xs.map(function (x, i) { return [x, ys[i]]; }), sx, sy);
+        };
+        var colors = ["#2878b5", "#e07b39", "#439b64", "#9b62a8", "#d0a52e", "#43a4a0"];
+        svg.appendChild(node("path", { d: curvePath(result.background), class: "peak-fit-background" }));
+        result.components.forEach(function (component, index) {
+          var componentY = component.curve.map(function (value, i) {
+            return result.background[i] + value;
+          });
+          var baseline = svgPath(xs.map(function (x, i) {
+            return [x, result.background[i]];
+          }).reverse(), sx, sy);
+          svg.appendChild(node("path", { d: curvePath(componentY) + " " +
+            baseline.replace(/^M/, "L") + " Z",
+          class: "peak-fit-component", style: "fill:" + colors[index % colors.length] +
+            ";fill-opacity:.35;stroke:" + colors[index % colors.length] + ";stroke-width:.7" }));
+        });
+        svg.appendChild(node("path", { d: curvePath(result.envelope), class: "peak-fit-envelope" }));
+        if (showResidual.checked) {
+          var residualMax = Math.max(1e-12, Math.max.apply(null,
+            result.residual.map(function (v) { return Math.abs(v); })));
+          var syResidual = function (v) { return H - 15 - (v / residualMax) * 12; };
+          svg.appendChild(node("line", { x1: left, x2: W - right, y1: H - 15, y2: H - 15,
+            class: "peak-fit-residual-zero" }));
+          svg.appendChild(node("path", { d: svgPath(xs.map(function (x, i) {
+            return [x, result.residual[i]];
+          }), sx, syResidual), class: "peak-fit-residual" }));
+        }
+      } else {
+        var colors0 = ["#2878b5", "#e07b39", "#439b64", "#9b62a8", "#d0a52e", "#43a4a0"];
+        components.forEach(function (component, index) {
+          var height = Number(component.height) || (ymax - ymin) / 2;
+          var etaValue = Number(component.eta == null ? 0.5 : component.eta);
+          var profile = points.map(function (point) {
+            var baseline = baseAt(point[0]);
+            var width = Math.max(0.001, Number(component.fwhm) || 1);
+            var sideWidth = point[0] < component.center
+              ? Number(component.fwhm_low) || width : Number(component.fwhm_high) || width;
+            var dx = (point[0] - component.center) / sideWidth;
+            var gaussian = Math.exp(-4 * Math.LN2 * dx * dx);
+            var lorentz = 1 / (1 + 4 * dx * dx);
+            var value = component.shape === "gaussian" ? gaussian :
+              component.shape === "lorentzian" ? lorentz :
+                (1 - etaValue) * gaussian + etaValue * lorentz;
+            return [point[0], baseline + height * value, baseline];
+          });
+          var baselinePath = svgPath(profile.map(function (point) {
+            return [point[0], point[2]];
+          }).reverse(), sx, sy);
+          var fillPath = svgPath(profile, sx, sy) + " " +
+            baselinePath.replace(/^M/, "L") + " Z";
+          svg.appendChild(node("path", { d: fillPath, class: "peak-fit-component",
+            style: "fill:" + colors0[index % colors0.length] +
+              ";fill-opacity:.35;stroke:" + colors0[index % colors0.length] +
+              ";stroke-width:.7" }));
+        });
+      }
+      components.forEach(function (component, index) {
+        var plotted = result && result.components[index] || component;
+        var centerValue = Number(plotted.center), widthValue = Number(plotted.fwhm);
+        var heightValue = plotted.height != null ? Number(plotted.height) : Number(component.height || 0);
+        var markerColor = ["#2878b5", "#e07b39", "#439b64", "#9b62a8", "#d0a52e", "#43a4a0"][index % 6];
+        var cx = sx(centerValue), cy = sy(baseAt(centerValue) + heightValue);
+        var halfY = sy(baseAt(centerValue) + heightValue / 2);
+        var marker = node("circle", { cx: cx, cy: cy, r: 6, class: "peak-fit-marker",
+          style: "fill:" + markerColor + ";stroke:" + markerColor,
+          tabindex: "0", "data-testid": "peak-fit-center-" + index });
+        var widthLo = node("circle", { cx: sx(centerValue - widthValue / 2),
+          cy: halfY, r: 4, class: "peak-fit-width-handle",
+          style: "stroke:" + markerColor });
+        var widthHi = node("circle", { cx: sx(centerValue + widthValue / 2),
+          cy: halfY, r: 4, class: "peak-fit-width-handle",
+          style: "stroke:" + markerColor });
+        var start = null;
+        marker.addEventListener("pointerdown", function (evt) {
+          start = { x: evt.clientX, center: centerValue };
+          marker.setPointerCapture(evt.pointerId);
+        });
+        marker.addEventListener("pointermove", function (evt) {
+          if (!start) return;
+          component.center = Math.max(lo, Math.min(hi, start.center +
+            (xReverse ? -1 : 1) * (evt.clientX - start.x) / (W - left - right) * (hi - lo)));
+          marker.setAttribute("cx", sx(component.center));
+          marker.setAttribute("cy", sy(baseAt(component.center) + Number(component.height || 0)));
+          widthLo.setAttribute("cx", sx(component.center - component.fwhm / 2));
+          widthHi.setAttribute("cx", sx(component.center + component.fwhm / 2));
+          widthLo.setAttribute("cy", sy(baseAt(component.center) + Number(component.height || 0) / 2));
+          widthHi.setAttribute("cy", sy(baseAt(component.center) + Number(component.height || 0) / 2));
+          result = null;
+        });
+        marker.addEventListener("pointerup", function () { start = null; draw(); });
+        function dragWidth(handle) {
+          var origin = null;
+          handle.addEventListener("pointerdown", function (evt) {
+            origin = { x: evt.clientX, width: component.fwhm };
+            handle.setPointerCapture(evt.pointerId);
+          });
+          handle.addEventListener("pointermove", function (evt) {
+            if (!origin) return;
+            component.fwhm = Math.max(0.02, origin.width +
+              2 * (handle === widthLo ? -1 : 1) * (xReverse ? -1 : 1) *
+              (evt.clientX - origin.x) / (W - left - right) * (hi - lo));
+            widthLo.setAttribute("cx", sx(component.center - component.fwhm / 2));
+            widthHi.setAttribute("cx", sx(component.center + component.fwhm / 2));
+            result = null;
+          });
+          handle.addEventListener("pointerup", function () { origin = null; draw(); });
+        }
+        dragWidth(widthLo); dragWidth(widthHi);
+        svg.appendChild(widthLo);
+        svg.appendChild(widthHi);
+        svg.appendChild(marker);
+      });
+      svg.addEventListener("click", function (evt) {
+        if (evt.target !== svg && !pickingChargePosition) return;
+        var box = svg.getBoundingClientRect();
+        var px = (evt.clientX - box.left) / box.width * W;
+        var fraction = xReverse ? (W - right - px) / (W - left - right) :
+          (px - left) / (W - left - right);
+        var center = lo + fraction * (hi - lo);
+        if (pickingChargePosition) {
+          chargeOn.checked = true;
+          chargeMeasured.value = (center - activeDelta).toFixed(2);
+          manualChargeMeasured = true;
+          pickingChargePosition = false;
+          updateCorrection(true);
+          chargePick.textContent = "在预览中选峰位";
+          return;
+        }
+        components.push({ id: "peak-" + (components.length + 1), label: "新峰",
+          center: center, center_bounds: [Math.max(lo, center - 0.3), Math.min(hi, center + 0.3)],
+          fwhm: (hi - lo) / 20, fwhm_bounds: [(hi - lo) / 100, (hi - lo) / 5],
+          shape: "pseudo_voigt", eta: 0.5, source_ids: ["model_inference"],
+          height: (ymax + ymin) / 2 });
+        draw();
+      });
+      preview.replaceChildren(svg);
+    }
+    function fitSpec() {
+      var win = [Number(windowInputs[0].value), Number(windowInputs[1].value)];
+      var maxY = Math.max.apply(null, table.y);
+      return {
+        window: win, background: bg.value, endpoint_points: Number(nPoints.value),
+        components: components.map(function (c, i) {
+          var cb = c.center_bounds || [c.center - Math.max(0.3, (win[1] - win[0]) * 0.03),
+            c.center + Math.max(0.3, (win[1] - win[0]) * 0.03)];
+          var fb = c.fwhm_bounds || [Math.max(0.05, c.fwhm * 0.5), c.fwhm * 2];
+          return {
+            id: c.id || "peak-" + (i + 1), label: c.label, shape: c.shape,
+            center: { value: Number(c.center), bounds: cb, fixed: c.center_fixed === true },
+            fwhm: { value: Number(c.fwhm), bounds: fb, fixed: c.fwhm_fixed === true },
+            height: { value: Number(c.height || maxY / Math.max(components.length, 1)),
+              bounds: c.height_bounds || [0, Math.max(1, maxY * 2)],
+              fixed: c.height_fixed === true },
+            eta: { value: Number(c.eta == null ? 0.5 : c.eta), bounds: [0, 1],
+              fixed: c.eta_fixed === true },
+            fwhm_low: { value: Number(c.fwhm_low || c.fwhm), bounds: fb,
+              fixed: c.fwhm_fixed === true },
+            fwhm_high: { value: Number(c.fwhm_high || c.fwhm), bounds: fb,
+              fixed: c.fwhm_fixed === true },
+            constraints: c.constraints || []
+          };
+        }),
+        constraints: constraintRules.concat(components.reduce(function (all, c) {
+          (Array.isArray(c.constraints) ? c.constraints : []).forEach(function (rule) {
+            all.push(rule);
+          });
+          return all;
+        }, [])),
+        charge_correction: chargeOn.checked ? {
+          component_id: chargeSelect.value,
+          reference_component: (components.find(function (c) { return c.id === chargeSelect.value; }) || {}).label,
+          measured_position_eV: Number(chargeMeasured.value),
+          target_eV: Number(chargeTarget.value), shift: activeDelta,
+          apply_to_siblings: chargeSiblings.checked
+        } : null,
+        references_used: components.reduce(function (all, c) {
+          (c.source_ids || []).forEach(function (id) { if (all.indexOf(id) < 0) all.push(id); });
+          return all;
+        }, [])
+      };
+    }
+    function performFit() {
+      var spec = fitSpec();
+      spec.charge_correction = null;
+      status.textContent = "正在拟合…";
+      return fetch("/api/fit/peaks", { method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ x: table.x.map(function (x) { return x + activeDelta; }),
+          y: table.y, spec: spec })
+      }).then(function (response) { return response.json(); }).then(function (payload) {
+        if (!payload.ok) throw new Error(payload.error || "拟合失败");
+        result = payload.result;
+        result.components.forEach(function (fitComponent, index) {
+          if (!components[index]) return;
+          components[index].center = fitComponent.center;
+          components[index].fwhm = fitComponent.fwhm;
+          components[index].height = fitComponent.height;
+          components[index].eta = fitComponent.eta;
+          if (fitComponent.fwhm_low != null) components[index].fwhm_low = fitComponent.fwhm_low;
+          if (fitComponent.fwhm_high != null) components[index].fwhm_high = fitComponent.fwhm_high;
+        });
+        var storedSpec = fitSpec();
+        result.charge_correction = storedSpec.charge_correction;
+        draw();
+        renderFitStats(result);
+        right.scrollTop = right.scrollHeight;
+        status.textContent = result.message;
+        return result;
+      }).catch(function (err) { status.textContent = err.message; throw err; });
+    }
+    function renderFitStats(fitResult) {
+      var tableEl = node("table", { className: "peak-fit-results" });
+      var head = node("tr");
+      ["组分", "中心 eV", "FWHM", "面积 %", "±误差", "边界"].forEach(function (text) {
+        head.appendChild(node("th", { text: text }));
+      });
+      tableEl.appendChild(node("thead", {}, [head]));
+      var rows = node("tbody");
+      fitResult.components.forEach(function (c) {
+        var flagNames = { center: "中心", fwhm: "FWHM", fwhm_low: "低侧 FWHM",
+          fwhm_high: "高侧 FWHM", height: "高度", eta: "η" };
+        rows.appendChild(node("tr", {}, [
+          node("td", { text: c.label }),
+          node("td", { text: c.center.toFixed(2) }),
+          node("td", { text: c.fwhm.toFixed(2) }),
+          node("td", { text: c.area_percent.toFixed(2) }),
+          node("td", { text: "±" + Number(c.standard_errors.center || 0).toFixed(2) }),
+          node("td", { text: (c.bounds_hit || []).map(function (flag) {
+            return flagNames[flag] || flag;
+          }).join("、") || "—" })
+        ]));
+      });
+      tableEl.appendChild(rows);
+      stats.replaceChildren(node("div", { text: "R² " + fitResult.r_squared.toFixed(5) +
+        " · χ²ᵣ " + Number(fitResult.reduced_chi2).toPrecision(4) }),
+      tableEl);
+    }
+    function writeFit() {
+      if (!result) return false;
+      var current = chart.data.inline, names = ["Background", "Envelope"].concat(
+        result.components.map(function (c) { return "Component: " + c.label; }), ["Residual"]);
+      if (names.some(function (name) { return current.columns.indexOf(name) >= 0; })) {
+        status.textContent = "图表已有同名拟合列"; return false;
+      }
+      var map = {};
+        result.x.forEach(function (x, i) {
+          map[Number(x)] = [result.background[i], result.envelope[i]].concat(
+          result.components.map(function (c) { return result.background[i] + c.curve[i]; }),
+          [result.residual[i]]);
+      });
+      var rows;
+      var shift = result.charge_correction ? Number(result.charge_correction.shift) || 0 : 0;
+      var originalXName = "Original " + chart.mapping.x;
+      var columns = current.columns.slice();
+      if (shift && columns.indexOf(originalXName) < 0) columns.push(originalXName);
+      if (shift) {
+        rows = current.rows.map(function (row) {
+          var oldX = Number(row[table.xi]);
+          var next = row.slice();
+          next[table.xi] = isFinite(oldX) ? oldX + shift : row[table.xi];
+          next.push(isFinite(oldX) ? oldX : null);
+          var values = map[Number(next[table.xi])] || names.map(function () { return null; });
+          return next.concat(values);
+        });
+      } else {
+        rows = current.rows.map(function (row) {
+          var values = map[Number(row[table.xi])] || names.map(function () { return null; });
+          return row.concat(values);
+        });
+      }
+      columns = columns.concat(names);
+      var data = { columns: columns, rows: rows };
+      var sourceInfo = chart.data.source_info
+        ? JSON.parse(JSON.stringify(chart.data.source_info)) : null;
+      if (sourceInfo) {
+        if (sourceInfo.value_fingerprint && global.FigDiagram &&
+            typeof global.FigDiagram.hash === "function") {
+          sourceInfo.value_fingerprint = {
+            algorithm: "canonical_columns_rows_json_sha256",
+            sha256: global.FigDiagram.hash({ columns: columns, rows: rows }),
+            columns: columns, row_count: rows.length
+          };
+        }
+        ["version", "source_version"].forEach(function (key) {
+          if (typeof sourceInfo[key] === "string") sourceInfo[key] = "peak-fit/1";
+        });
+        data.source_info = sourceInfo;
+      }
+      var sourceRef = sourceInfo &&
+        (sourceInfo.locator || sourceInfo.uri || sourceInfo.path || sourceInfo.ref ||
+          sourceInfo.id || sourceInfo.file_name);
+      sourceRef = sourceRef || chart.data.source_ref || chart.data.ref || ("peak-fit:" + chartId);
+      var spec = fitSpec();
+      var fit = { schema: "peak-fit/1", engine_version: result.engine_version,
+        spec: spec, result: { r_squared: result.r_squared,
+          reduced_chi2: result.reduced_chi2, converged: result.converged,
+          charge_correction: spec.charge_correction },
+        components: result.components.map(function (c) {
+          return { id: c.id, label: c.label, center: c.center, fwhm: c.fwhm,
+            height: c.height, area: c.area, area_percent: c.area_percent,
+            eta: c.eta, bounds_hit: c.bounds_hit, standard_errors: c.standard_errors };
+        }),
+        references_used: spec.references_used, created_at: new Date().toISOString() };
+      var curves = [
+        { role: "baseline", column: "Background", label: "Background" },
+        { role: "fit", column: "Envelope", label: "Envelope" }
+      ].concat(result.components.map(function (c) {
+        return { role: "component", column: "Component: " + c.label,
+          label: String(c.label).replace(/\s*\([^)]*\)|\s*卫星峰$/, "") };
+      }));
+      var correction = spec.charge_correction;
+      if (sourceInfo && correction) {
+        sourceInfo.instrument = sourceInfo.instrument || {};
+        sourceInfo.instrument.charge_correction = correction;
+        data.source_info = sourceInfo;
+      }
+      if (sourceInfo && sourceInfo.value_fingerprint && global.FigDiagram &&
+          typeof global.FigDiagram.hash === "function") {
+        sourceInfo.value_fingerprint.sha256 = global.FigDiagram.hash({ columns: columns, rows: rows });
+        sourceInfo.value_fingerprint.columns = columns;
+        sourceInfo.value_fingerprint.row_count = rows.length;
+      }
+      var xLabel = (chart.axes && chart.axes.xLabel) ||
+        (chart.characterization && chart.characterization.x_label) || chart.mapping.x;
+      if (correction) xLabel = xLabel + " (荷电校正 Δ=" + correction.shift.toFixed(2) + " eV)";
+      var chartProperties = {
+        characterization: { fit_source: "fitted_in_app", fit_model: "peak-fit/1",
+          curves: curves, peak_annotations: [] },
+        presentation: { version: 1, plot: { componentFill: true, lineWidthPt: 0.7,
+          markerFill: "hollow", markerSizePt: 2.1 },
+          legend: { position: "inside-tl", fontSizePt: 5, frame: false } },
+        fit: fit
+      };
+      if (correction) chartProperties.axes = { xLabel: xLabel };
+      var operations = [
+        { op: "set_chart_data", targets: [chartId], data: data, approved: true,
+          source_ref: sourceRef,
+          version: "peak-fit/1", source_info: sourceInfo,
+          raw_source_sha256: chart.data.raw_source_sha256 ||
+            (chart.data.source_info && chart.data.source_info.sha256) },
+        { op: "set_chart_properties", targets: [chartId], properties: chartProperties }
+      ];
+      if (correction && correction.apply_to_siblings && sourceInfo && sourceInfo.sha256) {
+        var sourceSha = String(sourceInfo.sha256).replace(/^sha256:/i, "").toLowerCase();
+        app.doc.elements.forEach(function (el) {
+          if (!el || el.id === chartId || el.type !== "chart" || !el.chart) return;
+          var siblingData = el.chart.data || {}, siblingInfo = siblingData.source_info || {};
+          var siblingSha = String(siblingInfo.sha256 || "").replace(/^sha256:/i, "").toLowerCase();
+          var inline = siblingData.inline, mapping = el.chart.mapping || {};
+          var xi = inline && inline.columns.indexOf(mapping.x);
+          if (!inline || siblingSha !== sourceSha || xi < 0 ||
+              (siblingInfo.instrument && siblingInfo.instrument.charge_correction)) return;
+          var siblingColumns = inline.columns.slice(), originalName = "Original " + mapping.x;
+          if (siblingColumns.indexOf(originalName) >= 0) return;
+          siblingColumns.push(originalName);
+          var siblingRows = inline.rows.map(function (row) {
+            var next = row.slice(), oldX = Number(row[xi]);
+            next[xi] = oldX + correction.shift;
+            next.push(oldX);
+            return next;
+          });
+          var nextInfo = JSON.parse(JSON.stringify(siblingInfo));
+          nextInfo.instrument = nextInfo.instrument || {};
+          nextInfo.instrument.charge_correction = correction;
+          if (nextInfo.value_fingerprint && global.FigDiagram &&
+              typeof global.FigDiagram.hash === "function") {
+            nextInfo.value_fingerprint = {
+              algorithm: "canonical_columns_rows_json_sha256",
+              sha256: global.FigDiagram.hash({ columns: siblingColumns, rows: siblingRows }),
+              columns: siblingColumns, row_count: siblingRows.length
+            };
+          }
+          var siblingRef = nextInfo.locator || nextInfo.uri || nextInfo.path ||
+            nextInfo.ref || nextInfo.id || nextInfo.file_name ||
+            siblingData.source_ref || siblingData.ref;
+          var siblingLabel = (el.chart.axes && el.chart.axes.xLabel) || mapping.x;
+          operations.push({ op: "set_chart_data", targets: [el.id],
+            data: { columns: siblingColumns, rows: siblingRows }, approved: true,
+            source_ref: siblingRef, version: "peak-fit/1", source_info: nextInfo,
+            raw_source_sha256: siblingInfo.sha256 });
+          operations.push({ op: "set_chart_properties", targets: [el.id],
+            properties: { axes: { xLabel: siblingLabel + " (荷电校正 Δ=" +
+              correction.shift.toFixed(2) + " eV)" } } });
+        });
+      }
+      var validation = global.FigOps.validateAll(operations, app.doc);
+      if (!validation || !validation.ok) {
+        status.textContent = "拟合结果校验失败：" +
+          ((validation && validation.errors) || ["操作校验失败"]).join("；");
+        return false;
+      }
+      return Promise.resolve(app.commit(operations, {
+        label: "确认分峰拟合", source: "user"
+      })).then(function (commitResult) {
+        if (!commitResult || !commitResult.applied) {
+          status.textContent = "拟合结果未写入图表，请检查校验提示";
+          return false;
+        }
+        return true;
+      }).catch(function (err) {
+        status.textContent = "写入拟合结果失败：" + err.message;
+        return false;
+      });
+    }
+    function downloadCsv() {
+      if (!result) return;
+      var lines = [["label", "center", "fwhm", "height", "area", "area_percent",
+        "eta", "center_se", "fwhm_se"].join(",")];
+      result.components.forEach(function (c) {
+        lines.push([c.label, c.center, c.fwhm, c.height, c.area, c.area_percent,
+          c.eta, c.standard_errors.center, c.standard_errors.fwhm].join(","));
+      });
+      var blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+      var link = node("a", { href: URL.createObjectURL(blob), download: chartEl.name || "peak-fit" });
+      link.click(); URL.revokeObjectURL(link.href);
+    }
+    templateSelect.addEventListener("change", applyTemplate);
+    chargeSelect.addEventListener("change", function () {
+      var component = components.find(function (c) { return c.id === chargeSelect.value; });
+      if (component && /C\s*[–—-]\s*C|C\s*1s/i.test(component.label)) {
+        chargeTarget.value = "284.8";
+      } else if (component) chargeTarget.value = Number(component.center).toFixed(2);
+      updateCorrection(true);
+    });
+    chargeOn.addEventListener("change", function () { updateCorrection(true); });
+    chargeMeasured.addEventListener("change", function () {
+      manualChargeMeasured = true; updateCorrection(true);
+    });
+    chargeTarget.addEventListener("change", function () { updateCorrection(true); });
+    chargeAuto.addEventListener("click", function () {
+      manualChargeMeasured = false;
+      var peak = movingMaxima(table.x, table.y,
+        Number(windowInputs[0].value) - activeDelta,
+        Number(windowInputs[1].value) - activeDelta)[0];
+      if (peak) chargeMeasured.value = peak.position.toFixed(2);
+      updateCorrection(true);
+    });
+    chargePick.addEventListener("click", function () {
+      pickingChargePosition = true;
+      chargePick.textContent = "请点击预览中的峰位";
+    });
+    windowInputs.forEach(function (input) {
+      input.addEventListener("change", function () {
+        if (!manualChargeMeasured && chargeOn.checked) {
+          var peak = movingMaxima(table.x, table.y,
+            Number(windowInputs[0].value) - activeDelta,
+            Number(windowInputs[1].value) - activeDelta)[0];
+          if (peak) chargeMeasured.value = peak.position.toFixed(2);
+          updateCorrection(true);
+        } else { result = null; drawPreview(); }
+      });
+    });
+    showResidual.addEventListener("change", drawPreview);
+    body.querySelector('[data-testid="peak-fit-add"]').addEventListener("click", function () {
+      components.push({ id: "peak-" + (components.length + 1), label: "新峰",
+        center: (Number(windowInputs[0].value) + Number(windowInputs[1].value)) / 2,
+        fwhm: (Number(windowInputs[1].value) - Number(windowInputs[0].value)) / 20,
+        shape: "pseudo_voigt", eta: 0.5,
+        source_ids: ["model_inference"] });
+      draw();
+    });
+    body.querySelector('[data-testid="peak-fit-ai"]').addEventListener("click", function () {
+      var win = [Number(windowInputs[0].value), Number(windowInputs[1].value)];
+      var correctedX = table.x.map(function (x) { return x + activeDelta; });
+      var summary = { window: win, point_count: table.x.length,
+        local_maxima: movingMaxima(correctedX, table.y, win[0], win[1]),
+        charge_corrected: chargeOn.checked ? {
+          reference: (components.find(function (c) { return c.id === chargeSelect.value; }) || {}).label,
+          target_eV: Number(chargeTarget.value), shift_eV: activeDelta
+        } : null };
+      var selected = templates.find(function (item) { return item.id === templateSelect.value; });
+      aiController = typeof AbortController === "function" ? new AbortController() : null;
+      aiButton.disabled = true;
+      aiCancel.disabled = !aiController;
+      status.textContent = "AI 正在分析峰形与参考范围…";
+      global.FigAI.requestPeakProposal({ technique: technique, region: region,
+        material_description: material.value, data_summary: summary,
+        acquisition: (chart.data.source_info || {}).acquisition || {},
+        templateId: selected && selected.id, references: refs,
+        signal: aiController && aiController.signal
+      }).then(function (proposal) {
+        constraintRules = Array.isArray(proposal.constraints) ? proposal.constraints : [];
+        components = proposal.components.map(function (c) {
+          return Object.assign({}, c, { height: initialHeight(c.center) });
+        });
+        bg.value = proposal.background;
+        if (proposal.charge_reference && !chargeOn.checked) {
+          var charge = proposal.charge_reference;
+          var reference = components.find(function (c) {
+            return c.label === charge.component || /C\s*[–—-]\s*C|C\s*1s/i.test(c.label);
+          });
+          if (reference) chargeSelect.value = reference.id;
+          chargeMeasured.value = Number(charge.measured_eV).toFixed(2);
+          chargeTarget.value = Number(charge.target_eV).toFixed(2);
+          manualChargeMeasured = true;
+          chargeOn.checked = false;
+          updateChargeLabel();
+          status.textContent = "AI 建议荷电校正：" + charge.component + "，" +
+            Number(charge.measured_eV).toFixed(2) + " → " +
+            Number(charge.target_eV).toFixed(2) + " eV；核对后勾选启用";
+        } else status.textContent = proposal.label || (proposal.mode === "offline" ?
+          "按参考模板初始化（未用 AI）" : "AI 建议已校验");
+        draw();
+      }).catch(function (err) {
+        status.textContent = /取消|abort/i.test(err.message)
+          ? "AI 建议已取消" : err.message;
+      }).finally(function () {
+        aiController = null;
+        aiButton.disabled = false; aiCancel.disabled = true;
+      });
+    });
+    aiCancel.addEventListener("click", function () {
+      if (aiCancel.disabled) return;
+      aiCancel.disabled = true;
+      status.textContent = "正在取消 AI 建议…";
+      if (aiController) aiController.abort();
+    });
+    if (templates.length) applyTemplate();
+    else draw();
+    if (!global.Ui || typeof global.Ui.modal !== "function") throw new Error("Ui.modal 不可用");
+    return global.Ui.modal({
+      title: "分峰拟合 · " + (region || chartEl.name || technique.toUpperCase()),
+      className: "ui-modal-wide peak-fit-modal",
+      body: body,
+      actions: [
+        { label: "导出拟合参数 CSV", onClick: function () { downloadCsv(); return false; } },
+        { label: "拟合", onClick: function () { return performFit().then(function () { return false; }); } },
+        { label: "确认并写入图表", primary: true, onClick: function () { return writeFit(); } }
+      ]
+    });
+  }
+
+  global.PeakFitting = { open: open };
+})(typeof globalThis !== "undefined" ? globalThis : this);

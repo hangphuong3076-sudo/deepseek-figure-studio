@@ -158,6 +158,11 @@ console.log(JSON.stringify({prompt:prompt.includes('"strokeWidthPt":0.6'),ops,
 
     def test_prompt_and_context(self):
         out = node_json(PRELUDE + """
+doc.elements[0].chart.data.source_info={
+  instrument:{format_id:'vamas',technique:'xps'},
+  block_label:'C 1s',
+  acquisition:{pass_energy:{value:20,unit:'eV'}}
+};
 var msgs=FigAI.buildAssistMessages({doc:doc,instruction:'把点改蓝',anchors:[],selection:[],
   history:[{role:'user',content:'hi'},{role:'assistant',content:'hello'}],
   chartPart:{chartId:'chart-x1',part:'point',pointKey:'pt|0|abc',seriesKey:'k1'},
@@ -171,12 +176,13 @@ hasAmbiguityRule:sys.indexOf('候选项（元素 id')>=0&&sys.indexOf('请用户
 hasTickDir:sys.indexOf('"tickDirection":"in"')>=0,
 hasPart:sys.indexOf('pt|0|abc')>=0,
 hasCheck:sys.indexOf('[X] m（chart-x1）')>=0,
+hasInstrumentLine:sys.indexOf('仪器数据：XPS，C 1s，通能 20 eV')>=0,
 noData:sys.indexOf('25.75')<0&&sys.indexOf('10.5')<0,
 hasHist:msgs.some(function(m){return m.content==='hello';}),
 lastUser:msgs[msgs.length-1].content}));
 """)
         self.assertGreaterEqual(out["n"], 3)
-        for k in ("hasPrompt", "hasEvaluationRule", "hasStyle", "hasAmbiguityRule", "hasTickDir", "hasPart", "hasCheck", "noData", "hasHist"):
+        for k in ("hasPrompt", "hasEvaluationRule", "hasStyle", "hasAmbiguityRule", "hasTickDir", "hasPart", "hasCheck", "hasInstrumentLine", "noData", "hasHist"):
             self.assertTrue(out[k], k)
         self.assertEqual(out["lastUser"], "把点改蓝")
 

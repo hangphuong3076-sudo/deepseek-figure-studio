@@ -1439,6 +1439,50 @@
         inline.columns.length + " 列",
       style: { fontSize: "12px", margin: "2px 0 6px" }
     }));
+    var instrument = src.instrument;
+    if (instrument && instrument.format_id) {
+      var instrumentBits = [
+        instrument.format_id,
+        instrument.reader_version,
+        instrument.technique,
+        instrument.vendor,
+        instrument.model,
+        instrument.software,
+        src.block_label
+      ].filter(Boolean);
+      refs.dataWrap.appendChild(h("div", {
+        text: "仪器数据：" + instrumentBits.join(" · "),
+        style: { fontSize: "12px", margin: "2px 0 6px" }
+      }));
+      if (!src.block_label && Array.isArray(src.blocks) && src.blocks.length) {
+        refs.dataWrap.appendChild(h("div", {
+          text: "数据区块：" + src.blocks.map(function (block) {
+            return block.label;
+          }).join("、"),
+          style: { fontSize: "12px", margin: "2px 0 6px" }
+        }));
+      }
+      if (src.sha256) {
+        refs.dataWrap.appendChild(h("div", {
+          text: "SHA-256：" + src.sha256,
+          style: { fontSize: "11px", overflowWrap: "anywhere", margin: "2px 0 6px" }
+        }));
+      }
+      var params = src.acquisition || {};
+      var paramNames = Object.keys(params);
+      if (paramNames.length) {
+        var details = h("details", { style: { fontSize: "11px", margin: "2px 0 6px" } }, [
+          h("summary", { text: "查看采集参数" })
+        ]);
+        paramNames.forEach(function (key) {
+          var param = params[key];
+          var value = param && param.value !== undefined ? param.value : param;
+          var unit = param && param.unit ? " " + param.unit : "";
+          details.appendChild(h("div", { text: key + "： " + value + unit }));
+        });
+        refs.dataWrap.appendChild(details);
+      }
+    }
     var me = src.manual_edits;
     if (me && me.count > 0 && Array.isArray(me.cells)) {
       refs.dataWrap.appendChild(h("div", {
@@ -1920,6 +1964,42 @@
     }
     populateCharInputs(chart);
     updateCharGuard(chart);
+    var fitTechnique = String((chart.characterization || {}).technique || "").toLowerCase();
+    var fitButton = refs.charWrap.querySelector(".peak-fit-open");
+    if (fitTechnique === "xps" || fitTechnique === "raman") {
+      if (!fitButton) {
+        fitButton = document.createElement("button");
+        fitButton.type = "button";
+        fitButton.className = "ui-btn peak-fit-open";
+        fitButton.textContent = "分峰拟合";
+        refs.charWrap.appendChild(fitButton);
+      }
+      fitButton.onclick = function () {
+        try { global.PeakFitting.open(el.id); }
+        catch (err) { if (global.Ui) global.Ui.toast(err.message, { type: "error" }); }
+      };
+      fitButton.style.display = "";
+    } else if (fitButton) {
+      fitButton.style.display = "none";
+    }
+    var analysisKind = global.AnalysisDialogs ? global.AnalysisDialogs.techniqueOf(chart) : null;
+    var analysisButton = refs.charWrap.querySelector(".analysis-open");
+    if (analysisKind) {
+      if (!analysisButton) {
+        analysisButton = document.createElement("button");
+        analysisButton.type = "button";
+        analysisButton.className = "ui-btn analysis-open";
+        refs.charWrap.appendChild(analysisButton);
+      }
+      analysisButton.textContent = analysisKind === "bet" ? "BET 比表面积分析" : "EIS 等效电路拟合";
+      analysisButton.onclick = function () {
+        try { global.AnalysisDialogs.open(el.id); }
+        catch (err) { if (global.Ui) global.Ui.toast(err.message, { type: "error" }); }
+      };
+      analysisButton.style.display = "";
+    } else if (analysisButton) {
+      analysisButton.style.display = "none";
+    }
   }
 
   function connectorContext() {

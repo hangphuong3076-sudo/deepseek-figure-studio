@@ -334,6 +334,40 @@
     if (c.data && c.data.source_ref) {
       lines.push("- source_ref: " + trunc(oneLine(c.data.source_ref), 80));
     }
+    var sourceInfo = c.data && c.data.source_info;
+    var instrument = sourceInfo && sourceInfo.instrument;
+    if (instrument && instrument.format_id) {
+      var blockLabel = sourceInfo.block_label;
+      if (!blockLabel && Array.isArray(sourceInfo.blocks) && sourceInfo.blocks.length === 1) {
+        blockLabel = sourceInfo.blocks[0].label;
+      }
+      var technique = instrument.technique || sourceInfo.technique || instrument.format_id;
+      var techniqueLabels = {
+        xps: "XPS", raman: "Raman", xrd: "XRD", ftir: "FTIR",
+        bet: "BET", uvvis: "UV-Vis", eds: "EDS", cv: "CV", eis: "EIS",
+        gcd: "GCD", battery_cycle: "电池循环", tga: "TGA", dsc: "DSC",
+        gcms: "GC-MS"
+      };
+      var parts = [techniqueLabels[technique] || technique];
+      if (blockLabel) parts.push(blockLabel);
+      else if (Array.isArray(sourceInfo.blocks) && sourceInfo.blocks.length > 1) {
+        parts.push(sourceInfo.blocks.length + "个区块");
+      }
+      var paramNames = {
+        pass_energy: "通能", scan_rate: "扫描速率",
+        excitation_wavelength: "激发波长", step_size: "步进",
+        temperature: "温度", adsorbate: "吸附质"
+      };
+      var params = sourceInfo.acquisition || {};
+      Object.keys(params).slice(0, 3).forEach(function (key) {
+        var param = params[key];
+        if (param && typeof param === "object" && param.value !== undefined) {
+          parts.push((paramNames[key] || key) + " " + param.value +
+            (param.unit ? " " + param.unit : ""));
+        }
+      });
+      lines.push("- 仪器数据：" + trunc(oneLine(parts.join("，")), 180));
+    }
     return lines.join("\n");
   }
 
@@ -889,6 +923,12 @@
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
     var timer = null;
     if (ctrl) timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
+    var externalSignal = opts.signal;
+    var abortFromCaller = function () { if (ctrl) ctrl.abort(); };
+    if (externalSignal && externalSignal.aborted) abortFromCaller();
+    else if (externalSignal && externalSignal.addEventListener) {
+      externalSignal.addEventListener("abort", abortFromCaller, { once: true });
+    }
 
     var res;
     try {
@@ -903,13 +943,22 @@
       });
     } catch (err) {
       if (timer) clearTimeout(timer);
+      if (externalSignal && externalSignal.removeEventListener) {
+        externalSignal.removeEventListener("abort", abortFromCaller);
+      }
       if (err && (err.name === "AbortError" || /abort/i.test(String(err.message || "")))) {
+        if (externalSignal && externalSignal.aborted) {
+          throw new AIError("请求已取消", 0, "cancelled");
+        }
         throw new AIError("请求超时（" + timeoutMs + "ms），请检查网络或增大 timeoutMs", 0, "timeout");
       }
       throw new AIError("网络请求失败：" + (err && err.message ? err.message : String(err)), 0,
         err && err.message ? String(err.message) : "network error");
     }
     if (timer) clearTimeout(timer);
+    if (externalSignal && externalSignal.removeEventListener) {
+      externalSignal.removeEventListener("abort", abortFromCaller);
+    }
 
     if (!res.ok) {
       var text = "";
@@ -1312,6 +1361,219 @@
   /**
    * FigAI.explainError(err) -> string  人类可读中文错误说明。
    */
+  function peakReferenceLibrary(opts) {
+    return opts.references || (global.FigPresets &&
+      typeof global.FigPresets.peakReferences === "function"
+      ? global.FigPresets.peakReferences() : null);
+  }
+
+  FigAI.buildPeakProposalMessages = function (opts) {
+    opts = opts || {};
+    if (opts.technique !== "xps" && opts.technique !== "raman") {
+      throw new Error("peak proposal 仅支持 XPS/Raman");
+    }
+    var refs = peakReferenceLibrary(opts);
+    if (!refs || !Array.isArray(refs.templates) || !refs.sources) {
+      throw new Error("分峰参考库尚未加载");
+    }
+    var templates = refs.templates.filter(function (item) {
+      return item.technique === opts.technique &&
+        (!opts.templateId || item.id === opts.templateId);
+    });
+    if (!opts.templateId && opts.region) {
+      var regionKey = String(opts.region).replace(/\s/g, "").toLowerCase();
+      var regionTemplates = templates.filter(function (item) {
+        var templateRegion = String(item.region || "").replace(/\s/g, "").toLowerCase();
+        return templateRegion.indexOf(regionKey) >= 0 || regionKey.indexOf(templateRegion) >= 0;
+      });
+      if (regionTemplates.length) templates = regionTemplates;
+    }
+    var sourceIds = {};
+    templates.forEach(function (item) {
+      (item.sources || []).forEach(function (id) { sourceIds[id] = true; });
+    });
+    var sources = {};
+    Object.keys(sourceIds).forEach(function (id) {
+      if (refs.sources[id]) sources[id] = refs.sources[id];
+    });
+    var hasDoublet = templates.some(function (item) { return !!item.doublet; });
+    var needsChargeReference = opts.technique === "xps" &&
+      /C\s*1s/i.test(String(opts.region || "")) &&
+      !(opts.data_summary && opts.data_summary.charge_corrected);
+    var referencePayload = { templates: templates, sources: sources };
+    if (hasDoublet) referencePayload.doublet_rules = refs.doublet_rules || {};
+    return [
+      { role: "system", content: "你是 XPS/Raman 分峰建议助手。不能浏览或调用外部资料，只能使用用户给出的数据摘要和参考模板。只能引用给定 source id，不得新增来源。仅输出 JSON：{background,window,charge_reference?,components:[{label,center,center_bounds,fwhm,fwhm_bounds,shape,eta?,constraints?,source_ids:[...],reason}],cautions:[...]}。中心必须在 window 内，最多 12 个组分。无引用支持时 source_ids=[\"model_inference\"]。" +
+        (needsChargeReference ? " 当前 C 1s 尚未荷电校正：不要把未校正的主峰强行放到参考模板中心；依据数据给出原始坐标下的组分，并必须返回 charge_reference:{component,measured_eV,target_eV}，让用户确认后再平移。" : "") },
+      { role: "user", content: JSON.stringify({
+        technique: opts.technique, region: opts.region || "",
+        material_description: opts.material_description || "",
+        data_summary: opts.data_summary || {}, acquisition: opts.acquisition || {},
+        references: referencePayload
+      }) }
+    ];
+  };
+
+  FigAI.validatePeakProposal = function (value, opts) {
+    opts = opts || {};
+    var p = typeof value === "string" ? JSON.parse(value) : value;
+    if (!p || typeof p !== "object" || Array.isArray(p)) throw new Error("AI 建议必须是 JSON 对象");
+    var allowed = ["background", "window", "charge_reference", "components", "cautions"];
+    Object.keys(p).forEach(function (key) {
+      if (allowed.indexOf(key) < 0) throw new Error("AI 建议含未知字段：" + key);
+    });
+    var win = p.window || (opts.data_summary && opts.data_summary.window);
+    if (!Array.isArray(win) || win.length !== 2 ||
+        !win.every(function (n) { return typeof n === "number" && isFinite(n); }) ||
+        win[0] >= win[1]) throw new Error("AI 建议 window 无效");
+    var requestedWindow = opts.data_summary && opts.data_summary.window;
+    if (Array.isArray(requestedWindow) &&
+        (win[0] < requestedWindow[0] || win[1] > requestedWindow[1])) {
+      throw new Error("AI 建议 window 超出数据范围");
+    }
+    if (["shirley", "linear", "none"].indexOf(p.background) < 0) {
+      throw new Error("AI 建议 background 无效");
+    }
+    if (!Array.isArray(p.components) || p.components.length > 12) {
+      throw new Error("AI 建议组分数量不得超过 12");
+    }
+    var chargeReference = p.charge_reference || null;
+    if (chargeReference !== null) {
+      if (!chargeReference || typeof chargeReference !== "object" ||
+          Object.keys(chargeReference).some(function (key) {
+            return ["component", "measured_eV", "target_eV"].indexOf(key) < 0;
+          }) ||
+          typeof chargeReference.component !== "string" ||
+          !chargeReference.component.trim() ||
+          !isFinite(Number(chargeReference.measured_eV)) ||
+          !isFinite(Number(chargeReference.target_eV))) {
+        throw new Error("AI charge_reference 无效");
+      }
+      chargeReference = { component: chargeReference.component,
+        measured_eV: Number(chargeReference.measured_eV),
+        target_eV: Number(chargeReference.target_eV) };
+    }
+    if (opts.technique === "xps" && /C\s*1s/i.test(String(opts.region || "")) &&
+        !(opts.data_summary && opts.data_summary.charge_corrected) && !chargeReference) {
+      throw new Error("未校正的 C 1s 建议必须包含 charge_reference");
+    }
+    var refs = peakReferenceLibrary(opts), known = {};
+    Object.keys((refs && refs.sources) || {}).forEach(function (id) { known[id] = true; });
+    var components = p.components.map(function (c) {
+      if (!c || typeof c !== "object" || Array.isArray(c)) throw new Error("AI 组分格式无效");
+      var keys = ["label", "center", "center_bounds", "fwhm", "fwhm_bounds",
+        "shape", "eta", "constraints", "source_ids", "reason"];
+      Object.keys(c).forEach(function (key) {
+        if (keys.indexOf(key) < 0) throw new Error("AI 组分含未知字段：" + key);
+      });
+      if (typeof c.label !== "string" || !c.label.trim()) {
+        throw new Error("AI 组分 label 必须是非空字符串");
+      }
+      if (typeof c.center !== "number" || !isFinite(c.center) ||
+          c.center < win[0] || c.center > win[1]) throw new Error("AI 峰中心超出 window");
+      if (!Array.isArray(c.center_bounds) || c.center_bounds.length !== 2 ||
+          !c.center_bounds.every(function (v) { return typeof v === "number" && isFinite(v); }) ||
+          c.center_bounds[0] > c.center || c.center_bounds[1] < c.center ||
+          c.center_bounds[0] < win[0] || c.center_bounds[1] > win[1]) {
+        throw new Error("AI center_bounds 无效");
+      }
+      if (typeof c.fwhm !== "number" || !isFinite(c.fwhm) || c.fwhm <= 0 ||
+          !Array.isArray(c.fwhm_bounds) || c.fwhm_bounds.length !== 2 ||
+          !c.fwhm_bounds.every(function (v) { return typeof v === "number" && isFinite(v); }) ||
+          c.fwhm_bounds[0] <= 0 || c.fwhm_bounds[0] > c.fwhm ||
+          c.fwhm_bounds[1] < c.fwhm) throw new Error("AI fwhm_bounds 无效");
+      if (["gaussian", "lorentzian", "pseudo_voigt", "split_pseudo_voigt"]
+          .indexOf(c.shape) < 0) throw new Error("AI shape 无效");
+      if (c.eta !== undefined && (typeof c.eta !== "number" || c.eta < 0 || c.eta > 1)) {
+        throw new Error("AI eta 必须在 [0,1]");
+      }
+      if (c.constraints !== undefined && !Array.isArray(c.constraints)) {
+        throw new Error("AI constraints 必须是数组");
+      }
+      var sourceIds = Array.isArray(c.source_ids)
+        ? c.source_ids.filter(function (id) { return known[id]; }) : [];
+      if (!sourceIds.length) sourceIds = ["model_inference"];
+      return Object.assign({}, c, { source_ids: sourceIds });
+    });
+    return { background: p.background, window: win,
+      charge_reference: chargeReference, components: components,
+      cautions: Array.isArray(p.cautions) ? p.cautions.map(String) : [] };
+  };
+
+  FigAI.templatePeakProposal = function (template, window) {
+    var components = [], constraints = [];
+    (template.components || []).forEach(function (item) {
+      var center = item.center_eV || item.center_cm1;
+      var width = item.fwhm_eV || item.fwhm_cm1;
+      if (!Array.isArray(center) || !Array.isArray(width)) return;
+      var id = "peak-" + (components.length + 1);
+      var shape = item.shape === "asymmetric" ? "split_pseudo_voigt" :
+        (item.shape || "pseudo_voigt");
+      var first = {
+        id: id, label: item.label,
+        center: (center[0] + center[1]) / 2, center_bounds: center.slice(),
+        fwhm: (width[0] + width[1]) / 2, fwhm_bounds: width.slice(),
+        shape: shape,
+        eta: 0.5, source_ids: (template.sources || []).slice(),
+        reason: item.notes || ""
+      };
+      components.push(first);
+      if (item.doublet === true && template.doublet &&
+          typeof template.doublet.splitting_eV === "number") {
+        var partnerId = "peak-" + (components.length + 1);
+        var ratio = template.doublet.area_ratio;
+        var areaRatio = Array.isArray(ratio) && ratio.length === 2
+          ? Number(ratio[1]) / Number(ratio[0]) : Number(ratio || 1);
+        components.push(Object.assign({}, first, {
+          id: partnerId, label: item.label + " 1/2",
+          center: first.center + template.doublet.splitting_eV,
+          center_bounds: first.center_bounds.map(function (v) {
+            return v + template.doublet.splitting_eV;
+          })
+        }));
+        constraints.push({
+          type: "doublet", reference: id, component: partnerId,
+          splitting_eV: template.doublet.splitting_eV,
+          area_ratio: areaRatio, shared_fwhm: true
+        });
+        first.label = item.label + " 3/2";
+      }
+    });
+    return { background: template.background || "shirley",
+      window: window || template.window_eV || template.window_cm1,
+      components: components, constraints: constraints, cautions: [],
+      mode: "offline", label: "按参考模板初始化（未用 AI）" };
+  };
+
+  FigAI.requestPeakProposal = async function (opts) {
+    opts = opts || {};
+    if (!FigAI.enabled()) {
+      var refs = peakReferenceLibrary(opts);
+      var template = refs && refs.templates.filter(function (item) {
+        return item.id === opts.templateId;
+      })[0];
+      if (!template) throw new Error("离线初始化需要选择一个参考模板");
+      return FigAI.templatePeakProposal(template,
+        opts.data_summary && opts.data_summary.window);
+    }
+    var messages = FigAI.buildPeakProposalMessages(opts);
+    var chatOpts = { json: true, timeoutMs: 180000, signal: opts.signal };
+    var response = await FigAI.chat(messages, chatOpts);
+    try {
+      return Object.assign(FigAI.validatePeakProposal(response.text, opts),
+        { mode: "model", repaired: false });
+    } catch (err) {
+      var repair = messages.concat([
+        { role: "assistant", content: String(response.text || "").slice(0, 12000) },
+        { role: "user", content: "只修复 JSON 结构/约束错误，不得添加外部事实。错误：" +
+          err.message + "。重新输出完整 JSON。" }
+      ]);
+      response = await FigAI.chat(repair, chatOpts);
+      return Object.assign(FigAI.validatePeakProposal(response.text, opts),
+        { mode: "model", repaired: true });
+    }
+  };
+
   FigAI.explainError = function (err) {
     if (!err) return "未知错误";
     var status = typeof err.status === "number" ? err.status : null;

@@ -171,9 +171,16 @@
   function presLegendStyle(ctx) {
     var p = presOf(ctx.chartSpec);
     var l = p && p.legend;
+    var characterization = ctx.chartSpec && ctx.chartSpec.characterization;
+    var components = characterization && Array.isArray(characterization.curves)
+      ? characterization.curves.filter(function (curve) {
+          return curve && curve.role === "component";
+        }).length : 0;
     return {
       position: (l && l.position) || null,
       fontSizePt: (l && typeof l.fontSizePt === "number") ? l.fontSizePt : null,
+      columns: characterization && characterization.fit_source === "fitted_in_app" &&
+        components >= 5 ? 2 : 1,
       color: (l && l.color) || null,
       frame: l && l.frame === true
     };
@@ -3152,23 +3159,33 @@
     var size = (typeof lp.fontSizePt === "number") ? fontPx(lp.fontSizePt, ctx.dpi) : fr.tickF;
     var gap = STYLE_DEFAULTS.legendGapPt * u;
     var rowH = size * STYLE_DEFAULTS.legendRowRatio;
+    var columns = Math.max(1, lp.columns || 1);
+    var rows = Math.ceil(items.length / columns);
     var infos = [];
-    var maxW = 0;
+    var colWidths = new Array(columns).fill(0);
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
       var swW = legendSwatchW(ctx, it);
       var lb = legendLabel(it);
       var w = swW + gap + textW(lb, size);
       infos.push({ it: it, swW: swW, lb: lb, w: w });
-      if (w > maxW) maxW = w;
+      var col = i % columns;
+      if (w > colWidths[col]) colWidths[col] = w;
     }
-    return { infos: infos, maxW: maxW, size: size, gap: gap, rowH: rowH,
+    var colOffsets = [], totalW = 0;
+    for (var c = 0; c < columns; c++) {
+      colOffsets.push(totalW);
+      totalW += colWidths[c] + (c + 1 < columns ? gap * 2 : 0);
+    }
+    return { infos: infos, maxW: totalW, colWidths: colWidths,
+      colOffsets: colOffsets, columns: columns, rows: rows,
+      size: size, gap: gap, rowH: rowH,
       pad: 4 * u, u: u, fill: lp.color || undefined, frame: lp.frame === true };
   }
 
   // 第 i 行在给定内角的 cy（顶部两角自上而下，底部两角自下而上）。
   function insideCornerCy(m, fr, corner, i) {
-    var n = m.infos.length;
+    var n = m.rows;
     if (corner === "inside-bl" || corner === "inside-br") {
       var cyLast = plotDataBottom(fr) - m.pad - m.size * 0.45;
       return cyLast - (n - 1 - i) * m.rowH;
@@ -3177,7 +3194,7 @@
   }
 
   function insideCornerBox(m, fr, corner) {
-    var n = m.infos.length;
+    var n = m.rows;
     if (!n) return null;
     var right = fr.x0 + fr.pw - m.pad;
     var left = fr.x0 + m.pad;
@@ -3301,8 +3318,11 @@
       var anchorRight = pos === "inside-tr" || pos === "inside-br";
       for (i = 0; i < lm.infos.length; i++) {
         var inf = lm.infos[i];
-        var lx = anchorRight ? right - inf.w : left;
-        var cy = insideCornerCy(lm, fr, pos, i);
+        var col = i % lm.columns;
+        var row = Math.floor(i / lm.columns);
+        var lx = anchorRight ? right - lm.maxW + lm.colOffsets[col]
+          : left + lm.colOffsets[col];
+        var cy = insideCornerCy(lm, fr, pos, row);
         var sw = legendSwatch(ctx, inf.it, lx, cy, lm.size);
         var tx = lx + inf.swW + lm.gap;
         var txEl = text(tx, cy + lm.size * 0.35, inf.lb,
@@ -3690,7 +3710,12 @@
       throw new Error("renderChartSVG：characterization 校验失败：" + ch.errors.join("；"));
     }
     var char = ch.char;
-    var isMulti = spec.chartType === "line_multi";
+    var isMulti = spec.chartType === "line_multi" &&
+      typeof ctx.mapping.group === "string" && ctx.mapping.group !== "";
+    var wideYs = spec.chartType === "line_multi" && !isMulti &&
+      Array.isArray(ctx.mapping.ys) ? ctx.mapping.ys.filter(function (name) {
+        return typeof name === "string" && name !== "";
+      }) : [];
 
     // Axis titles: characterization x_label/y_label (user-declared, with real
     // units) take precedence over generic axes.xLabel/yLabel for this render.
@@ -3702,7 +3727,17 @@
     // --- raw series ---
     var rawSeries = [];
     var excludedLog = 0, skippedNonFinite = 0;
-    if (!isMulti) {
+    if (wideYs.length > 1) {
+      for (var wi = 0; wi < wideYs.length; wi++) {
+        var wy = ctx.columns.indexOf(wideYs[wi]);
+        if (wy < 0) throw new Error("renderChartSVG：line_multi 映射列不存在：" + wideYs[wi]);
+        var wr = charCollectPoints(ctx, idx.x, wy, char);
+        excludedLog += wr.excludedLog;
+        skippedNonFinite += wr.skippedNonFinite;
+        rawSeries.push({ label: wideYs[wi], points: wr.points, kind: "raw",
+          key: stableSeriesKey("series", wideYs[wi], wideYs[wi]) });
+      }
+    } else if (!isMulti) {
       var res0 = charCollectPoints(ctx, idx.x, idx.y, char);
       excludedLog += res0.excludedLog;
       skippedNonFinite += res0.skippedNonFinite;
@@ -3782,6 +3817,28 @@
     for (s = 0; s < curveSeries.length; s++) {
       curveSeries[s].style = effSeriesStyle(ctx, curveSeries[s].key, rawSeries.length + s);
       curveSeries[s].color = curveSeries[s].style.stroke;
+    }
+    if (char.fit_source === "fitted_in_app") {
+      for (s = 0; s < rawSeries.length; s++) {
+        rawSeries[s].style.stroke = "#26384a";
+        rawSeries[s].style.strokeWidthPt = 0.75;
+        rawSeries[s].color = rawSeries[s].style.stroke;
+      }
+      for (s = 0; s < curveSeries.length; s++) {
+        var fittedCurve = curveSeries[s];
+        if (fittedCurve.kind === "fit") {
+          fittedCurve.style.stroke = "#243447";
+          fittedCurve.style.strokeWidthPt = 1.0;
+          fittedCurve.style.dash = "solid";
+        } else if (fittedCurve.kind === "baseline") {
+          fittedCurve.style.stroke = "#8b929a";
+          fittedCurve.style.strokeWidthPt = 0.6;
+          fittedCurve.style.dash = "5 4";
+        } else if (fittedCurve.kind === "component") {
+          fittedCurve.style.strokeWidthPt = 0.7;
+        }
+        fittedCurve.color = fittedCurve.style.stroke;
+      }
     }
     var series = rawSeries.concat(curveSeries);
 
@@ -3882,6 +3939,8 @@
 
     var legendItems = [];
     for (s = 0; s < series.length; s++) {
+      if (char.fit_source === "fitted_in_app" &&
+          series[s].kind !== "fit" && series[s].kind !== "component") continue;
       legendItems.push({ label: series[s].label, color: series[s].color, kind: "line",
         key: series[s].key });
     }
@@ -4915,7 +4974,7 @@
       ? mapping.ys.filter(function (n) { return typeof n === "string" && n !== ""; })
       : null;
     if (ctx.chartSpec.characterization) {
-      var idxC = requireCols(ctx, ["x", "y", "group"]);
+      var idxC = requireCols(ctx, mapping.group ? ["x", "y", "group"] : ["x", "y"]);
       return wrap(ctx, renderCharacterization(ctx, idxC));
     }
     // R4-HB：宽表（mapping.ys）——每列一条系列，互斥 group；y2 按列名分轴
@@ -4947,6 +5006,7 @@
       });
       return wrap(ctx, partsW);
     }
+    if (!mapping.group) return RENDERS.line(ctx);
     var idx = requireCols(ctx, ["x", "y", "group"]);
     var prep = prepareXY(ctx, idx.x, idx.y, idx.group);
     if (!prep.points.length) throw new Error("renderChartSVG：line_multi 没有可绘制的数据点");
@@ -5046,6 +5106,26 @@
       }
     }
 
+    var scatterFitCurves = [];
+    if (char && Array.isArray(char.curves)) {
+      char.curves.forEach(function (curve) {
+        if (curve.role !== "fit" || curve.column === mapping.x) return;
+        var yIndex = ctx.columns.indexOf(curve.column);
+        if (yIndex < 0) return;
+        var curvePoints = [];
+        ctx.rows.forEach(function (row) {
+          var cx = toNum(row[idx.x]), cy = toNum(row[yIndex]);
+          if (!isNaN(cx) && !isNaN(cy)) curvePoints.push({ x: cx, y: cy });
+        });
+        curvePoints.sort(function (a, b) { return a.x - b.x; });
+        if (curvePoints.length > 1) scatterFitCurves.push({
+          label: curve.label || curve.column,
+          column: curve.column,
+          key: stableSeriesKey("curve", "fit", curve.column),
+          points: curvePoints
+        });
+      });
+    }
     var colorKeyed = !wide && colorIdx >= 0;
     var series = (wide || colorKeyed) ? groupPoints(pts, "g") : [{ key: "", points: pts }];
     if (wide || colorKeyed) {
@@ -5095,6 +5175,14 @@
           color: ckS.stroke });
       }
     }
+    scatterFitCurves.forEach(function (fitCurve, index) {
+      var style = effSeriesStyle(ctx, fitCurve.key, series.length + index);
+      fitCurve.color = style.stroke;
+      fitCurve.strokeWidthPt = style.strokeWidthPt || STYLE_DEFAULTS.charLineWidthPt;
+      fitCurve.dash = style.dash || "";
+      legendItems.push({ label: fitCurve.label, kind: "line", key: fitCurve.key,
+        color: fitCurve.color });
+    });
 
     var xs = [], ysL = [], ysR = [];
     for (i = 0; i < pts.length; i++) { xs.push(pts[i].x); }
@@ -5110,6 +5198,12 @@
         for (j = 0; j < series[i].points.length; j++) pool2.push(series[i].points[j].y);
       }
     }
+    scatterFitCurves.forEach(function (curve) {
+      curve.points.forEach(function (point) {
+        xs.push(point.x);
+        ysL.push(point.y);
+      });
+    });
     var domX = valueDomain(xs, false);
     var domY = valueDomain(ysL.length ? ysL : ysR, false), domYR = null;
     padDomain(domX, 0.04, 0.04); padDomain(domY, xr0 ? 0.05 : 0.04, xr0 ? 0.05 : 0.04); // H1：散点 x/y 两端留白
@@ -5254,6 +5348,15 @@
         for (var k2 = 0; k2 < ovParts.length; k2++) parts.push(ovParts[k2]);
       }
     }
+    scatterFitCurves.forEach(function (curve) {
+      var pathData = curve.points.map(function (point, index) {
+        return (index ? "L" : "M") + px(sx(point.x)) + " " + px(sy(point.y));
+      }).join(" ");
+      parts.push('<path d="' + pathData + '" fill="none" stroke="' + esc(curve.color) +
+        '" stroke-width="' + px(curve.strokeWidthPt * u) +
+        (curve.dash ? '" stroke-dasharray="' + esc(curve.dash) : "") +
+        '" data-chart-part="series" data-series-key="' + esc(curve.key) + '"/>');
+    });
     if (hitBuf && hitBuf.length) ctx.__compactHits = hitBuf;
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
@@ -7524,7 +7627,7 @@
     bar: ["x", "y"],
     bar_grouped: ["x", "y", "group"],
     line: ["x", "y"],
-    line_multi: ["x", "y", "group"],
+    line_multi: ["x", "y"],
     area: ["x", "y"],
     scatter: ["x", "y"],
     pie: ["x", "y"],
@@ -7706,6 +7809,15 @@
         return out;
       }
       idx[role] = ci;
+    }
+    if (type === "line_multi" && typeof mapping.group === "string" &&
+        mapping.group !== "") {
+      var groupIndex = data.columns.indexOf(mapping.group);
+      if (groupIndex < 0) {
+        out.reasons.push("映射列「" + mapping.group + "」不存在于数据");
+        return out;
+      }
+      idx.group = groupIndex;
     }
     // scatter 额外读取可选 color 列：colIndex 对不存在的映射列会抛错，
     // 这里如实报原因而不是静默忽略。
@@ -7891,12 +8003,19 @@
         if (ci < 0) return { applicable: false };
         idx[role] = ci;
       }
+      if (type === "line_multi" && typeof mapping.group === "string" &&
+          mapping.group !== "") {
+        var groupIndex = data.columns.indexOf(mapping.group);
+        if (groupIndex < 0) return { applicable: false };
+        idx.group = groupIndex;
+      }
       var groupIdx = (type === "line_multi" && idx.group !== undefined) ? idx.group : null;
       var prep = prepareXY({ rows: rows }, idx.x, idx.y, groupIdx);
       seriesArr = groupPoints(prep.points, "g");
       prepPoints = prep.points;
       usedColIdx = {};
       for (var ri = 0; ri < roles.length; ri++) usedColIdx[idx[roles[ri]]] = true;
+      if (type === "line_multi" && idx.group !== undefined) usedColIdx[idx.group] = true;
     }
 
     var dupX = 0, dupPoints = 0, maxPerX = 0;
@@ -8411,8 +8530,12 @@
       var ch = normalizeCharacterization(chartSpec.characterization, ctx.columns);
       if (!ch.ok) throw new Error("getChartPoints：characterization 校验失败：" + ch.errors.join("；"));
       var char = ch.char;
-      var li = requireCols(ctx, type === "line" ? ["x", "y"] : ["x", "y", "group"]);
+      var isMulti = type === "line_multi" && !!ctx.mapping.group;
+      var li = requireCols(ctx, isMulti ? ["x", "y", "group"] : ["x", "y"]);
       var rawSeries = [], curveSeries = [];
+      var wideYs = type === "line_multi" && !isMulti && Array.isArray(ctx.mapping.ys)
+        ? ctx.mapping.ys.filter(function (name) { return typeof name === "string" && name !== ""; })
+        : [];
       function collectChar(rowsIdx, xIdx, yIdx) {
         var cp = [];
         for (var q = 0; q < rowsIdx.length; q++) {
@@ -8424,7 +8547,14 @@
         charSortSeries(cp, char);
         return cp;
       }
-      if (type === "line") {
+      if (wideYs.length > 1) {
+        for (i = 0; i < wideYs.length; i++) {
+          ci = ctx.columns.indexOf(wideYs[i]);
+          if (ci < 0) throw new Error("getChartPoints：映射列不存在：" + wideYs[i]);
+          rawSeries.push({ label: wideYs[i], group: null, column: wideYs[i],
+            points: collectChar(ctx.rows.map(function (_r, n) { return n; }), li.x, ci) });
+        }
+      } else if (!isMulti) {
         rawSeries.push({ label: ctx.mapping.y, group: null, points: collectChar(ctx.rows.map(function (_r, n) { return n; }), li.x, li.y) });
       } else {
         var buckets = [], bseen = {};
@@ -8462,14 +8592,14 @@
         var shift = char.offset_each_series !== null && cs.role === "raw" ? i * char.offset_each_series : 0;
         for (j = 0; j < cs.points.length; j++) {
           var cpp = cs.points[j], isRawSeries = i < rawSeries.length;
-          var rawGroup = isRawSeries && type === "line_multi" ? cs.group : null;
+          var rawGroup = isRawSeries && isMulti ? cs.group : null;
           var cpGlyph = lineageRawGlyph(ctx, cpp.source_row, cpp.raw_x, cpp.y, rawGroup,
             cs.role, cs.role + "_point", "series:" + i + ":point:" + j);
           cpGlyph.raw_y = cpp.y;
           cpGlyph.raw_values = [cpp.y];
           cpGlyph.source_columns = { x: ctx.mapping.x, y: cs.column || ctx.mapping.y,
-            group: type === "line_multi" ? ctx.mapping.group : null };
-          cpGlyph.series_key = cs.role === "raw" && type === "line_multi"
+            group: isMulti ? ctx.mapping.group : null };
+          cpGlyph.series_key = cs.role === "raw" && isMulti
             ? lineageSeriesKey("group", cs.group) : (cs.role === "raw" ? "series:raw" : "series:" + cs.role + ":" + cs.label);
           cpGlyph.series_label = cs.label;
           cpGlyph.semantic_key = lineageSemanticKey(cpp.raw_x, rawGroup);
@@ -8488,14 +8618,15 @@
         }
       }
     } else if (type === "line" || type === "line_multi" || type === "area") {
-      var xyRoles = type === "line_multi" ? ["x", "y", "group"] : ["x", "y"];
+      var xyRoles = type === "line_multi" && ctx.mapping.group
+        ? ["x", "y", "group"] : ["x", "y"];
       var xi = requireCols(ctx, xyRoles), prep;
       if (type === "line_multi") prep = prepareXY(ctx, xi.x, xi.y, xi.group);
       else prep = prepareXY(ctx, xi.x, xi.y, null);
       for (i = 0; i < prep.points.length; i++) {
         var pp = prep.points[i], lp = lineageRawGlyph(ctx, pp.source_row, pp.x, pp.y, pp.g,
           "raw", type + "_point", "point:" + i);
-        lp.series_key = lineageSeriesKey(type === "line_multi" ? "group" : null, pp.g);
+        lp.series_key = lineageSeriesKey(ctx.mapping.group ? "group" : null, pp.g);
         lp.series_label = pp.g === null ? String(ctx.mapping.y) : String(pp.g);
         lp.semantic_key = lineageSemanticKey(pp.raw_x, pp.g);
         lp.transforms = { sort: { applied: true, by: "x", mode: prep.mode },
@@ -8570,9 +8701,19 @@
       var char = ch.ok ? ch.char : normalizeCharacterization(
         { technique: null, x_reverse: false, x_scale: "linear", curves: [], peak_annotations: [] }, []);
       if (type === "line_multi") {
-        uniqValues(mapping.group).forEach(function (g) {
-          out.push({ key: stableSeriesKey("group", mapping.group, g), label: String(g), kind: "raw" });
-        });
+        if (Array.isArray(mapping.ys) && mapping.ys.length > 1) {
+          mapping.ys.forEach(function (column) {
+            out.push({ key: stableSeriesKey("series", column, column),
+              label: column, kind: "raw" });
+          });
+        } else if (mapping.group) {
+          uniqValues(mapping.group).forEach(function (g) {
+            out.push({ key: stableSeriesKey("group", mapping.group, g), label: String(g), kind: "raw" });
+          });
+        } else {
+          out.push({ key: stableSeriesKey("raw", mapping.y, mapping.y),
+            label: mapping.y, kind: "raw" });
+        }
       } else {
         out.push({ key: stableSeriesKey("raw", mapping.y, mapping.y), label: mapping.y, kind: "raw" });
       }
@@ -8592,7 +8733,7 @@
       });
       return out;
     }
-    if (type === "line_multi" || type === "bar_grouped") {
+    if ((type === "line_multi" && mapping.group) || type === "bar_grouped") {
       uniqValues(mapping.group).forEach(function (g) {
         out.push({ key: stableSeriesKey("group", mapping.group, g), label: String(g), kind: "group" });
       });

@@ -195,7 +195,9 @@ class CanvasInteractionsUITest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.datadir = tempfile.mkdtemp(prefix="fig-canvasui-data-")
-        cls.server = _ViewerServer(cls.datadir)
+        venv_python = HERE.parent / ".venv" / "Scripts" / "python.exe"  # 仪器识别需 venv 依赖
+        cls.server = _ViewerServer(
+            cls.datadir, python_exe=str(venv_python) if venv_python.is_file() else None)
         try:
             cls.server.wait_ready()
         except Exception:
@@ -847,12 +849,20 @@ class CanvasInteractionsUITest(unittest.TestCase):
         page = self.open_page()
         n0 = self.doc(page)["n"]
         h0 = page.evaluate(HISTORY_JS)
-        # .xyz → 不支持 toast，文档不变
+        # .xyz → 经仪器识别失败 toast（import.js routeInstrumentOrTable），文档不变
         self._drop(page, {"name": "data.xyz", "type": "application/octet-stream",
                           "content": "1 2 3\n", "drop": True})
-        page.wait_for_timeout(400)
+        try:  # 识别要请求 /api/instrument/detect，异步返回
+            page.wait_for_function(
+                "() => [...document.querySelectorAll('.ui-toast')]"
+                ".some(n => (n.textContent || '').includes('无法识别为已支持的仪器格式'))",
+                timeout=20000)
+        except Exception:
+            pass
         toast = page.evaluate(TOAST_TEXT_JS)
-        self.assertIn("不支持的文件类型", toast, "缺少不支持类型 toast: %r" % toast)
+        self.assertIn("无法识别为已支持的仪器格式", toast, "缺少未识别格式 toast: %r" % toast)
+        self.assertIn("data.xyz", toast, "toast 应含文件名: %r" % toast)
+        self.assertIn("已尝试", toast, "toast 应列出已尝试的格式: %r" % toast)
         self.assertEqual(self.doc(page)["n"], n0, ".xyz 导入改变了文档")
         self.assertEqual(page.evaluate(HISTORY_JS), h0, ".xyz 导入产生了历史")
         # 对话框打开时 drop → 不导入 + 提示

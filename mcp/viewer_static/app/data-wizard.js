@@ -327,6 +327,10 @@
     // reloadData 重建（读取方式切换、单元格修改后的原地刷新）。
     var data = opts.data;
     var parsedData = cloneTable(opts.parsedData || opts.data);
+    var instrumentFlow = isObj(opts.instrumentFlow) ? opts.instrumentFlow : null;
+    var instrumentMode = instrumentFlow ? instrumentFlow.defaultMode : null;
+    var instrumentSelection = instrumentFlow
+      ? instrumentFlow.blocks.map(function (block) { return block.id; }) : [];
     var cellEdits = [];          // [{row, column, from, to}]，row 为 0 基数据行号
     var shownRows = 50;
     var allowCellEdit = opts.allowCellEdit !== false;
@@ -406,6 +410,13 @@
       placeIn: null,           // 'new-tab' | 'current'；null=按默认解析
       y2Right: []              // R4-HB：分配到右轴的列名（仅 mapping.ys ≥2 时生效）
     };
+    if (instrumentFlow && isObj(opts.defaultMapping)) {
+      draft.mapping = JSON.parse(JSON.stringify(opts.defaultMapping));
+      if (instrumentFlow.dataset.technique === 'tga' &&
+          Array.isArray(draft.mapping.ys) && draft.mapping.ys.length > 1) {
+        draft.y2Right = [draft.mapping.ys[1]];
+      }
+    }
     var inferredCache = Object.create(null);
     var inferredCacheData = null;
     var inferredCacheTitle = null;
@@ -525,7 +536,9 @@
         parseOptions: parseOptionsForCommit(),
         canvasFill: draft.canvasFill,
         placeIn: placeInChoice(),
-        axesExtra: axesExtraForCreate()   // R4-HB：右轴配置透传给 buildDraft
+        axesExtra: axesExtraForCreate(),  // R4-HB：右轴配置透传给 buildDraft
+        instrumentMode: instrumentMode,
+        instrumentSelection: instrumentSelection.slice()
       };
     }
 
@@ -1977,18 +1990,163 @@
 
     // 步骤条
     var stepsNav = h('nav', { 'class': 'dw-steps', 'aria-label': '向导步骤' });
-    var stepNames = ['1 看数据', '2 选图与映射', '3 画布与标题', '4 确认'];
+    var stepNames = instrumentFlow
+      ? ['1 仪器数据', '2 看数据', '3 选图与映射', '4 画布与标题', '5 确认']
+      : ['1 看数据', '2 选图与映射', '3 画布与标题', '4 确认'];
     stepNames.forEach(function (name, i) {
       var btn = h('button', {
         'class': 'dw-stepbtn',
         'data-step-btn': String(i + 1),
         text: name
       });
-      btn.addEventListener('click', function () { goTo(i + 1); });
+      btn.addEventListener('click', function () {
+        if (instrumentFlow) {
+          if (i === 0) showInstrumentStep();
+          else goTo(i);
+        } else goTo(i + 1);
+      });
       stepBtns.push(btn);
       stepsNav.appendChild(btn);
     });
     body.appendChild(stepsNav);
+
+    function buildInstrumentStep() {
+      var dataset = instrumentFlow.dataset;
+      var step = h('section', {
+        'class': 'dw-step', 'data-step': 'instrument', tabindex: '-1'
+      });
+      step.appendChild(h('div', { 'class': 'dw-h', text: '仪器数据' }));
+      var inst = dataset.instrument || {};
+      var metadata = [
+        ['格式', dataset.format_id],
+        ['技术', dataset.technique],
+        ['厂商', inst.vendor],
+        ['型号', inst.model],
+        ['软件', inst.software]
+      ].filter(function (item) { return item[1] != null && item[1] !== ''; });
+      step.appendChild(h('div', {
+        'data-instrument-summary': '1',
+        'class': 'dw-src',
+        text: metadata.map(function (item) { return item[0] + '：' + item[1]; }).join(' · ')
+      }));
+      if (instrumentFlow.largeBlockNote) {
+        step.appendChild(h('div', { 'class': 'dw-note', text: instrumentFlow.largeBlockNote }));
+      }
+
+      var acquisition = dataset.acquisition || {};
+      var chargeCorrectionStated = Object.keys(acquisition).some(function (key) {
+        return /charge.*(correct|compensat)|荷电.*校正/i.test(key);
+      });
+      if (dataset.technique === 'xps' && !chargeCorrectionStated) {
+        step.appendChild(h('div', {
+          'class': 'dw-note',
+          'data-xps-charge-status': 'not-stated',
+          text: '未做荷电校正'
+        }));
+      }
+      var paramRows = Object.keys(acquisition).map(function (key) {
+        var param = acquisition[key];
+        return [key, param && param.value !== undefined ? param.value : param,
+          param && param.unit ? param.unit : ''];
+      });
+      if (paramRows.length) {
+        step.appendChild(h('div', { 'class': 'dw-h', text: '采集参数' }));
+        var params = h('table', {
+          'data-instrument-acquisition': '1',
+          style: 'border-collapse:collapse;width:100%;font-size:12px;margin-bottom:8px'
+        });
+        paramRows.forEach(function (row) {
+          params.appendChild(h('tr', {}, row.map(function (value) {
+            return h('td', {
+              text: String(value == null ? '' : value),
+              style: 'border:1px solid #ddd;padding:3px 6px'
+            });
+          })));
+        });
+        step.appendChild(params);
+      }
+
+      (dataset.warnings || []).forEach(function (warning) {
+        step.appendChild(h('div', {
+          'class': 'dw-note',
+          text: '警告：' + warning
+        }));
+      });
+      var candidate = instrumentFlow.detection[0];
+      if (candidate && candidate.reasons && candidate.reasons.length) {
+        var reasons = h('details', { 'data-instrument-reasons': '1' }, [
+          h('summary', { text: '检测依据' })
+        ]);
+        candidate.reasons.forEach(function (reason) {
+          reasons.appendChild(h('div', { text: '· ' + reason }));
+        });
+        step.appendChild(reasons);
+      }
+
+      step.appendChild(h('div', { 'class': 'dw-h', text: '数据区块与预览' }));
+      var blocksHost = h('div', { 'data-instrument-blocks': '1' });
+      instrumentFlow.blocks.forEach(function (block) {
+        var item = h('div', {
+          style: 'border:1px solid #ddd;border-radius:4px;padding:6px;margin:4px 0'
+        });
+        var checkbox = h('input', {
+          type: 'checkbox',
+          checked: true,
+          'data-instrument-block': block.id
+        });
+        item.appendChild(h('label', {}, [
+          checkbox, document.createTextNode(' ' + block.label + ' · ' +
+            block.data.rows.length + ' 行')
+        ]));
+        var preview = h('div', {
+          style: 'overflow:auto;max-height:92px;margin-top:4px'
+        });
+        var table = h('table', {
+          style: 'border-collapse:collapse;font-size:10px;white-space:nowrap'
+        });
+        var head = h('tr');
+        block.data.columns.slice(0, 4).forEach(function (name) {
+          head.appendChild(h('th', {
+            text: name,
+            style: 'border:1px solid #ddd;padding:2px 4px;text-align:left'
+          }));
+        });
+        table.appendChild(h('thead', {}, [head]));
+        var rows = h('tbody');
+        block.data.rows.slice(0, 3).forEach(function (row) {
+          rows.appendChild(h('tr', {}, row.slice(0, 4).map(function (value) {
+            return h('td', {
+              text: String(value == null ? '' : value),
+              style: 'border:1px solid #ddd;padding:2px 4px'
+            });
+          })));
+        });
+        table.appendChild(rows);
+        preview.appendChild(table);
+        item.appendChild(preview);
+        blocksHost.appendChild(item);
+      });
+      step.appendChild(blocksHost);
+
+      var mode = h('div', { 'data-instrument-layout': '1' }, [
+        h('div', { 'class': 'dw-h', text: '图表布局' })
+      ]);
+      ['each', 'overlay'].forEach(function (value) {
+        var input = h('input', {
+          type: 'radio', name: 'instrument-layout', value: value,
+          checked: value === instrumentFlow.defaultMode
+        });
+        mode.appendChild(h('label', {
+          style: 'display:inline-flex;align-items:center;gap:4px;margin-right:14px'
+        }, [
+          input,
+          document.createTextNode(value === 'each'
+            ? '每个区块一张图' : '叠加在一张图')
+        ]));
+      });
+      step.appendChild(mode);
+      return step;
+    }
 
     var cols = h('div', { 'class': 'dw-cols' });
     var mainCol = h('div', { 'class': 'dw-main' });
@@ -2005,7 +2163,8 @@
     if (srcInfo.sheet_name) srcBits.push('工作表「' + srcInfo.sheet_name + '」');
     if (srcInfo.header_row) srcBits.push('表头第 ' + srcInfo.header_row + ' 行');
     srcBits.push(data.rows.length + ' 行 × ' + data.columns.length + ' 列');
-    step1.appendChild(h('div', { 'class': 'dw-src', text: srcBits.join(' · ') }));
+    var dataSummaryEl = h('div', { 'class': 'dw-src', text: srcBits.join(' · ') });
+    step1.appendChild(dataSummaryEl);
     // G19：「读取方式」行仅分隔文本来源显示（parse 接缝存在时）
     parseReparseHost = h('div', { 'class': 'dw-parsehost' });
     if (parseCfg) step1.appendChild(parseReparseHost);
@@ -2087,7 +2246,16 @@
     step4.appendChild(tip4Host);
 
     panels = [step1, step2, step3, step4];
-    panels.forEach(function (p, i) { p.hidden = i !== 0; mainCol.appendChild(p); });
+    var instrumentIntroVisible = !!instrumentFlow;
+    var instrumentStep = instrumentFlow ? buildInstrumentStep() : null;
+    if (instrumentStep) {
+      instrumentStep.hidden = !instrumentIntroVisible;
+      mainCol.appendChild(instrumentStep);
+    }
+    panels.forEach(function (p, i) {
+      p.hidden = instrumentIntroVisible || i !== 0;
+      mainCol.appendChild(p);
+    });
 
     cols.appendChild(mainCol);
     // 右栏：常驻预览
@@ -2118,10 +2286,12 @@
 
     // ---- 步骤切换 ----
     function syncStepBar() {
+      var activeIndex = instrumentFlow
+        ? (instrumentIntroVisible ? 0 : currentStep) : currentStep - 1;
       stepBtns.forEach(function (btn, i) {
-        if (i + 1 === currentStep) btn.setAttribute('aria-current', 'step');
+        if (i === activeIndex) btn.setAttribute('aria-current', 'step');
         else btn.removeAttribute('aria-current');
-        btn.className = 'dw-stepbtn' + (i + 1 === currentStep ? ' dw-stepbtn-on' : '');
+        btn.className = 'dw-stepbtn' + (i === activeIndex ? ' dw-stepbtn-on' : '');
       });
     }
 
@@ -2152,9 +2322,21 @@
       }
     }
 
+    function showInstrumentStep() {
+      if (!instrumentFlow) return;
+      instrumentIntroVisible = true;
+      instrumentStep.hidden = false;
+      panels.forEach(function (panel) { panel.hidden = true; });
+      syncStepBar();
+      syncFooter();
+      focusEl(instrumentStep);
+    }
+
     function goTo(n) {
       n = Math.max(1, Math.min(4, Math.round(Number(n)) || 1));
       var changeMappingHint = previewNeedsMapping && ((currentStep === 1) !== (n === 1));
+      instrumentIntroVisible = false;
+      if (instrumentStep) instrumentStep.hidden = true;
       currentStep = n;
       if (changeMappingHint) refreshPreview();
       panels.forEach(function (p, i) { p.hidden = i !== n - 1; });
@@ -2175,12 +2357,24 @@
       return v;
     }
     function snapshotDraft() {
+      var instrumentChoice = null;
+      if (instrumentFlow && instrumentStep) {
+        var selected = instrumentStep.querySelectorAll(
+          '[data-instrument-block]:checked');
+        instrumentChoice = {
+          mode: (instrumentStep.querySelector('input[name="instrument-layout"]:checked') || {}).value,
+          blocks: Array.prototype.map.call(selected, function (input) {
+            return input.getAttribute('data-instrument-block');
+          })
+        };
+      }
       return sortDeep({
         templateId: draft.templateId,
         mapping: currentMapping(),
         canvasChoice: currentCanvasChoice(),
         title: draft.title,
-        y2right: (draft.y2Right || []).slice()
+        y2right: (draft.y2Right || []).slice(),
+        instrument: instrumentChoice
       });
     }
     var initialSnapshotJson = JSON.stringify(snapshotDraft());
@@ -2237,17 +2431,51 @@
         },
         {
           label: '下一步',
-          primary: currentStep < 4,
-          hidden: currentStep === 4,
+          primary: instrumentIntroVisible || currentStep < 4,
+          hidden: !instrumentIntroVisible && currentStep === 4,
           'data-wizard-action': 'next',
           onClick: function () {
+            if (instrumentIntroVisible) {
+              var checks = instrumentStep.querySelectorAll(
+                '[data-instrument-block]:checked');
+              var selected = [];
+              Array.prototype.forEach.call(checks, function (input) {
+                selected.push(input.getAttribute('data-instrument-block'));
+              });
+              if (!selected.length) {
+                toast('请至少选择一个仪器数据区块', 'error');
+                return false;
+              }
+              var modeInput = instrumentStep.querySelector(
+                'input[name="instrument-layout"]:checked');
+              instrumentMode = modeInput ? modeInput.value : instrumentFlow.defaultMode;
+              instrumentSelection = selected;
+              var selectedBlocks = instrumentFlow.blocks.filter(function (block) {
+                return selected.indexOf(block.id) >= 0;
+              });
+              data = instrumentFlow.dataFor(instrumentMode, selectedBlocks);
+              parsedData = cloneTable(data);
+              cellEdits = [];
+              dataSummaryEl.textContent = '来源：' + opts.filename + ' · ' +
+                data.rows.length + ' 行 × ' + data.columns.length + ' 列';
+              draft.mapping = instrumentFlow.mappingFor(instrumentMode, selectedBlocks);
+              draft.y2Right = [];
+              if (instrumentFlow.dataset.technique === 'tga' &&
+                  Array.isArray(draft.mapping.ys) && draft.mapping.ys.length > 1) {
+                draft.y2Right = [draft.mapping.ys[1]];
+              }
+              reloadData();
+              goTo(1);
+              return false;
+            }
             if (currentStep < 4) goTo(currentStep + 1);
             return false;
           }
         },
         {
           label: '创建图表',
-          primary: currentStep === 4,
+          primary: !instrumentIntroVisible && currentStep === 4,
+          hidden: instrumentIntroVisible,
           'data-wizard-action': 'create',
           onClick: function () {
             return handle.create();

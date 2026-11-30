@@ -104,6 +104,14 @@ try:
     import spreadsheet as SPREADSHEET  # noqa: E402
 except Exception:  # pragma: no cover
     SPREADSHEET = None
+try:
+    import instruments as INSTRUMENTS  # noqa: E402
+except Exception:  # pragma: no cover
+    INSTRUMENTS = None
+try:
+    import fitting as FITTING  # noqa: E402
+except Exception:  # pragma: no cover
+    FITTING = None
 
 SPREADSHEET_EXTENSIONS = frozenset((".xlsx", ".xlsm", ".xls"))
 SPREADSHEET_MIME_TYPES = frozenset((
@@ -113,6 +121,7 @@ SPREADSHEET_MIME_TYPES = frozenset((
     "application/octet-stream",
 ))
 MAX_SPREADSHEET_BYTES = 20 * 1024 * 1024
+MAX_INSTRUMENT_BYTES = 300 * 1024 * 1024
 
 
 def _log(msg):
@@ -140,6 +149,7 @@ _PRESETS_RAW = {
     "templates": _load_preset_file("templates.json"),
     "palettes": _load_preset_file("palettes.json"),
     "styles": _load_preset_file("styles.json"),
+    "peak_references": _load_preset_file("peak_references.json"),
 }
 
 
@@ -997,6 +1007,650 @@ def _resolve_data_path(path):
         if candidate.is_file():
             return str(candidate)
     raise ToolError("数据文件不存在：%s" % path)
+
+
+def _validate_instrument_file_name(file_name):
+    if not isinstance(file_name, str) or not file_name.strip():
+        raise ToolError("仪器 file_name 必须是非空文件名")
+    file_name = file_name.strip()
+    if (len(file_name) > 255 or file_name in (".", "..")
+            or "/" in file_name or "\\" in file_name
+            or any(ord(char) < 32 for char in file_name)):
+        raise ToolError("仪器 file_name 只能是不含路径与控制字符的文件名")
+    return file_name
+
+
+def _validate_instrument_base64(value):
+    if not isinstance(value, str) or not value:
+        raise ToolError("data_base64 必须是非空 Base64 字符串")
+    max_chars = 4 * ((MAX_INSTRUMENT_BYTES + 2) // 3)
+    if len(value) > max_chars:
+        raise ToolError("仪器文件过大：解码后不得超过 %d 字节" % MAX_INSTRUMENT_BYTES)
+    try:
+        raw = base64.b64decode(value.encode("ascii"), validate=True)
+    except (UnicodeEncodeError, ValueError) as exc:
+        raise ToolError("data_base64 不是合法的 Base64 仪器文件数据") from exc
+    if not raw:
+        raise ToolError("仪器文件解码后为空")
+    if len(raw) > MAX_INSTRUMENT_BYTES:
+        raise ToolError("仪器文件过大：解码后不得超过 %d 字节" % MAX_INSTRUMENT_BYTES)
+    return raw
+
+
+def _instrument_input(args):
+    if INSTRUMENTS is None:
+        raise ToolError("仪器读取模块不可用")
+    allowed = {"path", "file_name", "data_base64", "format_id", "layout", "block_ids"}
+    unknown = sorted(set(args) - allowed)
+    if unknown:
+        raise ToolError("仪器请求包含不支持的字段：%s" % "、".join(unknown))
+    if (args.get("path") is not None) == (args.get("data_base64") is not None):
+        raise ToolError("必须且只能提供 path 或 data_base64 之一")
+    if args.get("path") is not None:
+        if args.get("file_name") is not None:
+            raise ToolError("path 模式不接受 file_name")
+        path = _resolve_data_path(args["path"])
+        size = Path(path).stat().st_size
+        if size <= 0 or size > MAX_INSTRUMENT_BYTES:
+            raise ToolError("仪器文件必须非空且不得超过 %d 字节" % MAX_INSTRUMENT_BYTES)
+        return path, Path(path).name
+    file_name = _validate_instrument_file_name(args.get("file_name"))
+    return _validate_instrument_base64(args["data_base64"]), file_name
+
+
+def tool_figure_detect_instrument(args):
+    if set(args) - {"path", "file_name", "data_base64"}:
+        raise ToolError("仪器检测请求包含不支持的字段")
+    path_or_bytes, file_name = _instrument_input(args)
+    if isinstance(path_or_bytes, (bytes, bytearray, memoryview)):
+        raw = bytes(path_or_bytes)
+        candidates = INSTRUMENTS.detect(file_name, raw, len(raw))
+    else:
+        candidates = INSTRUMENTS.detect_path(path_or_bytes)
+    return {"ok": True, "file_name": file_name, "candidates": candidates}
+
+
+def tool_figure_open_instrument(args):
+    path_or_bytes, file_name = _instrument_input(args)
+    format_id = args.get("format_id")
+    if format_id is not None and (not isinstance(format_id, str) or not format_id.strip()):
+        raise ToolError("format_id 必须是非空字符串")
+    layout = args.get("layout", "long")
+    block_ids = args.get("block_ids")
+    if block_ids is not None and (
+            not isinstance(block_ids, list)
+            or any(not isinstance(value, str) for value in block_ids)):
+        raise ToolError("block_ids 必须是字符串数组")
+    if isinstance(path_or_bytes, (bytes, bytearray, memoryview)):
+        raw = bytes(path_or_bytes)
+        candidates = INSTRUMENTS.detect(file_name, raw, len(raw))
+    else:
+        candidates = INSTRUMENTS.detect_path(path_or_bytes)
+    dataset = INSTRUMENTS.read(path_or_bytes, file_name, format_id=format_id)
+    return {
+        "ok": True,
+        "detection": candidates,
+        "dataset": INSTRUMENTS.summarize(dataset),
+        "table": INSTRUMENTS.to_table(dataset, block_ids=block_ids, layout=layout),
+    }
+
+
+def tool_figure_fit_peaks(args):
+    if FITTING is None:
+        raise ToolError("分峰拟合引擎不可用")
+    allowed = {"doc", "chart_id", "data", "x_column", "y_column", "spec", "approved"}
+    unknown = sorted(set(args) - allowed)
+    if unknown:
+        raise ToolError("分峰拟合请求包含不支持的字段：%s" % "、".join(unknown))
+    spec = args.get("spec")
+    if not isinstance(spec, dict):
+        raise ToolError("spec 必须是峰拟合参数对象")
+    chart = None
+    if args.get("chart_id"):
+        doc = _require_doc(args)
+        chart = next((item for item in doc.get("elements", [])
+                      if isinstance(item, dict) and item.get("type") == "chart"
+                      and item.get("id") == args["chart_id"]), None)
+        if chart is None:
+            raise ToolError("未找到 chart_id：%s" % args["chart_id"])
+        chart_spec = chart.get("chart") or {}
+        technique = str(((chart_spec.get("characterization") or {}).get("technique") or "")).lower()
+        if not any(value in technique for value in ("xps", "raman", "拉曼")):
+            raise ToolError("仅支持 XPS/Raman chart")
+        table = (chart_spec.get("data") or {}).get("inline")
+        if not isinstance(table, dict):
+            raise ToolError("目标图表必须包含 inline 数据")
+        columns, rows = table.get("columns"), table.get("rows")
+        mapping = chart_spec.get("mapping") or {}
+        x_column = args.get("x_column") or mapping.get("x")
+        y_column = args.get("y_column") or mapping.get("y")
+    else:
+        if args.get("approved") is True:
+            raise ToolError("写入拟合结果时必须提供 chart_id")
+        doc = None
+        data = args.get("data")
+        if not isinstance(data, dict):
+            raise ToolError("必须提供 chart_id 或 data:{columns,rows}")
+        columns, rows = data.get("columns"), data.get("rows")
+        x_column, y_column = args.get("x_column"), args.get("y_column")
+    if (not isinstance(columns, list) or not isinstance(rows, list) or
+            any(not isinstance(item, str) for item in columns)):
+        raise ToolError("拟合数据必须是 {columns:[字符串], rows:[数组]}")
+    if len(rows) < 5 or len(rows) > 300000:
+        raise ToolError("拟合数据必须为 5–300000 行")
+    if x_column not in columns or y_column not in columns:
+        raise ToolError("x_column/y_column 必须是数据中的列名")
+    xi, yi = columns.index(x_column), columns.index(y_column)
+    try:
+        x = [float(row[xi]) for row in rows]
+        y = [float(row[yi]) for row in rows]
+        result = FITTING.fit_peaks(x, y, spec)
+    except (TypeError, ValueError, IndexError) as exc:
+        raise ToolError("峰拟合失败：%s" % exc) from exc
+    payload = {"ok": True, "result": result}
+    if args.get("approved") is True:
+        current = chart["chart"]["data"]["inline"]
+        source_data = chart["chart"]["data"]
+        existing_cols = list(current["columns"])
+        derived_names = ["Background", "Envelope"] + [
+            "Component: " + item["label"] for item in result["components"]
+        ] + ["Residual"]
+        if any(name in existing_cols for name in derived_names):
+            raise ToolError("图表已含分峰拟合列；请先删除旧拟合列或选择其他图表")
+        row_by_x = {float(value): index for index, value in enumerate(result["x"])}
+        output = {
+            "Background": result["background"],
+            "Envelope": result["envelope"],
+            "Residual": result["residual"],
+        }
+        for component in result["components"]:
+            output["Component: " + component["label"]] = [
+                baseline + value for baseline, value in
+                zip(result["background"], component["curve"])
+            ]
+        shift = result.get("charge_correction") and float(
+            result["charge_correction"].get("shift") or 0) or 0.0
+        original_x_name = "Original " + x_column
+        keep_original_x = bool(shift and original_x_name not in existing_cols)
+        merged_cols = existing_cols + ([original_x_name] if keep_original_x else [])
+        merged_rows = []
+        for row in rows:
+            old = list(row)
+            x_value = float(row[xi]) + shift
+            if shift:
+                old[xi] = x_value
+                if keep_original_x:
+                    old.append(float(row[xi]))
+            fit_index = row_by_x.get(x_value)
+            merged_rows.append(old + [
+                output[name][fit_index] if fit_index is not None else None
+                for name in derived_names
+            ])
+        merged_data = {"columns": merged_cols + derived_names, "rows": merged_rows}
+        for key in ("source_info", "source_ref", "version"):
+            if key in source_data:
+                merged_data[key] = source_data[key]
+        raw_sha = (source_data.get("raw_source_sha256")
+                   or (source_data.get("source_info") or {}).get("sha256"))
+        has_raw_sha = isinstance(raw_sha, str) and bool(
+            re.fullmatch(r"(?:sha256:)?[0-9a-fA-F]{64}", raw_sha))
+        source_info = json.loads(json.dumps(
+            source_data.get("source_info") or {}, ensure_ascii=False, allow_nan=False))
+        if has_raw_sha:
+            source_info.pop("value_fingerprint", None)
+        else:
+            source_info = {}
+            merged_data.pop("source_info", None)
+        for key in ("version", "source_version"):
+            if isinstance(source_info.get(key), str):
+                source_info[key] = "peak-fit/1"
+        if source_info:
+            merged_data["source_info"] = source_info
+        source_ref = next((source_info[key] for key in
+                           ("locator", "uri", "path", "ref", "id", "file_name")
+                           if isinstance(source_info.get(key), str) and source_info[key]),
+                          source_data.get("source_ref") or source_data.get("ref")
+                          or ("peak-fit:" + chart["id"]))
+        merged_data["source_ref"] = source_ref
+        merged_data["version"] = "peak-fit/1"
+        summary = {
+            "schema": "peak-fit/1", "engine_version": FITTING.ENGINE_VERSION,
+            "spec": spec,
+            "result": {key: result[key] for key in (
+                "r_squared", "reduced_chi2", "iterations", "converged", "message"
+            )},
+            "components": [{key: item[key] for key in (
+                "id", "label", "center", "fwhm", "height", "area", "area_percent",
+                "eta", "bounds_hit", "standard_errors"
+            )} for item in result["components"]],
+            "references_used": spec.get("references_used", []),
+            "created_at": _now_iso(),
+        }
+        curves = [
+            {"role": "baseline", "column": "Background", "label": "Background"},
+            {"role": "fit", "column": "Envelope", "label": "Envelope"},
+        ] + [{"role": "component", "column": "Component: " + item["label"],
+              "label": re.sub(r"\s*\([^)]*\)|\s*卫星峰$", "", item["label"])}
+             for item in result["components"]]
+        properties = {
+            "characterization": {
+                "fit_model": str(spec.get("background", "none")) + " + " +
+                    ", ".join(item["shape"] for item in result["components"]),
+                "fit_source": "fitted_in_app", "curves": curves,
+                "peak_annotations": [],
+            },
+            "presentation": {"version": 1, "plot": {"componentFill": True},
+                             "legend": {"position": "inside-tl",
+                                        "fontSizePt": 5, "frame": False}},
+            "fit": summary,
+        }
+        data_op = {
+            "op": "set_chart_data", "targets": [chart["id"]],
+            "data": merged_data, "approved": True,
+            "source_ref": source_ref, "version": "peak-fit/1",
+        }
+        if has_raw_sha:
+            data_op["raw_source_sha256"] = raw_sha
+            data_op["source_info"] = source_info
+        ops = [
+            data_op,
+            {"op": "set_chart_properties", "targets": [chart["id"]],
+             "properties": properties},
+        ]
+        doc, applied = _apply_ops_with_history(doc, ops, "确认分峰拟合", "user")
+        payload.update({"doc": doc, "applied": applied})
+    return payload
+
+
+# ---------------------------------------------------------------------------
+# BET / BJH 与 EIS 等效电路分析（引擎：py/fitting/bet.py、py/fitting/eis.py）
+# ---------------------------------------------------------------------------
+
+EIS_IM_CONVENTIONS = ("Z''", "-Z''")
+EIS_WEIGHTINGS = ("modulus", "unit", "proportional")
+EIS_FIT_COLUMNS = ("Z′ fit (Ω)", "−Z″ fit (Ω)")
+
+
+def _analysis_chart(args, words, label):
+    """chart_id 模式：返回 (doc, chart_el, chart_spec, columns, rows)。"""
+    doc = _require_doc(args)
+    chart = next((item for item in doc.get("elements", [])
+                  if isinstance(item, dict) and item.get("type") == "chart"
+                  and item.get("id") == args["chart_id"]), None)
+    if chart is None:
+        raise ToolError("未找到 chart_id：%s" % args["chart_id"])
+    spec = chart.get("chart") or {}
+    data = spec.get("data") or {}
+    info = data.get("source_info") or {}
+    inst = info.get("instrument") if isinstance(info.get("instrument"), dict) else {}
+    tech = " ".join(str(v or "") for v in (
+        (spec.get("characterization") or {}).get("technique"),
+        inst.get("technique"), info.get("technique"))).lower()
+    if not any(w in tech for w in words):
+        raise ToolError("仅支持 %s chart（characterization.technique 或仪器来源 technique）" % label)
+    table = data.get("inline")
+    if not isinstance(table, dict):
+        raise ToolError("目标图表必须包含 inline 数据")
+    return doc, chart, spec, table.get("columns"), table.get("rows")
+
+
+def _analysis_table(columns, rows, names, min_rows):
+    if (not isinstance(columns, list) or not isinstance(rows, list) or
+            any(not isinstance(item, str) for item in columns)):
+        raise ToolError("数据必须是 {columns:[字符串], rows:[数组]}")
+    if len(rows) < min_rows or len(rows) > 300000:
+        raise ToolError("数据必须为 %d–300000 行" % min_rows)
+    for key, name in names.items():
+        if name not in columns:
+            raise ToolError("%s 必须是数据中的列名（当前：%r）" % (key, name))
+    return [columns.index(name) for name in names.values()]
+
+
+def _num(value):
+    if isinstance(value, bool):
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def _bet_unit_from_column(name):
+    text = str(name or "").replace("³", "3").replace(" ", "").lower()
+    if "mmol/g" in text:
+        return "mmol/g"
+    if "cm3/g" in text or "cc/g" in text or "ml/g" in text:
+        return "cm3/g STP"
+    return None
+
+
+def bet_analyze_arrays(p, n, unit, adsorbate="N2", p_range=None, bjh=None):
+    """BET（+可选 BJH）纯计算；供 MCP 工具与 /api/fit/bet 共用。"""
+    from fitting import bet as BET
+    if unit not in ("cm3/g STP", "mmol/g"):
+        raise ValueError("unit 必须是 'cm3/g STP' 或 'mmol/g'")
+    if p_range is not None:
+        if (not isinstance(p_range, (list, tuple)) or len(p_range) != 2
+                or any(_num(v) is None for v in p_range)):
+            raise ValueError("p_range 必须是 [lo, hi]")
+        p_range = [float(p_range[0]), float(p_range[1])]
+    p = [float(v) for v in p]
+    n = [float(v) for v in n]
+    result = {"bet": BET.bet_surface_area(p, n, unit=unit, adsorbate=adsorbate,
+                                          p_range=p_range)}
+    if bjh is not None:
+        if not isinstance(bjh, dict) or set(bjh) - {"branch"}:
+            raise ValueError("bjh 只能是 {branch}")
+        if adsorbate != "N2":
+            raise ValueError("BJH 仅实现 N2 77 K 参数（Kelvin/Harkins–Jura）")
+        n_cm3 = [v * (BET.V_STP / 1000.0) for v in n] if unit == "mmol/g" else n
+        try:
+            result["bjh"] = BET.bjh_pore_distribution(
+                p, n_cm3, branch=bjh.get("branch", "desorption"),
+                s_bet=result["bet"]["S_BET_m2_g"])
+        except ValueError as exc:
+            result["bjh_error"] = str(exc)
+    return result
+
+
+def tool_figure_analyze_bet(args):
+    allowed = {"doc", "chart_id", "data", "p_column", "n_column", "unit", "adsorbate",
+               "p_range", "bjh", "approved"}
+    unknown = sorted(set(args) - allowed)
+    if unknown:
+        raise ToolError("BET 分析请求包含不支持的字段：%s" % "、".join(unknown))
+    chart = None
+    adsorbate = args.get("adsorbate")
+    if args.get("chart_id"):
+        doc, chart, spec, columns, rows = _analysis_chart(args, ("bet",), "BET 等温线")
+        mapping = spec.get("mapping") or {}
+        p_column = args.get("p_column") or mapping.get("x")
+        n_column = args.get("n_column") or mapping.get("y")
+        if adsorbate is None:
+            acq = ((spec.get("data") or {}).get("source_info") or {}).get("acquisition") or {}
+            gas = acq.get("adsorptive")
+            gas = gas.get("value") if isinstance(gas, dict) else gas
+            if isinstance(gas, str) and gas.strip() in ("N2", "Ar", "Kr"):
+                adsorbate = gas.strip()
+    else:
+        if args.get("approved") is True:
+            raise ToolError("写入分析结果时必须提供 chart_id")
+        data = args.get("data")
+        if not isinstance(data, dict):
+            raise ToolError("必须提供 chart_id 或 data:{columns,rows}")
+        columns, rows = data.get("columns"), data.get("rows")
+        p_column, n_column = args.get("p_column"), args.get("n_column")
+    pi, ni = _analysis_table(columns, rows, {"p_column": p_column, "n_column": n_column}, 4)
+    unit = args.get("unit") or _bet_unit_from_column(n_column)
+    if unit is None:
+        raise ToolError("无法从列名「%s」判断吸附量单位；请显式提供 unit（'cm3/g STP' 或 'mmol/g'）"
+                        % n_column)
+    adsorbate = adsorbate if adsorbate is not None else "N2"
+    pairs = [(_num(row[pi]), _num(row[ni])) for row in rows
+             if isinstance(row, list) and len(row) > max(pi, ni)]
+    pairs = [(a, b) for a, b in pairs if a is not None and b is not None]
+    try:
+        result = bet_analyze_arrays([a for a, _ in pairs], [b for _, b in pairs], unit,
+                                    adsorbate, args.get("p_range"), args.get("bjh"))
+    except (TypeError, ValueError, IndexError) as exc:
+        raise ToolError("BET 分析失败：%s" % exc) from exc
+    result["inputs"] = {"p_column": p_column, "n_column": n_column, "unit": unit,
+                        "adsorbate": adsorbate}
+    payload = {"ok": True, "result": result}
+    if args.get("approved") is True:
+        bet = result["bet"]
+        ops = bet_writeback_ops(chart, bet, result.get("bjh"),
+                                "S_BET = %.0f m² g⁻¹" % bet["S_BET_m2_g"])
+        doc, applied = _apply_ops_with_history(doc, ops, "写入 BET 分析", "user")
+        payload.update({"doc": doc, "applied": applied})
+    return payload
+
+
+def _annotation_box(chart):
+    tr = chart.get("transform") or {}
+    x, y = _num(tr.get("x")) or 10.0, _num(tr.get("y")) or 10.0
+    w, h = _num(tr.get("w")) or 120.0, _num(tr.get("h")) or 90.0
+    if w <= 2 or h <= 2:  # 相对坐标的 chart：退回画布左上角
+        x, y, w, h = 10.0, 10.0, 120.0, 90.0
+    return {"x": round(x + w * 0.12, 3), "y": round(y + h * 0.62, 3),
+            "w": round(w * 0.52, 3), "h": 6.0, "rotation": 0}
+
+
+def bet_writeback_ops(chart, bet, bjh, text):
+    """BET 写回：表征元数据（fit_model）+ 文本标注 + provenance 摘要；不改数据。"""
+    summary = {key: bet[key] for key in (
+        "S_BET_m2_g", "C", "n_m", "n_m_unit", "r2", "p_range_used", "points_used",
+        "range_mode", "all_criteria_pass", "cross_section_nm2", "engine_version")}
+    summary["criteria"] = {k: bool(v.get("pass")) for k, v in bet["criteria"].items()}
+    if bjh:
+        summary["bjh"] = {key: bjh.get(key) for key in (
+            "branch", "bjh_cumulative_volume_cm3_g", "bjh_cumulative_area_m2_g",
+            "average_pore_diameter_bjh_nm", "total_pore_volume_cm3_g")}
+    note = dict(summary, schema="bet-analysis/1", chart_id=chart["id"])
+    return [
+        {"op": "set_chart_properties", "targets": [chart["id"]], "properties": {
+            "characterization": {
+                "fit_model": "BET %s, p/p0 %.4g–%.4g, C=%.4g, R²=%.5f" % (
+                    "Rouquerol" if bet["range_mode"] == "rouquerol" else "手动范围",
+                    bet["p_range_used"][0], bet["p_range_used"][1], bet["C"], bet["r2"]),
+                "fit_source": "fitted_in_app"}}},
+        {"op": "add_element", "element": {
+            "type": "text", "name": "BET 面积", "text": text,
+            "transform": _annotation_box(chart),
+            "style": {"fontSizePt": 8, "fill": "#000000"}}},
+        {"op": "note", "note": json.dumps(note, ensure_ascii=False, allow_nan=False)},
+    ]
+
+
+def eis_detect_convention(column_name, meta=None):
+    """从仪器列元数据（quantity）或列名判定虚部约定；无法判定返回 None。"""
+    quantity = str((meta or {}).get("quantity") or "").lower()
+    if quantity in ("minus_z_imag", "-z_imag", "neg_z_imag"):
+        return "-Z''"
+    if quantity in ("z_imag", "im_z", "zimag"):
+        return "Z''"
+    text = (str(column_name or "").replace("″", "''").replace("′′", "''")
+            .replace("−", "-").replace("–", "-").replace(" ", "").lower())
+    imag = ("im(z)" in text or "z''" in text or "zimag" in text or "z_imag" in text
+            or text.lstrip("-").startswith("im"))
+    if not imag:
+        return None
+    return "-Z''" if text.startswith("-") else "Z''"
+
+
+def _eis_column_meta(spec, name):
+    info = ((spec.get("data") or {}).get("source_info") or {})
+    for block in info.get("blocks") or []:
+        for col in (block.get("columns") if isinstance(block, dict) else None) or []:
+            if isinstance(col, dict) and col.get("name") == name:
+                return col
+    return None
+
+
+def eis_initial_guess(parsed, f, zr, zi):
+    """自动初值：R0=高频实轴截距，R1=低频弧直径估计，CPE n=0.9、Q=1e-5。"""
+    order = sorted(range(len(f)), key=lambda i: -f[i])
+    r0 = max(zr[order[0]], 1e-6)
+    arc = max(zr[order[-1]] - r0, 2.0 * max(abs(v) for v in zi), 1e-3)
+    w_min = 2 * math.pi * f[order[-1]]
+    guess, r_count = {}, 0
+    for e in parsed["elements"]:
+        t, name = e["type"], e["name"]
+        if t == "R":
+            guess[name] = r0 if r_count == 0 else arc / r_count
+            r_count += 1
+        elif t == "C":
+            guess[name] = 1e-5
+        elif t == "L":
+            guess[name] = 1e-7
+        elif t == "CPE":
+            guess[name + "_Q"], guess[name + "_n"] = 1e-5, 0.9
+        elif t == "W":
+            guess[name] = max(arc * 0.1 * math.sqrt(w_min), 1e-6)
+        else:  # Wo / Ws
+            guess[name + "_R"], guess[name + "_tau"] = arc, 1.0
+    return guess
+
+
+def eis_fit_arrays(f, z_real, im, im_convention, circuit, initial=None, bounds=None,
+                   weighting="modulus"):
+    """EIS 拟合纯计算；im 按 im_convention 解释（"-Z''" 时取负还原 Z''）。"""
+    from fitting import eis as EIS
+    if im_convention not in EIS_IM_CONVENTIONS:
+        raise ValueError("im_convention 必须是 \"Z''\" 或 \"-Z''\"")
+    if weighting not in EIS_WEIGHTINGS:
+        raise ValueError("weighting 必须是 modulus / unit / proportional")
+    if not isinstance(circuit, str) or not circuit.strip() or len(circuit) > 200:
+        raise ValueError("circuit 必须是非空电路字符串")
+    sign = -1.0 if im_convention == "-Z''" else 1.0
+    f = [float(v) for v in f]
+    zr = [float(v) for v in z_real]
+    zi = [sign * float(v) for v in im]
+    if not (len(f) == len(zr) == len(zi)) or len(f) < 4:
+        raise ValueError("f/Z′/虚部长度必须一致且至少 4 点")
+    parsed = EIS.parse_circuit(circuit)
+    guess = eis_initial_guess(parsed, f, zr, zi)
+    if initial is None:
+        initial = guess
+    elif isinstance(initial, dict):
+        initial = dict(guess, **initial)
+    if bounds is not None:
+        if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
+            raise ValueError("bounds 必须是 [lower, upper]")
+        bounds = (bounds[0], bounds[1])
+    result = EIS.fit_circuit(f, [complex(a, b) for a, b in zip(zr, zi)], circuit,
+                             initial, bounds=bounds, weighting=weighting)
+    result["initial"] = (initial if isinstance(initial, dict)
+                         else dict(zip(parsed["param_names"], initial)))
+    result["im_convention"] = im_convention
+    result["Z_fit"]["minus_imag"] = [-v for v in result["Z_fit"]["imag"]]
+    return result
+
+
+def tool_figure_fit_eis(args):
+    allowed = {"doc", "chart_id", "data", "f_column", "re_column", "im_column",
+               "im_convention", "circuit", "initial", "bounds", "weighting", "approved"}
+    unknown = sorted(set(args) - allowed)
+    if unknown:
+        raise ToolError("EIS 拟合请求包含不支持的字段：%s" % "、".join(unknown))
+    chart, spec = None, {}
+    if args.get("chart_id"):
+        doc, chart, spec, columns, rows = _analysis_chart(args, ("eis",), "EIS")
+        mapping = spec.get("mapping") or {}
+        re_column = args.get("re_column") or mapping.get("x")
+        im_column = args.get("im_column") or mapping.get("y")
+        f_column = args.get("f_column") or next(
+            (c for c in (columns or []) if isinstance(c, str) and
+             (c.lower().startswith("freq") or (_eis_column_meta(spec, c) or {}).get(
+                 "quantity") in ("frequency", "freq"))), None)
+    else:
+        if args.get("approved") is True:
+            raise ToolError("写入拟合结果时必须提供 chart_id")
+        data = args.get("data")
+        if not isinstance(data, dict):
+            raise ToolError("必须提供 chart_id 或 data:{columns,rows}")
+        columns, rows = data.get("columns"), data.get("rows")
+        f_column, re_column, im_column = (args.get("f_column"), args.get("re_column"),
+                                          args.get("im_column"))
+    fi, ri, ii = _analysis_table(columns, rows, {
+        "f_column": f_column, "re_column": re_column, "im_column": im_column}, 4)
+    detected = eis_detect_convention(im_column, _eis_column_meta(spec, im_column))
+    conv = args.get("im_convention")
+    if conv is not None and conv not in EIS_IM_CONVENTIONS:
+        raise ToolError("im_convention 必须是 \"Z''\" 或 \"-Z''\"")
+    if conv is None and detected is None:
+        raise ToolError("无法从列「%s」判定虚部符号约定；请显式提供 im_convention："
+                        "\"Z''\"（原始虚部，容性为负）或 \"-Z''\"（取负后的虚部）" % im_column)
+    if conv is not None and detected is not None and conv != detected:
+        raise ToolError("im_convention=%s 与列「%s」标注的约定 %s 冲突；请核对数据列" % (
+            conv, im_column, detected))
+    conv = conv or detected
+    used = []
+    for index, row in enumerate(rows):
+        if not isinstance(row, list) or len(row) <= max(fi, ri, ii):
+            continue
+        fv, rv, iv = _num(row[fi]), _num(row[ri]), _num(row[ii])
+        if fv is not None and fv > 0 and rv is not None and iv is not None:
+            used.append((index, fv, rv, iv))
+    if len(used) < 4:
+        raise ToolError("有效 EIS 数据点少于 4 个")
+    try:
+        result = eis_fit_arrays([u[1] for u in used], [u[2] for u in used],
+                                [u[3] for u in used], conv, args.get("circuit"),
+                                args.get("initial"), args.get("bounds"),
+                                args.get("weighting", "modulus"))
+    except (TypeError, ValueError, IndexError, KeyError) as exc:
+        raise ToolError("EIS 拟合失败：%s" % exc) from exc
+    result["inputs"] = {"f_column": f_column, "re_column": re_column, "im_column": im_column,
+                        "im_convention": conv, "im_convention_detected": detected}
+    import numpy as np
+    from fitting import eis as EIS
+    dense_f = np.geomspace(min(item[1] for item in used),
+                           max(item[1] for item in used), 300)
+    dense_z = EIS.impedance(result["circuit"], result["params"], dense_f)
+    result["Z_fit_dense"] = {
+        "frequency": dense_f.tolist(),
+        "real": dense_z.real.tolist(),
+        "minus_imag": (-dense_z.imag).tolist(),
+    }
+    payload = {"ok": True, "result": result}
+    if args.get("approved") is True:
+        if any(name in columns for name in EIS_FIT_COLUMNS):
+            raise ToolError("图表已含 EIS 拟合列；请先撤销或删除旧拟合列")
+        fit_re = {u[0]: v for u, v in zip(used, result["Z_fit"]["real"])}
+        fit_mi = {u[0]: v for u, v in zip(used, result["Z_fit"]["minus_imag"])}
+        merged_rows = [list(row) + [fit_re.get(i), fit_mi.get(i)]
+                       for i, row in enumerate(rows)]
+        for real, minus_imag in zip(result["Z_fit_dense"]["real"],
+                                    result["Z_fit_dense"]["minus_imag"]):
+            point = [None] * len(columns)
+            point[ri] = real
+            merged_rows.append(point + [real, minus_imag])
+        merged = {"columns": list(columns) + list(EIS_FIT_COLUMNS),
+                  "rows": merged_rows}
+        ops = eis_writeback_ops(chart, merged, result)
+        doc, applied = _apply_ops_with_history(doc, ops, "写入 EIS 拟合", "user")
+        payload.update({"doc": doc, "applied": applied})
+    return payload
+
+
+def eis_writeback_ops(chart, merged, result):
+    """EIS 写回：追加 Z′/−Z″ 拟合列 + characterization fit 曲线 + provenance 摘要。"""
+    source_data = chart["chart"].get("data") or {}
+    source_info = json.loads(json.dumps(source_data.get("source_info") or {},
+                                        ensure_ascii=False, allow_nan=False))
+    source_info.pop("value_fingerprint", None)
+    source_ref = next((source_info[key] for key in
+                       ("locator", "uri", "path", "ref", "id", "file_name")
+                       if isinstance(source_info.get(key), str) and source_info[key]),
+                      source_data.get("source_ref") or source_data.get("ref")
+                      or ("eis-fit:" + chart["id"]))
+    raw_sha = next((v for v in (source_data.get("raw_source_sha256"),
+                                (source_data.get("source_info") or {}).get("sha256"))
+                    if isinstance(v, str) and re.fullmatch(r"(sha256:)?[0-9a-fA-F]{64}", v)), None)
+    params = ", ".join("%s=%.4g" % (k, v) for k, v in result["params"].items())
+    note = {"schema": "eis-fit/1", "chart_id": chart["id"],
+            "circuit": result["circuit"], "weighting": result["weighting"],
+            "params": result["params"], "std_errors": result["std_errors"],
+            "chi2": result["chi2"], "reduced_chi2": result["reduced_chi2"],
+            "active_bounds": result["convergence"]["active_bounds"],
+            "im_convention": result["im_convention"],
+            "engine_version": result["engine_version"]}
+    return [
+        {"op": "set_chart_data", "targets": [chart["id"]], "data": merged, "approved": True,
+         "source_ref": source_ref, "version": "eis-fit/1",
+         # 只有带真实 raw 文件 SHA（仪器导入）时才延续 source_info；否则旧来源进 data_history
+         **({"raw_source_sha256": raw_sha, "source_info": source_info or None}
+            if raw_sha else {})},
+        {"op": "set_chart_properties", "targets": [chart["id"]], "properties": {
+            "characterization": {
+                "fit_model": "EIS %s (%s)" % (result["circuit"], params),
+                "fit_source": "fitted_in_app",
+                "curves": [{"role": "fit", "column": EIS_FIT_COLUMNS[1],
+                            "label": "拟合 " + result["circuit"]}]}}},
+        {"op": "note", "note": json.dumps(note, ensure_ascii=False, allow_nan=False)},
+    ]
 
 
 def _validate_spreadsheet_file_name(file_name):
@@ -2888,6 +3542,11 @@ HANDLERS = {
     "figure_templates": tool_figure_templates,
     "figure_journals": tool_figure_journals,
     "figure_open_data": tool_figure_open_data,
+    "figure_detect_instrument": tool_figure_detect_instrument,
+    "figure_open_instrument": tool_figure_open_instrument,
+    "figure_fit_peaks": tool_figure_fit_peaks,
+    "figure_analyze_bet": tool_figure_analyze_bet,
+    "figure_fit_eis": tool_figure_fit_eis,
     "figure_create_chart": tool_figure_create_chart,
     "figure_apply_edits": tool_figure_apply_edits,
     "figure_apply_journal": tool_figure_apply_journal,

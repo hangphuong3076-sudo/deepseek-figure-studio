@@ -14,6 +14,7 @@
 需要 Python playwright + 可用浏览器；不可用时整体 skip。交互一律用
 page.mouse / page.keyboard 真实输入，仅状态断言用只读 evaluate。
 """
+import base64
 import json
 import shutil
 import tempfile
@@ -28,6 +29,7 @@ from test_modal_layout import (
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+INSTRUMENT_FIXTURES = HERE / "fixtures" / "instruments"
 
 # 「没有弹出文件选择框」受限环境提示是否出现在 #toast-root 中
 FILE_NOTICE_JS = (
@@ -80,7 +82,10 @@ class WizardUITest(unittest.TestCase):
             raise unittest.SkipTest("缺少 examples/sample.csv")
         cls.datadir = tempfile.mkdtemp(prefix="fig-wizui-data-")
         cls.fixtures = tempfile.mkdtemp(prefix="fig-wizui-fix-")
-        cls.server = _ViewerServer(cls.datadir)
+        venv_python = ROOT / ".venv" / "Scripts" / "python.exe"
+        cls.server = _ViewerServer(
+            cls.datadir,
+            python_exe=str(venv_python) if venv_python.is_file() else None)
         try:
             cls.server.wait_ready()
         except Exception:
@@ -497,7 +502,6 @@ class WizardUITest(unittest.TestCase):
         if not self.xlsx_path:
             self.skipTest("openpyxl 不可用：%r" % getattr(self, "_xlsx_error", None))
         page = self.open_page(1024, 689)
-        before = self.stats(page)
         with page.expect_file_chooser() as fc_info:
             self.import_button(page, "导入数据").click()
         fc_info.value.set_files(self.xlsx_path)
@@ -515,10 +519,11 @@ class WizardUITest(unittest.TestCase):
         self.wait_overlays(page, 1)
         page.locator("[data-wizard-quick]").click()
         self.wait_overlays(page, 0, timeout=20000)
-        after = self.stats(page)
-        self.assertIsNotNone(after and after["elements"])
-        self.assertGreater(after["elements"], before["elements"],
-                           "Excel 导入创建后元素数未增加")
+        created = page.evaluate("""file => App.doc.elements.some(el => {
+          const info = el && el.type === 'chart' && el.chart.data.source_info;
+          return info && (info.file_name === file || info.locator === file);
+        })""", Path(self.xlsx_path).name)
+        self.assertTrue(created, "Excel 导入应在当前标签页创建带该来源标识的图表")
         page.context.close()
 
     def test_duplicate_x_warning(self):
@@ -964,6 +969,407 @@ class WizardUITest(unittest.TestCase):
         self.wait_overlays(page, 2, timeout=5000)
         self.assertIn("放弃本次导入设置",
                       page.evaluate(TOP_OVERLAY_TEXT_JS))
+        page.context.close()
+
+    def _open_instrument(self, page, path, drop=False):
+        if drop:
+            raw = Path(path).read_bytes()
+            payload = {
+                "name": Path(path).name,
+                "base64": base64.b64encode(raw).decode("ascii")
+            }
+            page.evaluate(r"""spec => {
+              const raw = atob(spec.base64);
+              const bytes = new Uint8Array(raw.length);
+              for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+              const dt = new DataTransfer();
+              dt.items.add(new File([bytes], spec.name, {type: "application/octet-stream"}));
+              window.dispatchEvent(new DragEvent("drop", {
+                bubbles: true, cancelable: true, dataTransfer: dt
+              }));
+            }""", payload)
+        else:
+            with page.expect_file_chooser() as chooser:
+                self.import_button(page, "导入数据").click()
+            chooser.value.set_files(str(path))
+        try:
+            page.wait_for_selector(
+                '.dw-step[data-step="instrument"]:not([hidden])', timeout=10000)
+        except Exception:
+            self.fail("instrument flow did not open: " +
+                      page.locator("body").inner_text()[-1200:] +
+                      " toast=" + page.locator("#toast-root").inner_text())
+
+    def _finish_instrument(self, page):
+        page.locator('[data-wizard-action="next"]').click()
+        page.wait_for_function(
+            "document.querySelector('.dw-stepbtn-on') && "
+            "document.querySelector('.dw-stepbtn-on').dataset.stepBtn === '2'",
+            timeout=10000)
+        self.goto_step(page, 5)
+        page.locator('[data-wizard-action="create"]').click()
+        try:
+            self.wait_overlays(page, 0, timeout=30000)
+        except Exception:
+            self.fail("instrument chart create did not close the wizard: " +
+                      page.locator(".ui-modal-overlay").last.inner_text()[-800:] +
+                      " toast=" + page.locator("#toast-root").inner_text())
+
+    def test_21_vamas_multiregion_instrument_flow_and_screenshots(self):
+        path = INSTRUMENT_FIXTURES / "vamas_4899130_3rd.vms"
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, path)
+        blocks = page.locator('[data-instrument-block]').count()
+        self.assertGreaterEqual(blocks, 2, "VAMAS 验收样本应包含多个 region")
+        self.assertEqual(
+            page.locator('[data-xps-charge-status="not-stated"]').inner_text(),
+            "未做荷电校正")
+        self.assertTrue(page.locator(
+            'input[name="instrument-layout"][value="each"]').is_checked())
+        shots = ROOT / "docs" / "optimization" / "instruments" / "shots"
+        shots.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(shots / "phase2-instrument-step.png"), full_page=True)
+        self._finish_instrument(page)
+        charts = page.evaluate("""() => App.doc.elements
+          .filter(el => el && el.type === 'chart')
+          .map(el => ({chart: el.chart, parent: el.parent_id, name: el.name}))""")
+        self.assertEqual(len(charts), blocks, "每个选中 XPS region 应生成一张图")
+        import re
+        self.assertTrue(all(chart["name"] == re.sub(
+            r"^([A-Z][a-z]?)\s*(\d+[spdf])$", r"\1 \2",
+            chart["chart"]["data"]["source_info"]["block_label"], flags=re.I)
+            for chart in charts))
+        self.assertTrue(all(page.evaluate(
+            "(id) => App.doc.elements.find(el => el && el.id === id).name",
+            chart["parent"]) == chart["name"] for chart in charts))
+        self.assertTrue(all(chart["chart"]["axes"].get("title") == chart["name"]
+                            for chart in charts))
+        self.assertTrue(all(chart["chart"]["characterization"]["x_reverse"] for chart in charts))
+        self.assertTrue(all("eV" in chart["chart"]["axes"]["xLabel"] for chart in charts))
+        self.assertTrue(all(chart["chart"]["mapping"].get("x") for chart in charts))
+        self.assertTrue(all(chart["chart"]["data"]["source_info"]["instrument"]["format_id"]
+                            == "vamas" for chart in charts))
+        self.assertTrue(all(chart["chart"]["data"]["source_info"].get("block_id")
+                            for chart in charts))
+        panels = page.evaluate(
+            "() => App.doc.elements.filter(el => el && el.type === 'panel').length")
+        self.assertGreaterEqual(panels, 1)
+        page.screenshot(path=str(shots / "phase2-xps-figures.png"), full_page=True)
+        page.context.close()
+
+    def test_22_gamry_eis_instrument_chart(self):
+        path = INSTRUMENT_FIXTURES / "gamry_7245929.DTA"
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, path)
+        self.assertTrue(page.locator(
+            'input[name="instrument-layout"][value="overlay"]').is_checked())
+        self._finish_instrument(page)
+        chart = page.evaluate("""() => {
+          const el = App.doc.elements.find(item => item && item.type === 'chart');
+          return el && el.chart;
+        }""")
+        self.assertIsNotNone(chart)
+        self.assertEqual(chart["characterization"]["technique"], "EIS Nyquist")
+        self.assertTrue(chart["characterization"]["equal_aspect"])
+        self.assertIn("Z′", chart["axes"]["xLabel"])
+        self.assertIn("−Z″", chart["axes"]["yLabel"])
+        self.assertRegex(chart["mapping"]["y"], r"(?:−|-)(?:Z|Im)")
+        self.assertEqual(chart["data"]["source_info"]["instrument"]["format_id"], "gamry_dta")
+        shots = ROOT / "docs" / "optimization" / "instruments" / "shots"
+        shots.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(shots / "phase2-eis-figure.png"), full_page=True)
+        page.context.close()
+
+    def test_23_netzsch_tga_instrument_chart(self):
+        path = INSTRUMENT_FIXTURES / "netzsch_4958743.txt"
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, path)
+        self._finish_instrument(page)
+        chart = page.evaluate("""() => {
+          const el = App.doc.elements.find(item => item && item.type === 'chart');
+          return el && el.chart;
+        }""")
+        self.assertIsNotNone(chart)
+        self.assertEqual(chart["characterization"]["technique"], "DSC")
+        self.assertTrue(chart["mapping"]["x"].startswith("Temp. ("))
+        self.assertIn("C", chart["axes"]["xLabel"])
+        self.assertIn("%", chart["axes"]["yLabel"])
+        self.assertEqual(chart["data"]["source_info"]["instrument"]["format_id"], "netzsch_text")
+        page.context.close()
+
+    def test_24_neware_ndax_drop_instrument_chart(self):
+        path = INSTRUMENT_FIXTURES / "neware_14205654.ndax"
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, path, drop=True)
+        self.assertEqual(
+            page.locator('.dw-step[data-step="instrument"] [data-instrument-block]').count(), 1)
+        self._finish_instrument(page)
+        chart = page.evaluate("""() => {
+          const el = App.doc.elements.find(item => item && item.type === 'chart');
+          return el && el.chart;
+        }""")
+        self.assertIsNotNone(chart)
+        self.assertEqual(chart["mapping"]["x"], "Record Index")
+        self.assertEqual(chart["mapping"]["y"], "Voltage (V)")
+        self.assertEqual(chart["axes"]["yLabel"], "Voltage (V)")
+        self.assertEqual(chart["data"]["source_info"]["instrument"]["format_id"], "neware_ndax")
+        page.context.close()
+
+    def test_25_ordinary_tables_and_unknown_binary_keep_expected_routes(self):
+        page = self.open_page(1024, 689)
+        requests = []
+        page.on("request", lambda request: requests.append(request.url))
+        self.open_wizard(page, self.csv_path)
+        self.assertTrue(any("/api/instrument/detect" in url for url in requests),
+                        "CSV 检测应允许识别电池仪器导出")
+        self.assertEqual(page.locator('[data-step="instrument"]').count(), 0,
+                         "普通 CSV 未命中 reader 时仍走原导入流程")
+        page.locator(".ui-modal-footer button").filter(has_text="取消").click()
+        self.wait_overlays(page, 0)
+
+        if self.xlsx_path:
+            with page.expect_file_chooser() as chooser:
+                self.import_button(page, "导入数据").click()
+            chooser.value.set_files(self.xlsx_path)
+            page.wait_for_selector('[data-role="spreadsheet-dialog"]', timeout=30000)
+            self.assertTrue(any("/api/instrument/detect" in url for url in requests))
+            self.assertTrue(any("/api/import-spreadsheet" in url for url in requests))
+            self.assertEqual(page.locator('[data-step="instrument"]').count(), 0)
+            page.locator(".ui-modal-footer button").filter(has_text="取消").click()
+            self.wait_overlays(page, 0)
+
+        unknown = Path(self.fixtures) / "mystery-instrument.bin"
+        unknown.write_bytes(b"\x00\x01\x02\x03unknown instrument payload")
+        with page.expect_file_chooser() as chooser:
+            self.import_button(page, "导入数据").click()
+        chooser.value.set_files(str(unknown))
+        page.wait_for_function(
+            "() => document.querySelector('#toast-root') && "
+            "document.querySelector('#toast-root').textContent"
+            ".includes('无法识别为已支持的仪器格式')",
+            timeout=10000)
+        self.assertIn("已尝试", page.locator("#toast-root").inner_text())
+        page.context.close()
+
+    def test_26_peak_fit_vamas_template_drag_fit_export_undo(self):
+        from collections import Counter
+        from io import BytesIO
+        from PIL import Image
+
+        path = INSTRUMENT_FIXTURES / "vamas_4899130_3rd.vms"
+        page = self.open_page(1280, 900)
+        console_errors = []
+        page.on("console", lambda message: console_errors.append(message.text)
+                if message.type == "error" else None)
+        page.on("pageerror", lambda error: console_errors.append(str(error)))
+        self._open_instrument(page, path)
+        self._finish_instrument(page)
+        chart = page.evaluate("""() => App.doc.elements.find(el =>
+          el && el.type === 'chart' && /C\\s*1s/i.test(el.name || ''))""")
+        self.assertIsNotNone(chart, "VAMAS fixture must expose a C 1s chart")
+        chart_id = chart["id"]
+        page.locator("#tab-layers").click()
+        page.locator('.layer-row[data-id="%s"]' % chart_id).click()
+        page.locator("#tab-props").click()
+        page.get_by_role("button", name="分峰拟合", exact=True).click()
+        page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
+        shots = ROOT / "docs" / "optimization" / "instruments" / "shots"
+        shots.mkdir(parents=True, exist_ok=True)
+        page.locator('[data-testid="peak-fit-template"]').select_option("xps-c1s-carbon")
+        preview_box = page.locator('[data-testid="peak-fit-preview"]').bounding_box()
+        self.assertIsNotNone(preview_box, "SVG preview is visible")
+        self.assertGreater(preview_box["width"], 500)
+        self.assertGreater(preview_box["height"], 400)
+        self.assertEqual(page.locator(".peak-fit-table thead th").count(), 11)
+        component_box = page.locator('[data-testid="peak-fit-components"]').bounding_box()
+        self.assertIsNotNone(component_box, "component table section is visible")
+        self.assertGreater(component_box["width"], 900)
+        aligned = page.evaluate("""() => {
+          const heads = [...document.querySelectorAll('.peak-fit-table thead th')];
+          const cells = [...document.querySelector(
+            '.peak-fit-table tbody .peak-fit-component-row').children];
+          return heads.length === 11 && cells.length === 11 &&
+            heads.every((head, index) =>
+              Math.abs(head.getBoundingClientRect().left -
+                cells[index].getBoundingClientRect().left) < 8);
+        }""")
+        self.assertTrue(aligned, "component table header aligns with its editable columns")
+        self.assertTrue(page.locator('[data-testid="peak-fit-charge-on"]').is_checked())
+        self.assertAlmostEqual(float(page.locator(
+            '[data-testid="peak-fit-charge-measured"]').input_value()), 291.5, places=1)
+        self.assertAlmostEqual(float(page.locator(
+            '[data-testid="peak-fit-charge-delta"]').inner_text().split("=")[1]
+            .replace("eV", "").strip()), -6.7, places=1)
+        page.locator('[data-testid="peak-fit-charge-siblings"]').check()
+        marker = page.locator('[data-testid="peak-fit-center-0"]')
+        box = marker.bounding_box()
+        self.assertIsNotNone(box, "template peak center marker is visible")
+        start_x = box["x"] + box["width"] / 2
+        start_y = box["y"] + box["height"] / 2
+        page.mouse.move(start_x, start_y)
+        page.mouse.down()
+        page.mouse.move(start_x + 3, start_y, steps=2)
+        page.mouse.up()
+        page.get_by_role("button", name="拟合", exact=True).click()
+        try:
+            page.wait_for_function(
+                "() => document.querySelector('.peak-fit-stats').textContent.includes('R²')",
+                timeout=10000)
+        except Exception as exc:
+            self.fail("peak fit did not complete: status=%r errors=%r exception=%s" % (
+                page.locator(".peak-fit-status").inner_text(), console_errors, exc))
+        page.screenshot(path=str(shots / "phase3b-dialog-after-fit.png"), full_page=True)
+        r2_text = page.locator(".peak-fit-stats").inner_text()
+        r2 = float(r2_text.split("R²", 1)[1].split("·", 1)[0].strip())
+        self.assertGreaterEqual(r2, 0.98, r2_text)
+        result_rows = page.locator(".peak-fit-results tbody tr").all()
+        reference_ranges = [(284.3, 284.8), (284.8, 285.4), (286.1, 286.8),
+                            (287.4, 288.1), (288.5, 289.3), (290.3, 291.8)]
+        for row, bounds in zip(result_rows, reference_ranges):
+            center = float(row.locator("td").nth(1).inner_text())
+            self.assertGreaterEqual(center, bounds[0] - 0.01)
+            self.assertLessEqual(center, bounds[1] + 0.01)
+        page.locator(".ui-modal-footer button").filter(has_text="确认并写入图表").click()
+        try:
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]', state="detached", timeout=5000)
+        except Exception as exc:
+            self.fail("fit confirmation did not commit: status=%r toast=%r errors=%r exception=%s" % (
+                page.locator(".peak-fit-status").inner_text(),
+                page.locator("#toast-root").inner_text(), console_errors, exc))
+        result = page.evaluate("""id => {
+          const el = App.doc.elements.find(item => item && item.id === id);
+          return el && el.chart;
+        }""", chart_id)
+        self.assertEqual(result["fit"]["schema"], "peak-fit/1")
+        self.assertAlmostEqual(result["fit"]["spec"]["charge_correction"]["shift"], -6.7, places=1)
+        self.assertAlmostEqual(
+            result["fit"]["spec"]["charge_correction"]["measured_position_eV"], 291.5, places=1)
+        self.assertGreaterEqual(result["fit"]["result"]["r_squared"], 0.98)
+        self.assertEqual(result["data"]["source_info"]["instrument"]["charge_correction"]
+                         ["reference_component"], "C–C / C–H (sp³)")
+        satellite = result["fit"]["components"][-1]
+        self.assertLess(satellite["area_percent"], 0.1)
+        self.assertEqual(satellite["bounds_hit"], [])
+        self.assertTrue(result["fit"]["spec"]["components"][-1]["center"]["fixed"])
+        siblings = page.evaluate("""id => {
+          const current = App.doc.elements.find(el => el && el.id === id);
+          const sha = current.chart.data.source_info.sha256;
+          return App.doc.elements.filter(el => el && el.type === 'chart' &&
+            el.id !== id && el.chart.data.source_info &&
+            el.chart.data.source_info.sha256 === sha);
+        }""", chart_id)
+        for sibling in siblings:
+            self.assertAlmostEqual(
+                sibling["chart"]["data"]["source_info"]["instrument"]["charge_correction"]["shift"],
+                -6.7, places=1)
+        for component in result["fit"]["components"]:
+            self.assertTrue(isinstance(component["bounds_hit"], list))
+        self.assertTrue(any(name.startswith("Component: ")
+                            for name in result["data"]["inline"]["columns"]))
+        self.assertTrue(result["presentation"]["plot"]["componentFill"])
+        self.assertEqual(result["characterization"]["fit_source"], "fitted_in_app")
+        self.assertEqual(result["data"]["source_info"]["instrument"]["format_id"], "vamas")
+
+        png_url = page.evaluate("""async () => {
+          const blob = await FigExport.toRasterBlob(App.doc, {format: 'png', dpi: 96});
+          return await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+          });
+        }""")
+        raw = base64.b64decode(png_url.split(",", 1)[1])
+        (shots / "phase3b-exported-figure.png").write_bytes(raw)
+        image = Image.open(BytesIO(raw)).convert("RGB")
+        colors = Counter(image.getdata())
+        self.assertGreater(
+            max((count for color, count in colors.items()
+                 if max(color) - min(color) > 45 and min(color) > 25), default=0),
+            100, "PNG should contain filled, colored fitted-component areas")
+        page.screenshot(path=str(shots / "phase3b-final-figure.png"), full_page=True)
+        page.keyboard.press("Control+z")
+        page.wait_for_function("""id => {
+          const el = App.doc.elements.find(item => item && item.id === id);
+          return el && !el.chart.fit &&
+            !el.chart.data.inline.columns.includes('Envelope');
+        }""", arg=chart_id, timeout=15000)
+        page.context.close()
+
+    def test_27_bet_single_block_uses_instrument_wizard(self):
+        fixture = (ROOT / "docs" / "optimization" / "instruments" / "fixtures" /
+                   "pygaps_Micromeritics_Sample_C.xls")
+        if not fixture.is_file():
+            self.skipTest("缺少 Micromeritics .xls 仪器样本")
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, fixture)
+        page.wait_for_selector('[data-step="instrument"]', timeout=20000)
+        self._finish_instrument(page)
+        chart = page.evaluate("""() => App.doc.elements.find(el =>
+          el && el.type === 'chart' && el.chart.data.source_info &&
+          el.chart.data.source_info.instrument.format_id === 'micromeritics_xls')""")
+        self.assertIsNotNone(chart)
+        self.assertEqual(chart["chart"]["chartType"], "line_multi")
+        self.assertTrue(chart["chart"]["mapping"].get("x"))
+        self.assertTrue(chart["chart"]["mapping"].get("y"))
+        group = chart["chart"]["mapping"].get("group")
+        if group:
+            self.assertIn(group, chart["chart"]["data"]["inline"]["columns"])
+        page.context.close()
+
+    def test_29_bet_adsorption_desorption_are_overlaid(self):
+        fixture = (ROOT / "docs" / "optimization" / "instruments" / "fixtures" /
+                   "pygaps_isotherm.aif")
+        if not fixture.is_file():
+            self.skipTest("缺少 AIF 吸附/脱附仪器样本")
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, fixture)
+        page.wait_for_selector('[data-step="instrument"]', timeout=20000)
+        self._finish_instrument(page)
+        charts = page.evaluate("""() => App.doc.elements.filter(el =>
+          el && el.type === 'chart' && el.chart.data.source_info &&
+          el.chart.data.source_info.instrument.format_id === 'aif_adsorption')""")
+        self.assertEqual(len(charts), 1)
+        chart = charts[0]
+        self.assertEqual(chart["chart"]["mapping"].get("group"), "Block")
+        group = chart["chart"]["mapping"]["group"]
+        index = chart["chart"]["data"]["inline"]["columns"].index(group)
+        labels = {row[index] for row in chart["chart"]["data"]["inline"]["rows"]}
+        self.assertEqual(len(labels), 2)
+        self.assertGreater(chart["transform"]["w"], 10)
+        doc_path = (Path(tempfile.gettempdir()) / "fig_e2e" / "phase4" /
+                    "aif_wizard_doc.json")
+        doc_path.parent.mkdir(parents=True, exist_ok=True)
+        doc_path.write_text(json.dumps(page.evaluate("() => App.doc"),
+                                       ensure_ascii=False), encoding="utf-8")
+        page.context.close()
+
+    def test_28_legacy_spectra_and_battery_csvs_use_instrument_flow(self):
+        fixtures = ROOT / "docs" / "optimization" / "instruments" / "fixtures"
+        cases = [
+            (INSTRUMENT_FIXTURES / "emsa_4986420_JRCNM62001a.msa", "emsa_msa", "eds"),
+            (fixtures / "andi_18254686_B_201.CDF", "andi_cdf", "gcms"),
+            (fixtures / "chi_it_ecat_mit.txt", "chi_text_cv", "amperometric"),
+            (fixtures / "landt_21631502_cycle.csv", "land_text", "battery_cycle"),
+            (fixtures / "neware_21631502.csv", "neware_text", "battery_cycle"),
+        ]
+        page = self.open_page(1280, 900)
+        for path, format_id, technique in cases:
+            if not path.is_file():
+                self.skipTest("缺少仪器样本：" + path.name)
+            self._open_instrument(page, path)
+            self.assertEqual(page.locator('[data-step="instrument"]').count(), 1,
+                             path.name + " 未进入仪器向导")
+            self._finish_instrument(page)
+            chart = page.evaluate("""format => App.doc.elements.filter(el =>
+              el && el.type === 'chart' && el.chart.data.source_info &&
+              el.chart.data.source_info.instrument.format_id === format).slice(-1)[0]""",
+              format_id)
+            self.assertIsNotNone(chart, path.name + " 未创建仪器图表")
+            self.assertEqual(chart["chart"]["data"]["source_info"]["instrument"]["technique"],
+                             technique)
+            self.assertTrue(chart["chart"]["mapping"].get("x"))
+            self.assertTrue(chart["chart"]["mapping"].get("y"))
         page.context.close()
 
 

@@ -1,3 +1,84 @@
+.peak-fit-modal {
+  width: min(1380px, 98vw);
+  max-height: 96vh;
+}
+.peak-fit-modal .ui-modal-body {
+  overflow: auto;
+}
+.peak-fit-layout {
+  display: grid;
+  grid-template-columns: minmax(350px, 0.8fr) minmax(520px, 1.4fr);
+  gap: 14px;
+}
+.peak-fit-controls, .peak-fit-preview, .peak-fit-stats {
+  min-width: 0;
+}
+.peak-fit-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 5px 0;
+  font-size: 12px;
+}
+.peak-fit-field > span { min-width: 120px; color: #40536b; }
+.peak-fit-field input, .peak-fit-field select,
+.peak-fit-component-row input, .peak-fit-component-row select {
+  min-width: 0;
+  padding: 4px 6px;
+}
+.peak-fit-inline, .peak-fit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.peak-fit-component-row {
+  display: grid;
+  grid-template-columns: 1fr 90px 75px 1fr 55px 48px;
+  gap: 4px;
+  margin: 5px 0;
+}
+.peak-fit-preview svg {
+  width: 100%;
+  min-height: 270px;
+  border: 1px solid #d8e0e9;
+  background: #fff;
+  touch-action: none;
+}
+.peak-fit-raw, .peak-fit-background, .peak-fit-envelope,
+.peak-fit-residual, .peak-fit-component {
+  fill: none;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.peak-fit-raw { stroke: #26384a; }
+.peak-fit-background { stroke: #8b5c20; stroke-dasharray: 5 4; }
+.peak-fit-envelope { stroke: #c23b33; stroke-width: 2; }
+.peak-fit-residual { stroke: #718096; stroke-width: 0.8; }
+.peak-fit-component {
+  stroke: #1267a5;
+  fill: var(--peak-fit-color-0, #2878b5);
+  fill-opacity: 0.22;
+}
+.peak-fit-component:nth-of-type(2) { fill: #e07b39; }
+.peak-fit-component:nth-of-type(3) { fill: #439b64; }
+.peak-fit-component:nth-of-type(4) { fill: #9b62a8; }
+.peak-fit-component:nth-of-type(5) { fill: #d0a52e; }
+.peak-fit-marker {
+  fill: #fff;
+  stroke: #b32f2f;
+  stroke-width: 2;
+  cursor: ew-resize;
+}
+.peak-fit-stats {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.peak-fit-status { min-height: 20px; color: #536579; font-size: 12px; }
+@media (max-width: 900px) {
+  .peak-fit-layout { grid-template-columns: 1fr; }
+}
 /* ============================================================
    app.css — overall layout & theme for the v1 web app.
    Left: light-blue workbench (workspace only; the saved document
@@ -1480,3 +1561,63 @@ body[data-variant="c"] #variant-badge { background: #7c4dff; }
 .dt-nav { font-size: 12px; padding: 2px 10px; cursor: pointer; border: 1px solid var(--border-light, #d0d7de); border-radius: 5px; background: #fff; }
 .dt-nav:hover { background: #f0f4ff; }
 .dt-nav:focus-visible { outline: 2px solid var(--accent, #2f6fed); outline-offset: 1px; }
+.peak-fit-component-row { grid-template-columns: minmax(70px,1fr) 78px 70px 78px minmax(100px,1fr) 55px 45px; }
+.peak-fit-bounds-row { display: flex; flex-wrap: wrap; gap: 4px 8px; padding: 3px 0 8px; }
+.peak-fit-component-block { border-bottom: 1px solid #dfe5ec; }
+.peak-fit-data-point { fill: #26384a; }
+.peak-fit-width-handle { fill: #fff; stroke: #2878b5; stroke-width: 2; cursor: ew-resize; }
+.peak-fit-label { font-size: 10px; text-anchor: middle; fill: #26384a; }
+.peak-fit-residual-zero { stroke: #aab4c0; stroke-dasharray: 3 3; stroke-width: .8; }
+.peak-fit-modal { width: min(92vw, 1580px); max-width: min(92vw, 1580px);
+  height: 90vh; max-height: 90vh; }
+.peak-fit-modal .ui-modal-body { height: calc(90vh - 110px); overflow: hidden; }
+.peak-fit-layout {
+  height: 100%;
+  grid-template-columns: minmax(0, 1.5fr) minmax(380px, 1fr);
+  grid-template-rows: minmax(0, 1.25fr) minmax(0, .75fr);
+  gap: 16px;
+}
+.peak-fit-preview { min-width: 0; min-height: 0; height: 100%; grid-column: 1; grid-row: 1; }
+.peak-fit-preview svg { height: min(48vh, 580px); min-height: 360px; }
+.peak-fit-right { min-width: 0; min-height: 0; overflow: auto; grid-column: 2; grid-row: 1; }
+.peak-fit-component-section { grid-column: 1 / -1; grid-row: 2; min-height: 0; overflow: auto; }
+.peak-fit-controls h3 { margin: 0 0 6px; }
+.peak-fit-section { border-bottom: 1px solid #d9e0e8; padding: 5px 0; }
+.peak-fit-section > summary { color: #26384a; font-weight: 600; cursor: pointer; }
+.peak-fit-components { max-width: 100%; overflow-x: auto; }
+.peak-fit-table, .peak-fit-results { border-collapse: collapse; font-size: 11px; }
+.peak-fit-table { width: max-content; min-width: 100%; }
+.peak-fit-table th, .peak-fit-table td, .peak-fit-results th, .peak-fit-results td {
+  border-bottom: 1px solid #e1e6ed; padding: 4px; text-align: left; white-space: nowrap;
+}
+.peak-fit-table th { position: sticky; top: 0; background: #f3f6fa; z-index: 1; }
+.peak-fit-table .peak-fit-component-row,
+.peak-fit-table .peak-fit-advanced-row { display: table-row; }
+.peak-fit-table input, .peak-fit-table select { width: 66px; box-sizing: border-box; padding: 3px; }
+.peak-fit-table td:nth-child(2) input { width: 112px; }
+.peak-fit-range { display: inline-flex; gap: 2px; }
+.peak-fit-color-chip { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+.peak-fit-citation { display: inline-block; max-width: 90px; overflow: hidden; text-overflow: ellipsis;
+  border-radius: 9px; background: #edf2f8; padding: 2px 5px; cursor: help; }
+.peak-fit-advanced-row > td { padding: 0 8px 8px; }
+.peak-fit-advanced-grid { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.peak-fit-advanced-grid .peak-fit-field > span { min-width: auto; }
+.peak-fit-charge-line { display: flex; align-items: center; gap: 10px; }
+.peak-fit-charge-delta { font-weight: 700; color: #26384a; }
+.peak-fit-results { margin-top: 6px; width: 100%; }
+.peak-fit-results td:last-child { white-space: normal; max-width: 150px; overflow-wrap: anywhere; }
+.peak-fit-data-point { fill: #fff; stroke: #26384a; stroke-width: .8; }
+.peak-fit-axis { stroke: #374151; stroke-width: 1; }
+.peak-fit-tick { fill: #344054; font-size: 11px; }
+.peak-fit-axis-label { fill: #26384a; font-size: 13px; }
+.peak-fit-raw { stroke-width: 1; }
+@media (max-width: 950px) {
+  .peak-fit-modal { width: 98vw; height: 94vh; max-height: 94vh; }
+  .peak-fit-modal .ui-modal-body { height: calc(94vh - 110px); }
+  .peak-fit-layout { grid-template-columns: 1fr; grid-template-rows: auto auto auto; overflow: auto; }
+  .peak-fit-preview, .peak-fit-right, .peak-fit-component-section {
+    grid-column: 1; grid-row: auto;
+  }
+  .peak-fit-preview svg { min-height: 360px; height: 45vh; }
+}
+.peak-fit-citation { font-size: 10px; color: #536579; white-space: pre-wrap; }

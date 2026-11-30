@@ -18,6 +18,28 @@ Host 侧 index.js 只读取该 JSON，不解析本文件。
 import json
 from pathlib import Path
 
+
+def _implemented_instrument_formats():
+    """仪器 reader 清单直接取自 py/instruments/registry.READERS（不手写）。"""
+    import sys
+    py_dir = str(Path(__file__).resolve().parent / "py")
+    if py_dir not in sys.path:
+        sys.path.insert(0, py_dir)
+    try:
+        from instruments import registry
+    except Exception:  # pragma: no cover - 仪器模块缺失时只给通用描述
+        return []
+    return sorted(registry.READERS)
+
+
+_OPEN_INSTRUMENT_DESCRIPTION = (
+    "读取仪器导出文件并转成可供 figure_create_chart 使用的表格；返回数据集摘要和 "
+    "{columns:[字符串],rows,source_info}。文件仅在本机读取，不执行宏/脚本；上限 300 MiB。"
+    "已实现 reader 的 format_id：" + ("、".join(_implemented_instrument_formats()) or "（仪器模块不可用）")
+    + "；其它检测候选会明确提示尚无 reader，不会猜测读取。"
+)
+
+
 TOOLS = [
     {
         "name": "figure_create",
@@ -84,6 +106,146 @@ TOOLS = [
                 {"required": ["json"]},
                 {"required": ["path"]},
                 {"required": ["xlsx_base64"]},
+            ],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "figure_detect_instrument",
+        "description": "只读文件头识别已支持的仪器导出格式，不执行文件内容。必须提供 path 或 file_name + data_base64；返回按置信度排序的候选格式、技术类型、理由。检测上限 300 MiB；普通 CSV/XLSX 不因扩展名被误认作仪器文件。",
+        "output": "{file_name, candidates:[{format_id, technique, confidence, reasons}]}",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "本机仪器文件路径"},
+                "file_name": {"type": "string", "description": "Base64 文件名，不含路径"},
+                "data_base64": {"type": "string", "description": "仪器文件的 Base64 内容"},
+            },
+            "oneOf": [
+                {"required": ["path"]},
+                {"required": ["file_name", "data_base64"]},
+            ],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "figure_open_instrument",
+        "description": _OPEN_INSTRUMENT_DESCRIPTION,
+        "output": "{detection, dataset:{format_id, technique, source, instrument, acquisition, blocks, warnings}, table:{columns, rows, source_info}}",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "本机仪器文件路径"},
+                "file_name": {"type": "string", "description": "Base64 文件名，不含路径"},
+                "data_base64": {"type": "string", "description": "仪器文件的 Base64 内容"},
+                "format_id": {"type": "string", "description": "可选，明确指定候选格式"},
+                "layout": {"type": "string", "enum": ["long", "wide"], "default": "long"},
+                "block_ids": {"type": "array", "items": {"type": "string"}},
+            },
+            "oneOf": [
+                {"required": ["path"]},
+                {"required": ["file_name", "data_base64"]},
+            ],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "figure_fit_peaks",
+        "description": "对 XPS/Raman 的 x/y 数据按给定峰参数执行有界拟合，返回背景、包络、组分、残差与统计量。提供 chart_id 时可选 approved=true，经校验后把拟合列和 peak-fit/1 元数据作为一次可撤销编辑写入图表；未确认时只返回结果。",
+        "output": "{result, doc?, applied?}",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "doc": {"type": "object", "description": "写回图表时的 FigureDocument"},
+                "chart_id": {"type": "string"},
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "columns": {"type": "array", "items": {"type": "string"}},
+                        "rows": {"type": "array", "items": {"type": "array"}},
+                    },
+                    "required": ["columns", "rows"],
+                    "additionalProperties": False,
+                },
+                "x_column": {"type": "string"},
+                "y_column": {"type": "string"},
+                "spec": {"type": "object", "description": "峰、背景、窗口及约束参数"},
+                "approved": {"type": "boolean", "description": "显式确认后才写回 chart_id"},
+            },
+            "required": ["spec"],
+            "oneOf": [
+                {"required": ["chart_id"]},
+                {"required": ["data", "x_column", "y_column"]},
+            ],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "figure_analyze_bet",
+        "description": "对 N2/Ar/Kr 吸附等温线计算 BET 比表面积（默认按 Rouquerol 四判据自动选区，可给 p_range 手动），返回 S_BET、C、n_m、R²、各判据通过情况与警告；可选 bjh:{branch} 计算 BJH 孔径分布（仅 N2 77 K）。chart_id 必须是 BET 图表；unit 缺省时由吸附量列名判定，判定不了即报错。默认只返回结果；chart_id + approved=true 时经校验写入 S_BET 文本标注、表征 fit_model 与 provenance 摘要（一次可撤销编辑，不改数据）。",
+        "output": "{result:{bet, bjh?, bjh_error?, inputs}, doc?, applied?}",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "doc": {"type": "object", "description": "使用 chart_id 时的 FigureDocument"},
+                "chart_id": {"type": "string"},
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "columns": {"type": "array", "items": {"type": "string"}},
+                        "rows": {"type": "array", "items": {"type": "array"}},
+                    },
+                    "required": ["columns", "rows"],
+                    "additionalProperties": False,
+                },
+                "p_column": {"type": "string", "description": "相对压力 p/p0 列；chart_id 时缺省为 mapping.x"},
+                "n_column": {"type": "string", "description": "吸附量列；chart_id 时缺省为 mapping.y"},
+                "unit": {"enum": ["cm3/g STP", "mmol/g"]},
+                "adsorbate": {"description": "N2/Ar/Kr 或截面积数值 (nm²)；chart_id 时缺省取仪器 adsorptive，否则 N2"},
+                "p_range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                "bjh": {"type": "object", "properties": {"branch": {"enum": ["desorption", "adsorption"]}},
+                        "additionalProperties": False},
+                "approved": {"type": "boolean", "description": "显式确认后才写回 chart_id"},
+            },
+            "oneOf": [
+                {"required": ["chart_id"]},
+                {"required": ["data", "p_column", "n_column"]},
+            ],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "figure_fit_eis",
+        "description": "按等效电路字符串（impedance.py 语法，如 R0-p(R1,CPE1)-W1）对 EIS 数据做有界最小二乘拟合，返回参数 ± 标准误、χ²、触边界参数与拟合曲线。虚部符号约定从仪器列元数据/列名判定（−Z″ 或 Z″），判定不了或与 im_convention 冲突时报错，绝不静默猜测。initial 缺省或部分缺省时用自动初值（R0=高频实轴截距、R1=弧直径估计、CPE n=0.9、Q=1e-5）。默认只返回结果；chart_id + approved=true 时经校验追加 Z′/−Z″ 拟合列并登记 fit 曲线（一次可撤销编辑）。",
+        "output": "{result:{params, std_errors, chi2, reduced_chi2, Z_fit, convergence, warnings, inputs}, doc?, applied?}",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "doc": {"type": "object", "description": "使用 chart_id 时的 FigureDocument"},
+                "chart_id": {"type": "string"},
+                "data": {
+                    "type": "object",
+                    "properties": {
+                        "columns": {"type": "array", "items": {"type": "string"}},
+                        "rows": {"type": "array", "items": {"type": "array"}},
+                    },
+                    "required": ["columns", "rows"],
+                    "additionalProperties": False,
+                },
+                "f_column": {"type": "string", "description": "频率列 (Hz)"},
+                "re_column": {"type": "string", "description": "Z′ 列；chart_id 时缺省为 mapping.x"},
+                "im_column": {"type": "string", "description": "虚部列；chart_id 时缺省为 mapping.y"},
+                "im_convention": {"enum": ["Z''", "-Z''"]},
+                "circuit": {"type": "string"},
+                "initial": {"description": "参数初值：按参数顺序的数组或 {参数名: 值}"},
+                "bounds": {"type": "array", "minItems": 2, "maxItems": 2, "description": "[lower, upper]"},
+                "weighting": {"enum": ["modulus", "unit", "proportional"]},
+                "approved": {"type": "boolean", "description": "显式确认后才写回 chart_id"},
+            },
+            "required": ["circuit"],
+            "oneOf": [
+                {"required": ["chart_id"]},
+                {"required": ["data", "f_column", "re_column", "im_column"]},
             ],
             "additionalProperties": False,
         },

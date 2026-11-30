@@ -11,7 +11,7 @@
     bar: ["x", "y"],
     bar_grouped: ["x", "y", "group"],
     line: ["x", "y"],
-    line_multi: ["x", "y", "group"],
+    line_multi: ["x", "y"],
     area: ["x", "y"],
     scatter: ["x", "y"]
   };

@@ -1,0 +1,60 @@
+                        Quantachrome® ASiQwin™- Automated Gas Sorption Data
+                                     Acquisition and Reduction
+                               © 1994-2015, Quantachrome Instruments
+                                            version 4.01
+
+Analysis                                          Report
+Operator:      admin          Date:2024/07/17     Operator: admin               Date:2024/07/18
+Sample ID:     sarahneu            Filename:      SAB-AP3T-20°C-H2Onew.qps
+Sample Desc:                       Comment:                                          
+Sample Weight: 0.0205 g            Instrument:    Autosorb iQ Station 1              
+Outgas Time:   0.0 hrs             Outgas Temp.:  0 °C                               
+Analysis gas:  Water               Non-ideality:  2.28e-05 1/Torr     CellType:      9mm w/o rod
+Analysis Time: 9:48 hr:min         Bath temp.:    293.15 K                           
+Analysis Mode: Standard                                               VoidVol Remeasure:off
+VoidVol. Mode: He Measure          Cold Zone V:   10.4902 cc          Warm Zone V:   0 cc
+                                     Data Reduction Parameters
+               Thermal Transpiration: onEff. mol. diameter (D): 3.54 ÅEff. cell stem diam. (d): 4.0000 mm
+ 
+Adsorbate modelWater                    Temperature    293.150K
+               Molec. Wt.: 18.015       Cross Section: 12.500  Å²     Liquid Density: 0.998  g/cc
+
+                     Relative                                        Volume @ STP
+                     Pressure                                               
+                                                                         cc/g
+
+                        6.14931e-02                                      10.6649
+                        8.52224e-02                                      13.9393
+                        1.21589e-01                                      18.3594
+                        1.60035e-01                                      23.0328
+                        1.89878e-01                                      26.6269
+                        2.30033e-01                                      31.5246
+                        2.64153e-01                                      35.8265
+                        2.99252e-01                                      40.1171
+                        3.31764e-01                                      44.2029
+                        3.66965e-01                                      48.3604
+                        4.04669e-01                                      53.2835
+                        4.37274e-01                                      57.6272
+                        4.73692e-01                                      62.3425
+                        5.12922e-01                                      67.8456
+                        5.44681e-01                                      71.7576
+                        5.82010e-01                                      76.0893
+                        6.15492e-01                                      81.8465
+                        6.51216e-01                                      87.3238
+                        6.84380e-01                                      92.8332
+                        7.22107e-01                                      99.3100
+                        7.59090e-01                                     105.8662
+                        7.93759e-01                                     112.5974
+                        8.28797e-01                                     119.4354
+                        8.64336e-01                                     127.8568
+                        8.98212e-01                                     135.6501
+                        8.48022e-01                                     131.8441
+                        7.85367e-01                                     126.2997
+                        7.28525e-01                                     120.6601
+                        6.62337e-01                                     113.6285
+                        6.04555e-01                                     106.8474
+                        5.46848e-01                                      99.9210
+                        4.84712e-01                                      92.7905
+                        4.22290e-01                                      84.7655
+                        3.61996e-01                                      76.6524
+                        3.02946e-01                                      68.3333

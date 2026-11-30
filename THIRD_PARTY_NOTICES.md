@@ -10,6 +10,10 @@ are taken from the installed wheel metadata and license files.
 | openpyxl 3.1.5 | MIT |
 | et-xmlfile 2.0.0 | MIT |
 | xlrd 2.0.2 | BSD-3-Clause |
+| NumPy 2.5.5 | BSD-3-Clause |
+| SciPy 1.18.1 | BSD-3-Clause |
+| vamas 0.2.0 | BSD-3-Clause |
+| renishawWiRE 0.1.16 | MIT |
 | pywebview 5.4 | BSD-3-Clause |
 | proxy-tools 0.1.0 | MIT |
 | bottle 0.13.4 | MIT |

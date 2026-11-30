@@ -222,7 +222,7 @@ EXPORT_GEOMETRY_JS = r"""
 
 
 class _ViewerServer:
-    def __init__(self, data_dir, env_extra=None):
+    def __init__(self, data_dir, env_extra=None, python_exe=None):
         self.data_dir = data_dir
         self.port = _free_port()
         env = dict(os.environ)
@@ -231,7 +231,7 @@ class _ViewerServer:
         if env_extra:
             env.update(env_extra)
         self.proc = subprocess.Popen(
-            [sys.executable, "-B", str(VIEWER), "--port", str(self.port)],
+            [python_exe or sys.executable, "-B", str(VIEWER), "--port", str(self.port)],
             cwd=str(HERE), env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.base = "http://127.0.0.1:%d" % self.port

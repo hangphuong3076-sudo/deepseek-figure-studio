@@ -2485,8 +2485,9 @@
             { key: "journals", file: "journals.json", fb: FB_JOURNALS, label: "期刊预设" },
             { key: "templates", file: "templates.json", fb: FB_TEMPLATES, label: "模板" },
             { key: "palettes", file: "palettes.json", fb: FB_PALETTES, label: "配色" },
-            { key: "styles", file: "styles.json", fb: FB_STYLES, label: "风格" },
-            { key: "diagramThemes", file: "diagram_themes.json", fb: { version: "1.0", themes: {} }, label: "示意图主题" }
+              { key: "styles", file: "styles.json", fb: FB_STYLES, label: "风格" },
+              { key: "diagramThemes", file: "diagram_themes.json", fb: { version: "1.0", themes: {} }, label: "示意图主题" },
+              { key: "peakReferences", file: "peak_references.json", fb: null, label: "分峰参考库" }
         ];
         return Promise.all(spec.map(function (s) {
             return loadPresetFile(s.file).then(function (obj) {

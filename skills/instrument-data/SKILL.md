@@ -1,0 +1,39 @@
+---
+name: instrument-data
+description: 仪器原始数据直读与表征出图技能（属于 figure-drawing 插件包）。用户直接给出仪器导出文件（XPS .vms/.spe/Avantage .xlsx、拉曼 .wdf/LabSpec .txt、XRD .brml/.raw/.ras/.xrdml、红外 .spa/.jdx、BET ASiQwin .txt/Micromeritics .xls/AIF、EDS .msa/.spc、电化学 CHI/BioLogic .mpt/.mpr/Gamry .DTA、电池 Neware .ndax/LAND、热分析 NETZSCH、GC-MS ANDI .cdf 等）时使用：识别格式 → 读成带单位与采集参数的数据 → 按测试类型推荐期刊风格模板出图 → XPS/拉曼按参考峰位库与用户交互分峰拟合（组分峰填色）→ BET 比表面积 / EIS 等效电路分析。触发说法：“这是仪器导出的数据”“帮我画 XPS 分峰”“C 1s 怎么分峰”“画 Nyquist 图”“算 BET 比表面积”“直接读 .vms/.mpr/.DTA 文件”。
+---
+
+# instrument-data —— 仪器原始数据直读与表征出图
+
+本技能复用 figure-drawing 插件的 MCP 服务器与文档模型（见 `../figure-drawing/SKILL.md`），只补充“仪器文件 → 数据 → 表征图”这一段。
+
+## 流程
+
+1. **识别**：`figure_detect_instrument {path}`，只读文件头，返回按置信度排序的候选 `{format_id, technique, confidence, reasons}`。
+   - 没有候选时如实告诉用户“无法识别为已支持的仪器格式”，并给出已尝试的格式；不要猜测格式，也不要让模型手工解析二进制。
+   - 有多个接近的候选时，把候选和理由给用户选，或用 `format_id` 明确指定。
+2. **读取**：`figure_open_instrument {path, format_id?, block_ids?, layout?}`，返回 `dataset`（区块、列的物理量/单位/角色、采集参数、警告）和可直接建图的 `table`。
+   - 只报告文件里写明的仪器信息与参数；缺失就说缺失。
+   - 读取器警告（如“未做荷电校正”、单位换算说明）必须转述给用户。
+3. **出图**：`figure_create_chart`，`data.inline` 用返回的 `table`，模板按技术类型选：
+   - XPS：结合能横轴反向。
+   - EIS：Nyquist 图（Z′ 对 −Z″，两轴等比例）或 Bode 图。
+   - CV：电位对电流，注明参比电极（如果文件写明）。
+   - XRD 用 2θ；TGA 用质量% 对温度，可加 DTG 右轴；BET 画吸附/脱附等温线；GCD/电池画循环曲线；GC-MS 画 TIC 对保留时间。
+   - XPS 有多个区域时，每个区域一张子图（标出 C 1s、N 1s 等），排成组图。
+4. **分峰拟合（XPS / 拉曼）**：
+   - 参考峰位库：`presets/peak_references.json`。每条都有出处，例如碳材料 C 1s 的 sp² C=C、sp³ C–C、C–O、C=O、O–C=O、π–π*；N 1s 的吡啶氮、吡咯氮、石墨氮、氧化氮；S 2p 和过渡金属 2p 双峰规则；拉曼 D/G 两峰和五峰。
+   - 先和用户确认：拟合窗口、背景（Shirley / 线性）、荷电校正参考（如 C–C 284.8 eV），以及每个组分的峰位范围、半峰宽范围、线形、约束（共用半峰宽、双峰间距和面积比）。
+   - 先给建议，**由用户确认后才拟合**。建议里每个组分都注明依据是参考库的哪一条；库外的推断标注“模型推断”。
+   - 调用 `figure_fit_peaks {data|chart_id, x_column, y_column, spec}` 只返回结果；用户确认要写入时才带 `chart_id` 和 `approved:true`。写入后图中各组分峰按不同颜色半透明填充，带包络线、背景线，可选残差。
+   - 结果要同时给出：峰位、半峰宽、面积、面积占比、近似标准误、R² 和 χ²ᵣ，并指出哪些参数顶到了边界。
+   - 工作台里的「分峰拟合」对话框做的是同一件事，带拖动峰位和实时预览，适合用户手动微调。
+5. **BET / EIS**：BET 按 Rouquerol 判据选 P/P0 区间，逐条报告判据是否通过；BJH 要说明所用分支和假设。EIS 要说明所用电路、加权方式和参数标准误。结果都写成“基于所选模型的计算结果”。
+
+## 边界
+
+- 参考峰位是经验范围，会随校准方式、化学环境、仪器分辨率和通能变化。拟合结果是“在用户确认的模型下”的结果，不能证明化学态归属，也不能代替审稿意见。
+- 过渡金属 2p 的多重分裂和卫星峰复杂，参考库只给指导，不自动生成组分。按 Biesinger 2011 等文献建模时，图注里要写明所用模型。
+- 工作台里的 AI 走 DSH 桥接，**不能联网**，只能引用参考库里的出处。在 DSH 对话里用本技能时，可以用宿主自带的检索工具查文献补充依据；查到的内容要给出可核对的出处，用户确认后再采用。
+- 不把读取器没有声明支持的格式说成已支持。覆盖范围以 `figure_open_instrument` 的工具说明为准。
+- 原始文件只在本机读取，不执行其中的宏或脚本。

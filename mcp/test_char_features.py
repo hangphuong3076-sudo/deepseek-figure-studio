@@ -34,6 +34,9 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+# 子进程 viewer 用项目 venv（含 svg2pdf-py / pypdfium2 / renishawWiRE 等可选依赖），同 test_wizard_ui
+_VENV_PYTHON = HERE.parent / ".venv" / "Scripts" / "python.exe"
+VIEWER_PYTHON = str(_VENV_PYTHON) if _VENV_PYTHON.is_file() else None
 sys.path.insert(0, str(HERE))
 
 
@@ -1047,7 +1050,7 @@ class CharExportClipTests(unittest.TestCase):
         if "_ViewerServer" not in globals():
             raise unittest.SkipTest("test_modal_layout 导入失败")
         cls.datadir = tempfile.mkdtemp(prefix="fig-clip-data-")
-        cls.server = _ViewerServer(cls.datadir)
+        cls.server = _ViewerServer(cls.datadir, python_exe=VIEWER_PYTHON)
         try:
             cls.server.wait_ready()
         except Exception:
@@ -1284,7 +1287,7 @@ class CharInsetUiTests(unittest.TestCase):
         if not SAMPLE_CSV.exists():
             raise unittest.SkipTest("缺少 examples/sample.csv")
         cls.datadir = tempfile.mkdtemp(prefix="fig-char-data-")
-        cls.server = _ViewerServer(cls.datadir)
+        cls.server = _ViewerServer(cls.datadir, python_exe=VIEWER_PYTHON)
         try:
             cls.server.wait_ready()
         except Exception:

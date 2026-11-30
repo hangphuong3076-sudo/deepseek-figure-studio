@@ -1,0 +1,139 @@
+{
+  "version": "1.0",
+  "notes": "参考峰位库：仅作为分峰初始方案与核对依据，不是判定结论。XPS 结合能均按 C 1s（外来碳 C–C/C–H）= 284.8 eV 荷电校准给出；石墨化碳若按 sp2 = 284.4–284.6 eV 校准需整体平移。实际峰位随化学环境、校准方式、仪器分辨率与通能变化，半峰宽范围是单色 Al Kα、常用通能下的经验区间。每个组分须由用户结合样品确认后再拟合。",
+  "sources": {
+    "moulder1992": "J. F. Moulder, W. F. Stickle, P. E. Sobol, K. D. Bomben, Handbook of X-ray Photoelectron Spectroscopy, Perkin-Elmer Corporation, 1992.",
+    "nist_srd20": "NIST X-ray Photoelectron Spectroscopy Database, NIST Standard Reference Database 20, Version 4.1. https://srdata.nist.gov/xps/",
+    "xpsfitting": "M. C. Biesinger, X-ray Photoelectron Spectroscopy (XPS) Reference Pages. http://www.xpsfitting.com",
+    "biesinger2010": "M. C. Biesinger, L. W. M. Lau, A. R. Gerson, R. St. C. Smart, Resolving surface chemical states in XPS analysis of first row transition metals, oxides and hydroxides: Sc, Ti, V, Cu and Zn, Appl. Surf. Sci. 257 (2010) 887–898.",
+    "biesinger2011": "M. C. Biesinger, B. P. Payne, A. P. Grosvenor, L. W. M. Lau, A. R. Gerson, R. St. C. Smart, Resolving surface chemical states in XPS analysis of first row transition metals, oxides and hydroxides: Cr, Mn, Fe, Co and Ni, Appl. Surf. Sci. 257 (2011) 2717–2730.",
+    "pels1995": "J. R. Pels, F. Kapteijn, J. A. Moulijn, Q. Zhu, K. M. Thomas, Evolution of nitrogen functionalities in carbonaceous materials during pyrolysis, Carbon 33 (1995) 1641–1653.",
+    "estrade2004": "H. Estrade-Szwarckopf, XPS photoemission in carbonaceous materials: A \"defect\" peak beside the graphitic asymmetric peak, Carbon 42 (2004) 1713–1721.",
+    "ferrari2000": "A. C. Ferrari, J. Robertson, Interpretation of Raman spectra of disordered and amorphous carbon, Phys. Rev. B 61 (2000) 14095–14107.",
+    "sadezky2005": "A. Sadezky, H. Muckenhuber, H. Grothe, R. Niessner, U. Pöschl, Raman microspectroscopy of soot and related carbonaceous materials: Spectral analysis and structural information, Carbon 43 (2005) 1731–1742."
+  },
+  "doublet_rules": {
+    "notes": "自旋轨道双峰：两峰共用同一化学态的峰形与半峰宽（或给出比例约束），面积比为固定理论值；间距取元素特征值。卫星峰单独作为组分。",
+    "area_ratio": {"p": [2, 1], "d": [3, 2], "f": [4, 3]},
+    "splitting_eV": {
+      "S 2p": 1.18, "P 2p": 0.84, "Si 2p": 0.61, "Cl 2p": 1.6,
+      "Ti 2p": 5.7, "Mn 2p": 11.7, "Fe 2p": 13.6, "Co 2p": 15.0, "Ni 2p": 17.3, "Cu 2p": 19.8, "Zn 2p": 23.0,
+      "Mo 3d": 3.13, "Ag 3d": 6.0, "Pt 4f": 3.33, "Au 4f": 3.67
+    },
+    "splitting_notes": "间距为常用参考值（moulder1992、nist_srd20、xpsfitting）；不同化学态之间会有约 ±0.1–0.3 eV 差别，可设为拟合时小范围可调。",
+    "sources": ["moulder1992", "nist_srd20", "xpsfitting"]
+  },
+  "templates": [
+    {
+      "id": "xps-c1s-carbon",
+      "technique": "xps",
+      "region": "C 1s",
+      "title": "C 1s：碳材料（石墨烯 / 生物质碳 / 碳纳米管等）",
+      "window_eV": [280, 296],
+      "background": "shirley",
+      "components": [
+        {"label": "C=C (sp²)", "center_eV": [284.3, 284.8], "fwhm_eV": [0.6, 1.2], "shape": "asymmetric", "notes": "石墨化碳主峰常用不对称线形（如 LA 或 Doniach–Šunjić），对称伪 Voigt 会在高能侧留残差"},
+        {"label": "C–C / C–H (sp³)", "center_eV": [284.8, 285.4], "fwhm_eV": [0.9, 1.6], "shape": "pseudo_voigt", "notes": "与 sp² 峰相距约 0.4–0.8 eV，单独区分 sp²/sp³ 需要足够的能量分辨率"},
+        {"label": "C–O (羟基 / 醚 / 环氧)", "center_eV": [286.1, 286.8], "fwhm_eV": [1.0, 1.8], "shape": "pseudo_voigt", "notes": "N 掺杂碳中 C–N 也落在 285.8–286.5 eV，需结合 N 1s 判断"},
+        {"label": "C=O (羰基)", "center_eV": [287.4, 288.1], "fwhm_eV": [1.0, 1.8], "shape": "pseudo_voigt"},
+        {"label": "O–C=O (羧基 / 酯)", "center_eV": [288.5, 289.3], "fwhm_eV": [1.0, 1.8], "shape": "pseudo_voigt"},
+        {"label": "π–π* 卫星峰", "center_eV": [290.3, 291.8], "fwhm_eV": [1.5, 3.5], "shape": "pseudo_voigt", "notes": "共轭 sp² 体系的震激伴峰，不对应化学键"}
+      ],
+      "sources": ["moulder1992", "nist_srd20", "xpsfitting", "estrade2004"]
+    },
+    {
+      "id": "xps-n1s-ndoped-carbon",
+      "technique": "xps",
+      "region": "N 1s",
+      "title": "N 1s：氮掺杂碳",
+      "window_eV": [394, 408],
+      "background": "shirley",
+      "components": [
+        {"label": "吡啶氮 (pyridinic N)", "center_eV": [398.3, 398.9], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt"},
+        {"label": "金属–氮 (M–Nx)", "center_eV": [399.0, 399.8], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt", "optional": true, "notes": "仅在含单原子金属或金属–氮配位时考虑；文献报道范围较分散，需要其他表征佐证"},
+        {"label": "吡咯氮 (pyrrolic N)", "center_eV": [399.9, 400.6], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt", "notes": "吡啶酮型氮也落在此区间"},
+        {"label": "石墨氮 (graphitic / quaternary N)", "center_eV": [400.9, 401.9], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt"},
+        {"label": "氧化氮 (N–O)", "center_eV": [402.0, 405.0], "fwhm_eV": [1.5, 3.0], "shape": "pseudo_voigt"}
+      ],
+      "sources": ["pels1995", "moulder1992", "nist_srd20"]
+    },
+    {
+      "id": "xps-o1s-oxide-carbon",
+      "technique": "xps",
+      "region": "O 1s",
+      "title": "O 1s：金属氧化物 / 含氧碳材料",
+      "window_eV": [526, 538],
+      "background": "shirley",
+      "components": [
+        {"label": "晶格氧 (M–O)", "center_eV": [529.0, 530.5], "fwhm_eV": [0.8, 1.6], "shape": "pseudo_voigt", "optional": true, "notes": "纯碳材料中通常不存在"},
+        {"label": "羟基 / 缺陷氧 / C=O", "center_eV": [531.0, 532.0], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt", "notes": "“氧空位”归属有争议，该峰多数情况下更可能来自表面羟基或吸附物种"},
+        {"label": "C–O", "center_eV": [532.3, 533.4], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt"},
+        {"label": "吸附水", "center_eV": [533.5, 534.8], "fwhm_eV": [1.2, 2.5], "shape": "pseudo_voigt", "optional": true}
+      ],
+      "sources": ["moulder1992", "nist_srd20", "xpsfitting", "biesinger2011"]
+    },
+    {
+      "id": "xps-s2p-doped-carbon",
+      "technique": "xps",
+      "region": "S 2p",
+      "title": "S 2p：硫掺杂碳 / 硫化物（双峰）",
+      "window_eV": [158, 172],
+      "background": "shirley",
+      "doublet": {"subshell": "p", "splitting_eV": 1.18, "area_ratio": [2, 1]},
+      "components": [
+        {"label": "金属硫化物 S²⁻", "center_eV": [161.0, 162.6], "fwhm_eV": [0.7, 1.5], "shape": "pseudo_voigt", "doublet": true, "optional": true},
+        {"label": "C–S–C", "center_eV": [163.5, 164.2], "fwhm_eV": [0.7, 1.5], "shape": "pseudo_voigt", "doublet": true},
+        {"label": "氧化硫 (C–SOx / 硫酸根)", "center_eV": [167.5, 169.5], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt", "doublet": true}
+      ],
+      "center_refers_to": "2p3/2",
+      "sources": ["moulder1992", "nist_srd20", "xpsfitting"]
+    },
+    {
+      "id": "xps-transition-metal-2p",
+      "technique": "xps",
+      "region": "M 2p",
+      "title": "过渡金属 2p（Fe / Co / Ni / Mn / Cu）：双峰 + 卫星峰",
+      "background": "shirley",
+      "doublet": {"subshell": "p", "area_ratio": [2, 1], "splitting_from": "doublet_rules.splitting_eV"},
+      "notes": "第一行过渡金属氧化物 / 氢氧化物的 2p 谱存在多重分裂与强卫星峰，简单的“一价态一对峰”分峰容易过度解读。建议按 biesinger2011 / biesinger2010 的多重峰参数或参考谱处理，并在图注中说明所用模型。",
+      "elements": {
+        "Fe 2p": {"metal_2p3_eV": [706.6, 707.2], "oxide_or_hydroxide_2p3_eV": [709.5, 712.0], "satellite": "Fe²⁺ 卫星约在主峰高能侧 ~6 eV，Fe³⁺ 约 ~8 eV"},
+        "Co 2p": {"metal_2p3_eV": [777.9, 778.3], "oxide_or_hydroxide_2p3_eV": [779.5, 781.5], "satellite": "Co²⁺ 有强卫星峰（约 786 eV 附近），Co³⁺ 卫星弱"},
+        "Ni 2p": {"metal_2p3_eV": [852.4, 852.8], "oxide_or_hydroxide_2p3_eV": [853.7, 856.5], "satellite": "Ni²⁺ 卫星约 861 eV 附近"},
+        "Mn 2p": {"metal_2p3_eV": [638.7, 639.0], "oxide_or_hydroxide_2p3_eV": [640.5, 642.5], "satellite": "MnO 在主峰高能侧约 6 eV 有卫星；价态判断宜结合 Mn 3s 劈裂"},
+        "Cu 2p": {"metal_2p3_eV": [932.4, 932.8], "oxide_or_hydroxide_2p3_eV": [933.5, 935.0], "satellite": "Cu²⁺ 在 940–945 eV 有强卫星；Cu⁰ 与 Cu⁺ 的 2p 峰几乎重合，需结合俄歇 Cu LMM 区分"}
+      },
+      "sources": ["biesinger2011", "biesinger2010", "moulder1992", "nist_srd20"]
+    },
+    {
+      "id": "raman-carbon-dg",
+      "technique": "raman",
+      "region": "1000–2000 cm⁻¹",
+      "title": "拉曼：碳材料 D / G 两峰拟合",
+      "window_cm1": [1000, 1900],
+      "background": "linear",
+      "components": [
+        {"label": "D", "center_cm1": [1330, 1360], "fwhm_cm1": [30, 200], "shape": "lorentzian", "notes": "D 峰位置随激发波长色散（约 50 cm⁻¹/eV）"},
+        {"label": "G", "center_cm1": [1570, 1610], "fwhm_cm1": [20, 120], "shape": "lorentzian", "notes": "高度无序碳可改用 BWF 线形描述 G 峰"}
+      ],
+      "derived": [{"id": "ID_IG", "definition": "I(D)/I(G)，须注明是峰高比还是面积比"}],
+      "sources": ["ferrari2000"]
+    },
+    {
+      "id": "raman-carbon-five-band",
+      "technique": "raman",
+      "region": "1000–1900 cm⁻¹",
+      "title": "拉曼：无序碳 / 炭黑五峰拟合（G、D1–D4）",
+      "window_cm1": [900, 1900],
+      "background": "linear",
+      "components": [
+        {"label": "D4", "center_cm1": [1150, 1250], "fwhm_cm1": [100, 250], "shape": "lorentzian"},
+        {"label": "D1", "center_cm1": [1340, 1360], "fwhm_cm1": [80, 200], "shape": "lorentzian"},
+        {"label": "D3", "center_cm1": [1490, 1530], "fwhm_cm1": [100, 250], "shape": "gaussian", "notes": "非晶碳贡献，原文用高斯线形"},
+        {"label": "G", "center_cm1": [1580, 1600], "fwhm_cm1": [40, 120], "shape": "lorentzian"},
+        {"label": "D2", "center_cm1": [1610, 1625], "fwhm_cm1": [20, 80], "shape": "lorentzian"}
+      ],
+      "sources": ["sadezky2005"]
+    }
+  ]
+}

@@ -2190,6 +2190,23 @@
     });
     menu.appendChild(send);
     menu.appendChild(manage);
+    if (target && target.kind === 'element' && global.FigDoc && global.App && global.App.doc) {
+      var fitEl = global.FigDoc.get(global.App.doc, target.id);
+      var fitTechnique = fitEl && fitEl.type === 'chart' &&
+        String((fitEl.chart && fitEl.chart.characterization &&
+          fitEl.chart.characterization.technique) || '').toLowerCase();
+      if (fitTechnique === 'xps' || fitTechnique === 'raman') {
+        var fit = makeContextButton(3, '分峰拟合', '分峰拟合', false);
+        fit.setAttribute('data-action', 'peak-fit');
+        fit.addEventListener('click', function (clickEvt) {
+          clickEvt.preventDefault(); clickEvt.stopPropagation();
+          closeContextMenu();
+          try { global.PeakFitting.open(fitEl.id); }
+          catch (err) { contextFailure('打开分峰拟合失败：', err); }
+        });
+        menu.appendChild(fit);
+      }
+    }
     document.body.appendChild(menu);
     S.contextMenu = menu;
     S.contextTarget = target;
