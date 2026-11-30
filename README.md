@@ -1,6 +1,6 @@
 # DeepSeek Figure Studio：让科研图可修改、可追溯
 
-**把数据、图形和修改记录放进同一个工作台，减少数据更新后重新排版的负担。** 项目面向需要反复修改论文图的研究生、科研人员和科研 Agent 开发者。以下描述对应 2026-11-12 本地候选版本，新增优化尚未发布到 GitHub。
+**把数据、图形和修改记录放进同一个工作台，减少数据更新后重新排版的负担。** 项目面向需要反复修改论文图的研究生、科研人员和科研 Agent 开发者。以下描述对应 v1.3.0 之后的开发版（新增仪器原始数据直读），尚未打包发布。
 
 [图文操作手册](docs/user-guide.md)
 
@@ -10,9 +10,49 @@
 
 ## 怎样解决
 
-CSV/Excel 导入后，用户先确认字段映射和统计含义，再创建图表。局部样式与数据绑定分开保存；AI 提交受约束的编辑操作，先显示前后预览，再由用户应用、撤销。数据来源、修改历史和导出文件可追溯。
+CSV/Excel 导入后，用户先确认字段映射和统计含义，再创建图表。仪器导出的原始文件（XPS、拉曼、XRD、红外、BET、EDS、电化学、电池、热分析、GC-MS）可以直接拖进来：程序按文件内容识别格式，读出数据、单位和采集参数，按测试类型推荐模板出图，并记录文件校验码和读取器版本。XPS/拉曼可在荷电校正后按带出处的参考峰位库（或 AI 建议）设定组分，由用户确认后拟合；BET 按 Rouquerol 判据计算比表面积，EIS 可做等效电路拟合。局部样式与数据绑定分开保存；AI 提交受约束的编辑操作，先显示前后预览，再由用户应用、撤销。数据来源、修改历史和导出文件可追溯。
 
 工作台、DSH 插件与 MCP 共用 FigureDocument、EditOp 和 SVG 渲染核心，支持 SVG、PDF、PNG 等输出。项目重点是把可编辑性与可追溯性落实到交互流程中。
+
+## 支持的仪器格式
+
+目前有 24 个读取器。每个都用至少一份公开真实样例核对过：行数、首尾数值、单位、元数据，核对依据是原始文本/字节或独立的第三方实现。实验室真实导出的各种版本仍在验证中。
+
+| 类别 | 可直接读取 | 说明 |
+|---|---|---|
+| XPS | Thermo Avantage 导出 `.xlsx`（多区域）、VAMAS `.vms`、PHI MultiPak `.spe` | PHI 只测过 VersaProbe 单区域文件 |
+| 拉曼 | Renishaw WiRE `.wdf`（单点、线扫、深度、Streamline）、HORIBA LabSpec `.txt`、Thermo OMNIC `.spa` | 超过 1 万条谱的大面扫 mapping 超出单次导入上限 |
+| XRD | Bruker `.brml`、Rigaku `.ras`、Malvern PANalytical `.xrdml` | |
+| 红外 | Thermo OMNIC `.spa`、JCAMP-DX `.jdx/.dx` | 按文件单位自动区分红外和拉曼 |
+| BET / 吸附 | Micromeritics `.xls` 报告、Quantachrome ASiQwin `.txt`、AIF | |
+| EDS | EMSA/MAS `.msa` | |
+| 电化学 | 辰华 CHI `.txt`（阻抗、CV、i-t）、BioLogic EC-Lab `.mpt`/`.mpr`、Gamry `.DTA`（EIS） | CHI 的 LSV 没有找到样例，未验证 |
+| 电池 | 新威 `.ndax` 和 CSV 导出、蓝电 LAND CSV 导出 | |
+| 热分析 | NETZSCH Proteus 文本导出 | |
+| GC-MS | ANDI/AIA `.cdf`（总离子流色谱） | |
+
+**尚不支持**：SPECS `.sle`、Bruker `.raw`、Rigaku `.rasx`、Bruker OPUS、Micromeritics 文本报告、UV-Vis（Shimadzu/Cary）、EDAX `.spc`、Oxford `.h5oina`、CHI `.bin`、Autolab NOVA、NETZSCH `.ngb`、TA TRIOS、Mettler STARe、Agilent `.D`。导入这些文件时会明确提示不支持，不会按扩展名硬读。
+
+分析功能：
+- **XPS / 拉曼分峰**：荷电校正；Shirley/线性背景；高斯、洛伦兹、伪 Voigt、分裂伪 Voigt 线形；共用半峰宽、双峰间距和面积比等约束。结果给出近似标准误和顶到边界的参数。参考峰位库见 `presets/peak_references.json`（C 1s、N 1s、O 1s、S 2p、过渡金属 2p、拉曼 D/G 与五峰，每条有出处）。
+- **BET / BJH**：在公开 Micromeritics 样例上算出 599.3 m²/g，仪器报告为 595.0 m²/g，相差 0.7%；同一 P/P0 区间与 pyGAPS 的结果一致。
+- **EIS 等效电路**：在两个公开样例上，拟合参数与 impedance.py 一致。
+
+格式清单与覆盖说明的唯一来源是 `mcp/py/instruments/registry.py`；`figure_open_instrument` 的工具说明由它自动生成。示例文件和操作流程见仓库外的 `示例数据/仪器原始数据/`（公开样例，仅供本地试用）。
+
+## 同类项目与差异
+
+| 项目 | 做什么 | 与本项目的关系 |
+|---|---|---|
+| CasaXPS、Avantage、LabSpec、EC-Lab、Proteus、Origin | 厂商或商业软件，各读自家（或经过滤器导入的）格式并分析 | 一台仪器一个软件；本项目把常见导出放进同一个可编辑工作台 |
+| [KherveFitting](https://github.com/KherveFitting/KherveFitting)（BSD-3）/ [LG4X-V2](https://github.com/Julian-Hochhaus/LG4X-V2)（MIT） | 专业的 XPS（及拉曼）分峰 GUI，读取多种 XPS 格式 | XPS 拟合功能更深；本项目覆盖面更广，但不宣称拟合能力更强 |
+| [fityk](https://fityk.nieto.pl/) + xylib（GPL） | 通用峰拟合 GUI | 许可不同；格式以 XRD/VAMAS 为主 |
+| [SpectroChemPy](https://www.spectrochempy.fr/)（CeCILL-B）、[RosettaSciIO](https://rosettasciio.readthedocs.io/)（GPL-3）、[pynxtools-xps](https://github.com/FAIRmat-NFDI/pynxtools-xps)（Apache-2.0）、[yadg](https://github.com/dgbowl/yadg)（GPL-3） | 代码库：把仪器文件读成标准数据结构或 NeXus/NetCDF | 面向写代码的用户；本项目面向直接操作界面的科研人员，并把读取结果接到出图和修改流程 |
+| [navani](https://github.com/be-smith/navani)（MIT，依赖 GPL 的 galvani）、[pyGAPS](https://github.com/pauliacomi/pyGAPS)（MIT）、[impedance.py](https://github.com/ECSHackWeek/impedance.py)（MIT） | 电池循环、吸附、EIS 的专门分析库 | 本项目的 BET/BJH 和 EIS 结果用 pyGAPS、impedance.py 做了交叉核对 |
+| [Praxis](https://github.com/zmtsikriteas/praxis)（MIT） | Python 库 + SKILL，按表征技术分析并按期刊风格出图 | 定位最接近；它以代码和通用文本格式为主，本项目以 GUI、厂商原始格式和用户确认式拟合为主 |
+| [SciLink](https://github.com/ziatdinovmax/SciLink) | 由 Agent 生成并执行分析代码，支持 MCP | 本项目不让模型解析文件或直接给结论：读取是确定性的，AI 只给有出处的初始建议 |
+
+以上只比较定位和功能，没有做同等条件下的效果对比。
 
 ## 安装与运行
 
@@ -46,6 +86,6 @@ Windows 普通用户可解压 `DeepSeekFigureStudio-<版本>-win64-portable.zip`
 
 本项目的开发贡献是工作台、受控编辑操作、数据绑定展示覆盖及宿主接入的工程集成；不把通用科研绘图方法称为独创。
 
-图件合同、多面板证据架构与 QA 方法参考 Yuan1z0825/nature-skills。配色来源包括 [Nan Xiao 的 ggsci](https://nanx.me/ggsci/)、[Brewer/Harrower 的 ColorBrewer](https://colorbrewer2.org/)、Okabe–Ito、Paul Tol、Matplotlib，以及 xuhangc、lcpmgh、Winn1y 的整理。感谢 DeepSeek Harness、svg2pdf-py、pypdfium2、Pillow 等项目维护者。[逐项来源及待核事项](docs/review-2026-11-12/next-improvement-plan.md#5-引用原创与资产出处)
+图件合同、多面板证据架构与 QA 方法参考 Yuan1z0825/nature-skills。配色来源包括 [Nan Xiao 的 ggsci](https://nanx.me/ggsci/)、[Brewer/Harrower 的 ColorBrewer](https://colorbrewer2.org/)、Okabe–Ito、Paul Tol、Matplotlib，以及 xuhangc、lcpmgh、Winn1y 的整理。感谢 DeepSeek Harness、svg2pdf-py、pypdfium2、Pillow、vamas、renishawWiRE、SciPy 等项目维护者；BET/EIS/Shirley 背景分别与 pyGAPS、impedance.py、lmfitxps 做了交叉核对，测试样例来自 Zenodo 等公开数据集（来源见 `mcp/fixtures/instruments/README.md`）。[逐项来源及待核事项](docs/review-2026-11-12/next-improvement-plan.md#5-引用原创与资产出处)
 
-当前仍需修复期刊检查误报和峰标注 ID 保留，补验干净环境安装、原生窗口及真实模型流程；共享坐标和共享图例尚未自动化。项目不恢复图片中的原始数据、不自动做 XPS 峰分解，也不保证期刊合规。项目代码采用 MIT 许可证；第三方依赖与资产来源见 `THIRD_PARTY_NOTICES.md`。
+当前仍需修复期刊检查误报和峰标注 ID 保留，补验干净环境安装、原生窗口及真实模型流程；共享坐标和共享图例尚未自动化。项目不恢复图片中的原始数据，也不保证期刊合规；分峰只在用户确认模型后执行，结果属于“所选模型下的拟合”，不能单独证明化学态归属。项目代码采用 MIT 许可证；第三方依赖与资产来源见 `THIRD_PARTY_NOTICES.md`。
