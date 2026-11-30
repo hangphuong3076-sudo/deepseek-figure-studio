@@ -24,7 +24,7 @@ These small public samples are test inputs only. Test expectations come from raw
 | `thermo_avantage_1436_Interior.xlsx` | Thermo Avantage multi-region XPS export | https://researchdata.bath.ac.uk/1436/ | CC-BY-4.0 |
 
 The 3 MiB Neware CSV fixture is kept under the ignored `docs/optimization/instruments/fixtures/` directory to avoid adding a large data file to the repository. Its public source is https://zenodo.org/api/records/21631502/files/SINTEF__SLPBA842124HV__20241023__Rate__25degC__Neware__TimeBug.csv/content (CC-BY-4.0).
-The Landt CSV, ANDI-CDF, Micromeritics XLS, AIF, HORIBA LabSpec and PHI SPE examples, a valid Renishaw WDF spectrum, and a Nicolet SPA/CSV comparison pair are also kept in that ignored directory; their sources and licensing status are listed in `docs/optimization/instruments/COVERAGE.md`.
+The Landt CSV, ANDI-CDF, Micromeritics XLS, AIF, HORIBA LabSpec and PHI SPE examples, a valid Renishaw WDF spectrum, and a Nicolet SPA/CSV comparison pair are also kept in that ignored directory; wave-specific provenance is recorded in the source notes below.
 
 Appended (extra readers pass): the SPA and JCAMP-DX fixtures above are now parsed by `nicolet_spa` and `jcamp_dx` readers (see `mcp/test_instruments_extra.py`).
 
@@ -33,3 +33,12 @@ Appended (extra readers pass): the SPA and JCAMP-DX fixtures above are now parse
 | `chi_cv_ecat_mit.txt` | CH Instruments CHI660D Cyclic Voltammetry text export | https://github.com/ljelissiry/eCAT/blob/master/examples/data/fe_phoh_cv/MeCN_Ar_0.1MTBAPF6_-1.2_to_1V_100mVs.txt | MIT (repository LICENSE, © 2026 Luke Elissiry) |
 
 The 720 KB CHI660D Amperometric i-t sample from the same MIT repository (`examples/data/chrono_ca/CO2_0.1MKCl_Fe-2imm_-0.95VvsAgAgCl_60min_cpe_0.6516C.txt`) is kept as ignored `docs/optimization/instruments/fixtures/chi_it_ecat_mit.txt`.
+
+## Source and license notes
+
+Full provenance and licensing notes are maintained separately:
+
+- [XRD and FTIR readers](SOURCES-xrd_ftir.md)
+- [XPS and EDS readers](SOURCES-xps_eds.md)
+- [Electrochemistry, BET, and UV-Vis readers](SOURCES-echem_bet_uv.md)
+- [Thermal analysis and GC-MS readers](SOURCES-thermal_gcms.md)

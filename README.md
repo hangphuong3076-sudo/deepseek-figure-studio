@@ -16,22 +16,23 @@ CSV/Excel 导入后，用户先确认字段映射和统计含义，再创建图�
 
 ## 支持的仪器格式
 
-目前有 24 个读取器。每个都用至少一份公开真实样例核对过：行数、首尾数值、单位、元数据，核对依据是原始文本/字节或独立的第三方实现。实验室真实导出的各种版本仍在验证中。
+目前有 35 个读取器。每个都用至少一份公开真实样例核对过：行数、首尾数值、单位、元数据，核对依据是原始文本/字节、厂商自带的文本导出或独立的第三方实现。实验室真实导出的各种版本仍在验证中。
 
 | 类别 | 可直接读取 | 说明 |
 |---|---|---|
-| XPS | Thermo Avantage 导出 `.xlsx`（多区域）、VAMAS `.vms`、PHI MultiPak `.spe` | PHI 只测过 VersaProbe 单区域文件 |
+| XPS | Thermo Avantage 导出 `.xlsx`（多区域）、VAMAS `.vms`、PHI MultiPak `.spe`、SPECS Prodigy `.sle` | PHI 只测过 VersaProbe 单区域文件；`.sle` 按 Prodigy 的方式合并多通道，与同一测量的厂商 VAMAS 导出逐点一致，目前只支持固定通能模式 |
 | 拉曼 | Renishaw WiRE `.wdf`（单点、线扫、深度、Streamline）、HORIBA LabSpec `.txt`、Thermo OMNIC `.spa` | 超过 1 万条谱的大面扫 mapping 超出单次导入上限 |
-| XRD | Bruker `.brml`、Rigaku `.ras`、Malvern PANalytical `.xrdml` | |
-| 红外 | Thermo OMNIC `.spa`、JCAMP-DX `.jdx/.dx` | 按文件单位自动区分红外和拉曼 |
-| BET / 吸附 | Micromeritics `.xls` 报告、Quantachrome ASiQwin `.txt`、AIF | |
-| EDS | EMSA/MAS `.msa` | |
-| 电化学 | 辰华 CHI `.txt`（阻抗、CV、i-t）、BioLogic EC-Lab `.mpt`/`.mpr`、Gamry `.DTA`（EIS） | CHI 的 LSV 没有找到样例，未验证 |
+| XRD | Bruker `.brml`、Bruker `.raw`（RAW1.01 / RAW4.00）、Rigaku `.ras`、Rigaku SmartLab `.rasx`、Malvern PANalytical `.xrdml` | `.rasx` 只测过一份 Omega 摇摆曲线；Bruker 旧版 RAW v1/v2 会提示未验证 |
+| 红外 | Thermo OMNIC `.spa`、JCAMP-DX `.jdx/.dx`、Bruker OPUS（`.0` 等） | OPUS 只测过一份中红外吸光度文件 |
+| UV-Vis | Agilent Cary WinUV `.csv`、Shimadzu UVProbe 文本导出 | %T/%R 仅按列名识别 |
+| BET / 吸附 | Micromeritics `.xls` 报告与文本报告 / 表格导出、Quantachrome ASiQwin `.txt`、AIF | Micromeritics 文本报告只测过 MicroActive（Gemini）样式 |
+| EDS | EMSA/MAS `.msa`、EDAX TEAM/Genesis `.spc` | |
+| 电化学 | 辰华 CHI `.txt`（阻抗、CV、i-t）、BioLogic EC-Lab `.mpt`/`.mpr`、Gamry `.DTA`（EIS）、Metrohm Autolab NOVA 导出（CV、LSV、EIS） | CHI 的 LSV 没有找到样例，未验证 |
 | 电池 | 新威 `.ndax` 和 CSV 导出、蓝电 LAND CSV 导出 | |
-| 热分析 | NETZSCH Proteus 文本导出 | |
-| GC-MS | ANDI/AIA `.cdf`（总离子流色谱） | |
+| 热分析 | NETZSCH Proteus 文本导出、TA TRIOS 文本导出、METTLER STARe 文本导出 | TRIOS 只测过 DSC；STARe 公开样例的温度单位字符已损坏，按原文保留并提示 |
+| GC-MS | ANDI/AIA `.cdf`、Agilent ChemStation `data.ms` 或 `.D` 文件夹压缩包（总离子流色谱） | Agilent 只验证了经典 ChemStation GC/MS 文件 |
 
-**尚不支持**：SPECS `.sle`、Bruker `.raw`、Rigaku `.rasx`、Bruker OPUS、Micromeritics 文本报告、UV-Vis（Shimadzu/Cary）、EDAX `.spc`、Oxford `.h5oina`、CHI `.bin`、Autolab NOVA、NETZSCH `.ngb`、TA TRIOS、Mettler STARe、Agilent `.D`。导入这些文件时会明确提示不支持，不会按扩展名硬读。
+**尚不支持**：CHI 二进制 `.bin`、Oxford AZtec `.h5oina`、NETZSCH `.ngb`。原因都是找不到能核对读数的公开样例：`.h5oina` 公开文件里没有存谱图，`.ngb` 无法独立确认通道内容。导入这些文件时会明确提示不支持，不会按扩展名硬读。
 
 分析功能：
 - **XPS / 拉曼分峰**：荷电校正；Shirley/线性背景；高斯、洛伦兹、伪 Voigt、分裂伪 Voigt 线形；共用半峰宽、双峰间距和面积比等约束。结果给出近似标准误和顶到边界的参数。参考峰位库见 `presets/peak_references.json`（C 1s、N 1s、O 1s、S 2p、过渡金属 2p、拉曼 D/G 与五峰，每条有出处）。

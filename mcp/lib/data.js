@@ -3670,19 +3670,23 @@
     return ch.char;
   }
 
-  function charPreservesMeasurementOrder(char) {
-    return /(^|[^a-z])cv([^a-z]|$)|voltammet|循环伏安/i.test(char.technique || "");
+  function charPreservesMeasurementOrder(char, chartSpec) {
+    if (/(^|[^a-z])cv([^a-z]|$)|voltammet|循环伏安/i.test(char.technique || "")) return true;
+    var instrument = chartSpec && chartSpec.data && chartSpec.data.source_info &&
+      chartSpec.data.source_info.instrument;
+    return !!instrument && ["tga", "dsc", "tma"].indexOf(
+      String(instrument.technique || "").toLowerCase()) >= 0;
   }
 
-  function charSortSeries(points, char) {
-    if (!charPreservesMeasurementOrder(char)) {
+  function charSortSeries(points, char, chartSpec) {
+    if (!charPreservesMeasurementOrder(char, chartSpec)) {
       points.sort(function (a, b) { return a.x - b.x; });
     }
     return points;
   }
 
   // Collect finite (x, y) points for one column pair. Spectra are sorted per
-  // series after collection; CV retains acquisition order to preserve loops.
+  // series; CV and instrument thermal curves preserve acquisition order.
   // Only render-time point copies are sorted, never inline rows.
   function charCollectPoints(ctx, xIdx, yIdx, char) {
     var points = [];
@@ -3695,7 +3699,8 @@
       if (isNaN(yv)) { skippedNonFinite++; continue; }
       points.push({ x: xv, y: yv });
     }
-    return { points: charSortSeries(points, char), excludedLog: excludedLog, skippedNonFinite: skippedNonFinite };
+    return { points: charSortSeries(points, char, ctx.chartSpec),
+      excludedLog: excludedLog, skippedNonFinite: skippedNonFinite };
   }
 
   // Full characterization scope renderer for chartType line / line_multi:
@@ -3766,7 +3771,8 @@
         buckets[k].points.push({ x: xv, y: yv });
       }
       for (i = 0; i < buckets.length; i++) {
-        rawSeries.push({ label: buckets[i].key, points: charSortSeries(buckets[i].points, char), kind: "raw",
+        rawSeries.push({ label: buckets[i].key,
+          points: charSortSeries(buckets[i].points, char, spec), kind: "raw",
           key: stableSeriesKey("group", ctx.mapping.group, buckets[i].key) });
       }
     }
@@ -8544,7 +8550,7 @@
           var rp = lineageRawPoint(ctx, sr);
           cp.push({ x: xv, y: yv, source_row: sr, raw_x: rp.x, raw_y: rp.y, group: rp.group });
         }
-        charSortSeries(cp, char);
+        charSortSeries(cp, char, chartSpec);
         return cp;
       }
       if (wideYs.length > 1) {

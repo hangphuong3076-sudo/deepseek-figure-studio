@@ -1092,6 +1092,7 @@ class WizardUITest(unittest.TestCase):
         self.assertIsNotNone(chart)
         self.assertEqual(chart["characterization"]["technique"], "DSC")
         self.assertTrue(chart["mapping"]["x"].startswith("Temp. ("))
+        self.assertTrue(chart["mapping"]["y"].startswith("Mass ("))
         self.assertIn("C", chart["axes"]["xLabel"])
         self.assertIn("%", chart["axes"]["yLabel"])
         self.assertEqual(chart["data"]["source_info"]["instrument"]["format_id"], "netzsch_text")
@@ -1309,12 +1310,10 @@ class WizardUITest(unittest.TestCase):
           el && el.type === 'chart' && el.chart.data.source_info &&
           el.chart.data.source_info.instrument.format_id === 'micromeritics_xls')""")
         self.assertIsNotNone(chart)
-        self.assertEqual(chart["chart"]["chartType"], "line_multi")
+        self.assertEqual(chart["chart"]["chartType"], "line")
         self.assertTrue(chart["chart"]["mapping"].get("x"))
         self.assertTrue(chart["chart"]["mapping"].get("y"))
-        group = chart["chart"]["mapping"].get("group")
-        if group:
-            self.assertIn(group, chart["chart"]["data"]["inline"]["columns"])
+        self.assertIsNone(chart["chart"]["mapping"].get("group"))
         page.context.close()
 
     def test_29_bet_adsorption_desorption_are_overlaid(self):
@@ -1343,6 +1342,142 @@ class WizardUITest(unittest.TestCase):
         doc_path.write_text(json.dumps(page.evaluate("() => App.doc"),
                                        ensure_ascii=False), encoding="utf-8")
         page.context.close()
+
+    def test_30_micromeritics_text_multiblock_exports(self):
+        fixture = INSTRUMENT_FIXTURES / "micromeritics_text_cheminfo.csv"
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, fixture)
+        self._finish_instrument(page)
+        charts = page.evaluate("""() => App.doc.elements.filter(el =>
+          el && el.type === 'chart' && el.chart.data.source_info &&
+          el.chart.data.source_info.instrument.format_id === 'micromeritics_text')
+          .map(el => ({id: el.id, chart: el.chart}))""")
+        self.assertEqual(len(charts), 2)
+        self.assertEqual({item["chart"]["chartType"] for item in charts}, {"line"})
+        exports = page.evaluate("""async charts => {
+          const result = {};
+          for (const chart of charts) {
+            for (const format of ['png', 'svg', 'pdf']) {
+              const response = await fetch('/api/export', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                  doc: App.doc, format, dpi: 300, panel_id: chart.id
+                })
+              });
+              result[chart.id + ':' + format] = response.ok;
+              await response.arrayBuffer();
+            }
+          }
+          return result;
+        }""", charts)
+        self.assertEqual(set(exports.values()), {True})
+        page.context.close()
+
+    def test_31_opus_defaults_to_primary_processed_spectrum(self):
+        fixture = INSTRUMENT_FIXTURES / "bruker_opus_brukeropus.0"
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, fixture)
+        checked = page.locator("[data-instrument-block]:checked").evaluate_all(
+            "(nodes) => nodes.map(node => node.getAttribute('data-instrument-block'))")
+        self.assertEqual(checked, ["absorbance"])
+        self._finish_instrument(page)
+        charts = page.evaluate("""() => App.doc.elements.filter(el =>
+          el && el.type === 'chart' && el.chart.data.source_info &&
+          el.chart.data.source_info.instrument.format_id === 'bruker_opus')""")
+        self.assertEqual(len(charts), 1)
+        self.assertEqual(charts[0]["chart"]["data"]["source_info"]["block_id"], "absorbance")
+        page.context.close()
+
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, fixture)
+        for checkbox in page.locator("[data-instrument-block]").all():
+            if not checkbox.is_checked():
+                checkbox.check()
+        self._finish_instrument(page)
+        grid = page.evaluate("""() => {
+          const panels = App.doc.elements.filter(el =>
+            el && el.type === 'panel' && el.parent_id);
+          const layout = Compose._gridFor('auto', panels.length);
+          const gap = 3;
+          return {
+            count: panels.length,
+            cellW: (App.doc.canvas.width_mm - 10 - gap * (layout.cols - 1)) / layout.cols,
+            cellH: (App.doc.canvas.height_mm - 10 - gap * (layout.rows - 1)) / layout.rows,
+            titles: App.doc.elements.filter(el => el && el.type === 'chart')
+              .map(el => el.chart.axes.title)
+          };
+        }""")
+        self.assertEqual(grid["count"], 6)
+        self.assertGreaterEqual(grid["cellW"], 59.9)
+        self.assertGreaterEqual(grid["cellH"], 44.9)
+        self.assertTrue(all(not title.startswith("Reference") for title in grid["titles"]))
+        page.context.close()
+
+    def test_32_gemini_single_block_does_not_group_by_elapsed_time(self):
+        fixture = INSTRUMENT_FIXTURES / "micromeritics_text_gemini_cheminfo.txt"
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, fixture)
+        self._finish_instrument(page)
+        chart = page.evaluate("""() => App.doc.elements.find(el =>
+          el && el.type === 'chart' && el.chart.data.source_info &&
+          el.chart.data.source_info.instrument.format_id === 'micromeritics_text')""")
+        self.assertIsNotNone(chart)
+        self.assertNotEqual(chart["chart"]["mapping"].get("group"), "Elapsed Time (h:min)")
+        self.assertIsNone(chart["chart"]["mapping"].get("group"))
+        page.context.close()
+
+    def test_33_stare_multiblock_wizard_creates_charts(self):
+        fixture = (ROOT / "docs" / "optimization" / "instruments" / "fixtures" /
+                   "mettler_stare_text_pytga_tga_dsc.txt")
+        if not fixture.is_file():
+            self.skipTest("缺少 ignored STARe 样本")
+        page = self.open_page(1280, 900)
+        self._open_instrument(page, fixture)
+        self.assertEqual(page.locator("[data-instrument-block]").count(), 2)
+        self._finish_instrument(page)
+        charts = page.evaluate("""() => App.doc.elements.filter(el =>
+          el && el.type === 'chart' && el.chart.data.source_info &&
+          el.chart.data.source_info.instrument.format_id === 'mettler_stare_text')""")
+        self.assertEqual(len(charts), 2)
+        self.assertTrue(all(chart["chart"]["mapping"].get("x") and
+                            chart["chart"]["mapping"].get("y") for chart in charts))
+        self.assertTrue(all(chart["chart"]["mapping"].get("group") != "Block"
+                            for chart in charts))
+        page.context.close()
+
+    def test_34_dense_instrument_grids_expand_to_panel_minimums(self):
+        fixtures = [
+            (ROOT / "docs" / "optimization" / "instruments" / "fixtures" / "xps_eds" /
+             "specs_sle_16086027_RRGV13_fresh.sle", 8),
+            (INSTRUMENT_FIXTURES / "bruker_raw_5013537_cooling2.raw", 3),
+            (ROOT / "docs" / "optimization" / "instruments" / "fixtures" /
+             "ta_trios_text_chm343_indium.txt", 3),
+        ]
+        for fixture, expected in fixtures:
+            with self.subTest(fixture=fixture.name):
+                if not fixture.is_file():
+                    self.skipTest("缺少仪器样本：" + fixture.name)
+                page = self.open_page(1280, 900)
+                self._open_instrument(page, fixture)
+                self.assertEqual(page.locator("[data-instrument-block]").count(), expected)
+                self._finish_instrument(page)
+                layout = page.evaluate("""() => {
+                  const panels = App.doc.elements.filter(el =>
+                    el && el.type === 'panel' && el.parent_id);
+                  const grid = Compose._gridFor('auto', panels.length);
+                  const gap = 3;
+                  return {
+                    count: panels.length,
+                    canvas: App.doc.canvas,
+                    cellW: (App.doc.canvas.width_mm - 10 - gap * (grid.cols - 1)) / grid.cols,
+                    cellH: (App.doc.canvas.height_mm - 10 - gap * (grid.rows - 1)) / grid.rows
+                  };
+                }""")
+                self.assertEqual(layout["count"], expected)
+                self.assertGreaterEqual(layout["cellW"], 59.9, fixture.name)
+                self.assertGreaterEqual(layout["cellH"], 44.9, fixture.name)
+                page.context.close()
 
     def test_28_legacy_spectra_and_battery_csvs_use_instrument_flow(self):
         fixtures = ROOT / "docs" / "optimization" / "instruments" / "fixtures"

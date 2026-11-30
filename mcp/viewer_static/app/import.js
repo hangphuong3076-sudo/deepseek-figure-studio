@@ -736,7 +736,7 @@
   // 画布选择 → effective canvas + 需要额外提交的 apply_journal op。
   // keep：当前画布不动；explicit_preset：用户确认套模板期刊预设；
   // explicit_size：用户输入 W×H。
-  function canvasChoiceResult(app, choice) {
+  function canvasChoiceResult(app, choice, panelCount) {
     var canvas = (app.doc && app.doc.canvas) || { width_mm: 120, height_mm: 90, dpi: 300 };
     var ops = [];
     var effective = canvas;
@@ -754,6 +754,19 @@
       var op = { op: 'set_canvas', canvas: { width_mm: w, height_mm: hgt } };
       ops.push(op);
       effective = Object.assign({}, canvas, { width_mm: w, height_mm: hgt });
+    }
+    if ((!choice || choice.mode === 'keep') && panelCount >= 3 &&
+        global.Compose && typeof global.Compose._gridFor === 'function') {
+      var grid = global.Compose._gridFor('auto', panelCount);
+      var gap = 3;
+      var neededW = grid.cols * 60 + gap * (grid.cols - 1) + 10;
+      var neededH = grid.rows * 45 + gap * (grid.rows - 1) + 10;
+      var width = Math.max(Number(effective.width_mm) || 120, neededW);
+      var height = Math.max(Number(effective.height_mm) || 90, neededH);
+      if (width !== effective.width_mm || height !== effective.height_mm) {
+        effective = Object.assign({}, effective, { width_mm: width, height_mm: height });
+        ops.push({ op: 'set_canvas', canvas: { width_mm: width, height_mm: height } });
+      }
     }
     return { ops: ops, canvas: effective };
   }
@@ -847,7 +860,11 @@
       function shownLabel(label) {
         var value = String(label || "");
         var region = /^([A-Z][a-z]?)(?:\s*)(\d+[spdf])$/i.exec(value);
-        return region ? region[1] + " " + region[2] : value;
+        if (region) return region[1] + " " + region[2];
+        return value.replace(/^Reference\b/i, 'Ref.')
+          .replace(/(\d+)\.00\b/g, '$1')
+          .replace(/\s*°C\/min to\s*/g, '°C/min → ')
+          .replace(/\s*°C\b/g, '°C');
       }
       function labelChart(chart, label) {
         if (!chart || !label) return;
@@ -931,7 +948,9 @@
       var buildData = (ctx && ctx.data) || data;
       var applicability = templateApplicability(templateId);
       if (!applicability.ok) fail('模板不可应用：' + applicability.errors.join('；'));
-      var canvasRes = canvasChoiceResult(app, canvasChoice);
+      var panelCount = ctx && ctx.instrumentMode === 'each' &&
+        Array.isArray(ctx.instrumentSelection) ? ctx.instrumentSelection.length : 0;
+      var canvasRes = canvasChoiceResult(app, canvasChoice, panelCount);
       var opts = {
         journal_id: null, // 画布选择独立处理；模板默认仅在用户确认后生效
         palette_id: null,
@@ -1325,9 +1344,32 @@
 
   function makeInstrumentFlow(dataset, detection, blocks) {
     var info = dataset.technique_info || {};
+    var defaultSelection = blocks.map(function (block) { return block.id; });
+    if (dataset.format_id === 'bruker_opus') {
+      var processed = blocks.filter(function (block) {
+        return block.columns.some(function (column) {
+          return column.quantity === 'absorbance' || column.quantity === 'transmittance';
+        });
+      });
+      var primary = processed.filter(function (block) {
+        return /sample/i.test(block.label || '');
+      })[0] || processed[0] ||
+        blocks.filter(function (block) {
+          return /sample/i.test(block.label || '') &&
+            /single channel/i.test(block.label || '');
+        })[0] || blocks[0];
+      defaultSelection = primary ? [primary.id] : [];
+    }
     var betBranchBlocks = dataset.technique === 'bet' && blocks.length > 1 &&
       blocks.some(function (block) { return /adsorp/i.test(block.label || ''); }) &&
       blocks.some(function (block) { return /desorp/i.test(block.label || ''); });
+    function betBranches(block) {
+      return (block.columns || []).filter(function (column) {
+        return column.role === 'y' && /adsorp|desorp/i.test(column.quantity + ' ' + column.name);
+      });
+    }
+    var betWideBranches = dataset.technique === 'bet' &&
+      blocks.some(function (block) { return betBranches(block).length > 1; });
     var defaultMode = blocks.length > 12 ? 'overlay' :
       (dataset.technique === 'xps' ? 'each' :
       (betBranchBlocks || ['cv', 'eis', 'battery_cycle'].indexOf(dataset.technique) >= 0
@@ -1376,6 +1418,11 @@
         x: columnFor(block, info.default_x, 'x'),
         y: columnFor(block, info.default_y, 'y')
       };
+      if (['tga', 'dsc'].indexOf(dataset.technique) >= 0) {
+        var mass = columnFor(block, 'mass_percent', null);
+        var heatFlow = columnFor(block, 'heat_flow', null);
+        if (mass && heatFlow) mapping.y = mass;
+      }
       if (dataset.technique === 'eis') {
         var nyquist = negativeImaginary(block);
         var rawImaginaryValue = rawImaginary(block);
@@ -1395,12 +1442,8 @@
         }
       }
       if (mode === 'overlay') mapping.group = 'Block';
-      if (mode === 'each' &&
-          ['tga', 'dsc'].indexOf(dataset.technique) >= 0) mapping.group = 'Block';
       if (dataset.technique === 'bet') {
-        var branches = block.columns.filter(function (column) {
-          return column.role === 'y' && /adsorp|desorp/i.test(column.quantity + ' ' + column.name);
-        });
+        var branches = betBranches(block);
         if (branches.length > 1) {
           mapping.ys = branches.map(function (column) { return column.name; });
           mapping.y = mapping.ys[0];
@@ -1433,13 +1476,7 @@
     function dataFor(mode, selected) {
       if (mode === 'each') {
         var only = prepared(selected[0]);
-        if (['tga', 'dsc'].indexOf(dataset.technique) < 0) return only.data;
-        return {
-          columns: ['Block'].concat(only.data.columns),
-          rows: only.data.rows.map(function (row) {
-            return [only.label].concat(row);
-          })
-        };
+        return only.data;
       }
       selected = selected.map(prepared);
       var columns = ['Block'];
@@ -1461,6 +1498,13 @@
       return { columns: columns, rows: rows };
     }
     var templateIds = (info.templates || []).slice();
+    if (dataset.technique === 'bet' && !betBranchBlocks && !betWideBranches) {
+      var lineTemplate = templateIds.indexOf('tpl-line');
+      if (lineTemplate > 0) {
+        templateIds.splice(lineTemplate, 1);
+        templateIds.unshift('tpl-line');
+      }
+    }
     var recommendations = templateIds.map(function (id, index) {
       return { template_id: id, score: Math.max(1, 100 - index),
         reasons: ['按仪器数据推荐'] };
@@ -1482,6 +1526,7 @@
       blocks: blocks,
       techniqueInfo: info,
       defaultMode: defaultMode,
+      defaultSelection: defaultSelection,
       largeBlockNote: blocks.length > 12
         ? '区块超过 12 个，已默认叠加以避免生成无法导出的密集面板；可在此步改为逐区块。' : null,
       recommendations: recommendations,
@@ -1499,7 +1544,8 @@
       if (!flow.recommendations.length) {
         throw new Error('该技术没有可用的图表模板');
       }
-      var selected = blocks.slice();
+      var selectedIds = flow.defaultSelection || blocks.map(function (block) { return block.id; });
+      var selected = blocks.filter(function (block) { return selectedIds.indexOf(block.id) >= 0; });
       var data = flow.dataFor(flow.defaultMode, selected);
       var mapping = flow.mappingFor(flow.defaultMode, selected);
       return applyParsedDataTable(data, file.name, cb, flow.sourceInfo, null, {

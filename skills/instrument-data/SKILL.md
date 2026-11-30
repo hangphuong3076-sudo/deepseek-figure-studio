@@ -1,6 +1,6 @@
 ---
 name: instrument-data
-description: 仪器原始数据直读与表征出图技能（属于 figure-drawing 插件包）。用户直接给出仪器导出文件（XPS .vms/.spe/Avantage .xlsx、拉曼 .wdf/LabSpec .txt、XRD .brml/.raw/.ras/.xrdml、红外 .spa/.jdx、BET ASiQwin .txt/Micromeritics .xls/AIF、EDS .msa/.spc、电化学 CHI/BioLogic .mpt/.mpr/Gamry .DTA、电池 Neware .ndax/LAND、热分析 NETZSCH、GC-MS ANDI .cdf 等）时使用：识别格式 → 读成带单位与采集参数的数据 → 按测试类型推荐期刊风格模板出图 → XPS/拉曼按参考峰位库与用户交互分峰拟合（组分峰填色）→ BET 比表面积 / EIS 等效电路分析。触发说法：“这是仪器导出的数据”“帮我画 XPS 分峰”“C 1s 怎么分峰”“画 Nyquist 图”“算 BET 比表面积”“直接读 .vms/.mpr/.DTA 文件”。
+description: 仪器原始数据直读与表征出图技能（属于 figure-drawing 插件包）。用户直接给出仪器导出文件（XPS .vms/.spe/.sle/Avantage .xlsx、拉曼 .wdf/LabSpec .txt、XRD .brml/.raw/.ras/.rasx/.xrdml、红外 .spa/.jdx/OPUS、UV-Vis Cary/UVProbe、BET ASiQwin .txt/Micromeritics .xls 与文本报告/AIF、EDS .msa/.spc、电化学 CHI/BioLogic .mpt/.mpr/Gamry .DTA/Autolab NOVA、电池 Neware .ndax/LAND、热分析 NETZSCH/TA TRIOS/METTLER STARe 文本、GC-MS ANDI .cdf/Agilent data.ms 等）时使用：识别格式 → 读成带单位与采集参数的数据 → 按测试类型推荐期刊风格模板出图 → XPS/拉曼按参考峰位库与用户交互分峰拟合（组分峰填色）→ BET 比表面积 / EIS 等效电路分析。触发说法：“这是仪器导出的数据”“帮我画 XPS 分峰”“C 1s 怎么分峰”“画 Nyquist 图”“算 BET 比表面积”“直接读 .vms/.mpr/.DTA 文件”。
 ---
 
 # instrument-data —— 仪器原始数据直读与表征出图

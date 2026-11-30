@@ -330,7 +330,9 @@
     var instrumentFlow = isObj(opts.instrumentFlow) ? opts.instrumentFlow : null;
     var instrumentMode = instrumentFlow ? instrumentFlow.defaultMode : null;
     var instrumentSelection = instrumentFlow
-      ? instrumentFlow.blocks.map(function (block) { return block.id; }) : [];
+      ? (Array.isArray(instrumentFlow.defaultSelection)
+        ? instrumentFlow.defaultSelection.slice()
+        : instrumentFlow.blocks.map(function (block) { return block.id; })) : [];
     var cellEdits = [];          // [{row, column, from, to}]，row 为 0 基数据行号
     var shownRows = 50;
     var allowCellEdit = opts.allowCellEdit !== false;
@@ -2091,7 +2093,7 @@
         });
         var checkbox = h('input', {
           type: 'checkbox',
-          checked: true,
+          checked: instrumentSelection.indexOf(block.id) >= 0,
           'data-instrument-block': block.id
         });
         item.appendChild(h('label', {}, [

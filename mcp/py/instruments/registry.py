@@ -9,9 +9,11 @@ READERS = {}
 # format_id -> Chinese reason; a reader whose optional dependency is missing is
 # reported here instead of breaking ``import instruments`` for every format.
 UNAVAILABLE_READERS = {}
+_LOADED_MODULES = set()
 
 
 def _load_reader(format_id, module_name, technique):
+    _LOADED_MODULES.add(module_name)
     try:
         module = importlib.import_module(".readers." + module_name, __package__)
     except ImportError as exc:
@@ -49,15 +51,9 @@ for _format_id, _module_name, _technique in (
         ("renishaw_wdf", "renishaw_wdf", "raman")):
     _load_reader(_format_id, _module_name, _technique)
 UNIMPLEMENTED_FORMATS = {
-    "specs_sle": "xps",
-    "bruker_raw": "xrd",
-    "rigaku_rasx": "xrd", "bruker_opus": "ftir",
-    "nicolet_spa": "ftir", "jcamp_dx": "ftir", "micromeritics_text": "bet",
-    "uvvis_text": "uvvis", "edax_spc": "eds",
-    "oxford_h5oina": "eds", "chi_bin": "cv",
-    "autolab_nova_ascii": "cv",
-    "netzsch_ngb": "tga", "ta_trios_text": "dsc",
-    "mettler_stare_text": "tga", "agilent_chemstation_d": "gcms",
+    "chi_bin": "cv",
+    "oxford_h5oina": "eds",
+    "netzsch_ngb": "tga",
 }
 
 
@@ -269,3 +265,46 @@ def detect(name, head_bytes, size):
                  "扩展名 %s" % suffix]))
             candidates.sort(key=lambda item: item["confidence"], reverse=True)
     return candidates
+
+
+# --- Self-registering readers ---
+# A module in readers/ whose file name equals its FORMAT_ID and which defines
+# TECHNIQUE plus detect_candidate(name, head_bytes, suffix, lower) -> None or
+# (technique, confidence, reasons) is registered here without editing this file.
+_PLUGINS = []
+for _path in sorted(Path(__file__).with_name("readers").glob("*.py")):
+    _stem = _path.stem
+    if _stem.startswith("_") or _stem in _LOADED_MODULES:
+        continue
+    try:
+        _source = _path.read_text(encoding="utf-8")
+    except OSError:
+        continue
+    if "FORMAT_ID" not in _source or "def detect_candidate" not in _source:
+        continue
+    _module = _load_reader(_stem, _stem, "other")
+    if _module is None:
+        continue
+    if getattr(_module, "FORMAT_ID", None) != _stem:
+        READERS.pop(_stem, None)
+        UNAVAILABLE_READERS[_stem] = "%s reader 的 FORMAT_ID 与文件名不一致" % _stem
+        continue
+    READERS[_stem] = (_module.read, _module.TECHNIQUE)
+    UNIMPLEMENTED_FORMATS.pop(_stem, None)
+    _PLUGINS.append((_stem, _module))
+_detect_before_plugins = detect
+
+
+def detect(name, head_bytes, size):
+    candidates = _detect_before_plugins(name, head_bytes, size)
+    if not _PLUGINS:
+        return candidates
+    head = head_bytes[:DETECTION_BYTES]
+    suffix = Path(str(name or "")).suffix.lower()
+    lower = head.decode("latin-1", "replace").lower()
+    for format_id, module in _PLUGINS:
+        hit = module.detect_candidate(str(name or ""), head, suffix, lower)
+        if hit:
+            technique, confidence, reasons = hit
+            candidates.append(_candidate(format_id, technique, confidence, list(reasons)))
+    return sorted(candidates, key=lambda item: item["confidence"], reverse=True)

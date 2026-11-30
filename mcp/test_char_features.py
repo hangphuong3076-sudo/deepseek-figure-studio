@@ -858,6 +858,32 @@ console.log(JSON.stringify({applied:res.applied,
 """)
         self.assertTrue(out["tech"])
 
+    def test_char_instrument_tga_preserves_acquisition_order(self):
+        out = run(r"""
+const cols=['temperature','mass'];
+const rows=[[45,4.93],[606,0.026],[203,0.026],[786,0.026]];
+let doc=mkDoc('line',cols,rows,{x:'temperature',y:'mass'});
+const el=chartOf(doc);
+el.chart.data.source_info={instrument:{format_id:'mettler_stare_text',technique:'tga'}};
+const res=setProps(doc,el.id,{characterization:{
+  technique:'TGA',x_label:'Temperature (°C)',y_label:'Mass (mg)'}});
+const chart=chartOf(res.doc).chart;
+function pathXs(spec) {
+  const svg=svgOf(spec,120,90,300);
+  const points=(svg.match(/<polyline points="([^"]+)"[^>]*data-chart-part="series"/)||[])[1];
+  return points ? points.trim().split(/\s+/).map(p=>+p.split(',')[0]) : [];
+}
+const xs=pathXs(chart);
+const manual=JSON.parse(JSON.stringify(chart));
+delete manual.data.source_info;
+console.log(JSON.stringify({xs:xs,manualXs:pathXs(manual)}));
+""")
+        self.assertEqual(len(out["xs"]), 4)
+        self.assertLess(out["xs"][0], out["xs"][1])
+        self.assertGreater(out["xs"][1], out["xs"][2])
+        self.assertLess(out["xs"][2], out["xs"][3])
+        self.assertEqual(out["manualXs"], sorted(out["manualXs"]))
+
     def test_char_unknown_field_rejected(self):
         out = run(r"""
 const X=XPS();

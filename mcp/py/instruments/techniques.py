@@ -43,7 +43,7 @@ TECHNIQUES = {
         "aspect": None,
         "labels": {"zh": ["相对压力 P/P₀ (1)", "吸附量 (cm³/g STP)"],
                    "en": ["Relative Pressure P/P₀ (1)", "Adsorbed Volume (cm³/g STP)"]},
-        "templates": ["tpl-bet-isotherm"],
+        "templates": ["tpl-bet-isotherm", "tpl-line"],
     },
     "uvvis": {
         "default_x": "wavelength",
@@ -105,7 +105,7 @@ TECHNIQUES = {
         "aspect": None,
         "labels": {"zh": ["温度 (°C)", "质量 (%)"],
                    "en": ["Temperature (°C)", "Mass (%)"]},
-        "templates": ["tpl-tga-dtg"],
+        "templates": ["tpl-line", "tpl-tga-dtg"],
     },
     "dsc": {
         "default_x": "temperature",
@@ -114,7 +114,7 @@ TECHNIQUES = {
         "aspect": None,
         "labels": {"zh": ["温度 (°C)", "热流 (mW/mg)"],
                    "en": ["Temperature (°C)", "Heat Flow (mW/mg)"]},
-        "templates": ["tpl-tga-dtg"],
+        "templates": ["tpl-line"],
     },
     "gcms": {
         "default_x": "retention_time",
@@ -123,7 +123,7 @@ TECHNIQUES = {
         "aspect": None,
         "labels": {"zh": ["保留时间 (min)", "信号强度 (counts)"],
                    "en": ["Retention Time (min)", "Signal Intensity (counts)"]},
-        "templates": ["tpl-xrd"],
+        "templates": ["tpl-line"],
     },
     "other": {
         "default_x": None,
@@ -140,6 +140,6 @@ TECHNIQUES = {
         "aspect": None,
         "labels": {"zh": ["时间 (s)", "电流 (A)"],
                    "en": ["Time (s)", "Current (A)"]},
-        "templates": ["tpl-xrd"],
+        "templates": ["tpl-line"],
     },
 }
