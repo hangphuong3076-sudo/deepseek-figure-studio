@@ -72,6 +72,7 @@ history 保存在工程顶层；读取时经 docio.load_project 还原到 doc.hi
 from __future__ import annotations
 
 import argparse
+from collections import OrderedDict
 import hashlib
 import json
 import math
@@ -80,6 +81,7 @@ import re
 import socket
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -88,7 +90,6 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.0"
 DEFAULT_PORT = 8770
 
 PLUGIN_DIR = Path(__file__).resolve().parent
@@ -109,6 +110,15 @@ PRESET_FILES = ("journals.json", "templates.json", "palettes.json", "styles.json
                 "diagram_themes.json")
 
 sys.path.insert(0, str(PY_DIR))
+
+import applog as APPLOG  # noqa: E402
+
+try:
+    VERSION = json.loads(
+        (PLUGIN_DIR.parent / "package.json").read_text(encoding="utf-8")
+    )["version"]
+except Exception:  # pragma: no cover - source bundle always includes package.json
+    VERSION = "1.0"
 
 try:
     import figpaths as FIGPATHS  # noqa: E402  (py/figpaths.py，R08 用户数据目录)
@@ -147,7 +157,7 @@ else:  # pragma: no cover
 TEACHING_DIR = PLUGIN_DIR.parent / "examples" / "teaching"
 
 from server import MAX_SPREADSHEET_BYTES, BridgeCallError, ToolError, \
-    _export_filename, _render_svg, _spreadsheet_preview, \
+    _export_filename, _filter_scoped_svg_content, _render_svg, _spreadsheet_preview, \
     _svg_physical_dimensions, _validate_export_panel  # noqa: E402
 
 MAX_SPREADSHEET_JSON_BYTES = 4 * ((MAX_SPREADSHEET_BYTES + 2) // 3) + 65536
@@ -192,6 +202,16 @@ MIME_TYPES = {
 
 _STATE_LOCK = threading.RLock()
 _STATE = {"doc": None, "project_path": None, "save_token": None}
+_BLOB_LOCK = threading.RLock()
+_BLOB_STORE = OrderedDict()
+_BLOB_DOC_REFS = {}
+_BLOB_STORE_MAX_BYTES = 512 * 1024 * 1024
+
+
+class MissingBlobs(ValueError):
+    def __init__(self, hashes):
+        self.hashes = sorted(set(hashes))
+        super().__init__("文档引用的内联数据尚未上传")
 
 SERVER_PORT = {"value": DEFAULT_PORT}
 
@@ -392,6 +412,86 @@ def _save_current(doc, base_token=_EXPLICIT_REPLACE, preserve_tabs=False):
         _STATE["save_token"] = save_token
         _STATE["project_path"] = path
     return path, save_token
+
+
+def _prepare_blob_doc(body, doc):
+    raw_blobs = body.get("blobs", {}) if isinstance(body, dict) else {}
+    if not isinstance(raw_blobs, dict):
+        raise ValueError("blobs 必须是 SHA-256 到 JSON 文本的对象")
+    staged = {}
+    for digest, raw in raw_blobs.items():
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("blobs 键必须是小写 SHA-256 hex")
+        if not isinstance(raw, str):
+            raise ValueError("blob 内容必须是 JSON 文本")
+        encoded = raw.encode("utf-8")
+        if hashlib.sha256(encoded).hexdigest() != digest:
+            raise ValueError("blob SHA-256 校验失败：" + digest)
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError("blob 不是有效 JSON：" + digest) from exc
+        if (not isinstance(value, dict) or not isinstance(value.get("columns"), list)
+                or not isinstance(value.get("rows"), list)):
+            raise ValueError("blob 必须是包含 columns/rows 的内联数据对象")
+        staged[digest] = {"value": value, "size": len(encoded)}
+
+    used = set()
+    missing = set()
+
+    def resolve(value):
+        if isinstance(value, dict):
+            if set(value) == {"$blob"}:
+                digest = value.get("$blob")
+                if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                    raise ValueError("$blob 必须是小写 SHA-256 hex")
+                used.add(digest)
+                item = staged.get(digest)
+                if item is None:
+                    with _BLOB_LOCK:
+                        item = _BLOB_STORE.get(digest)
+                        if item is not None:
+                            _BLOB_STORE.move_to_end(digest)
+                if item is None:
+                    missing.add(digest)
+                    return value
+                return item["value"]
+            return {key: resolve(child) for key, child in value.items()}
+        if isinstance(value, list):
+            return [resolve(child) for child in value]
+        return value
+
+    resolved = resolve(doc)
+    if missing:
+        raise MissingBlobs(missing)
+    return resolved, staged, used
+
+
+def _commit_blob_refs(doc, staged, used):
+    doc_id = doc.get("id") if isinstance(doc, dict) else None
+    with _BLOB_LOCK:
+        for digest in used:
+            if digest in staged:
+                _BLOB_STORE[digest] = staged[digest]
+            if digest in _BLOB_STORE:
+                _BLOB_STORE.move_to_end(digest)
+        if isinstance(doc_id, str) and doc_id:
+            _BLOB_DOC_REFS[doc_id] = set(used)
+
+        idx = _tabs_index_load()
+        open_ids = set(idx.get("order") or [])
+        if isinstance(doc_id, str) and doc_id:
+            open_ids.add(doc_id)
+        keep = set()
+        for open_id in open_ids:
+            keep.update(_BLOB_DOC_REFS.get(open_id, set()))
+        for digest in list(_BLOB_STORE):
+            if digest not in keep:
+                del _BLOB_STORE[digest]
+        total = sum(item["size"] for item in _BLOB_STORE.values())
+        while total > _BLOB_STORE_MAX_BYTES and _BLOB_STORE:
+            _, item = _BLOB_STORE.popitem(last=False)
+            total -= item["size"]
 
 
 # ---- 多画布标签页（tabs）----
@@ -664,6 +764,60 @@ def _pillow_version():
         return None
 
 
+def _log_text(value, limit):
+    if isinstance(value, str):
+        return value[:limit]
+    if isinstance(value, list):
+        return "\n".join(
+            item.get("text", "") for item in value
+            if isinstance(item, dict) and isinstance(item.get("text"), str)
+        )[:limit]
+    if isinstance(value, dict) and isinstance(value.get("text"), str):
+        return value["text"][:limit]
+    return ""
+
+
+def _ai_chat_log_fields(raw):
+    try:
+        body = json.loads(raw.decode("utf-8")) if raw else {}
+    except Exception:
+        return 0, 0, ""
+    messages = body.get("messages") if isinstance(body, dict) else None
+    if not isinstance(messages, list):
+        return 0, 0, ""
+    prompt_chars = 0
+    last_user = ""
+    for message in messages:
+        if not isinstance(message, dict):
+            continue
+        content = message.get("content")
+        prompt_chars += len(_log_text(content, 16 * 1024 * 1024))
+        if message.get("role") == "user":
+            last_user = _log_text(content, 2000)
+    return len(messages), prompt_chars, last_user
+
+
+def _raw_model_reply(raw):
+    text = raw.decode("utf-8", errors="replace")
+    try:
+        body = json.loads(text)
+        content = body["choices"][0]["message"]["content"]
+        return content if isinstance(content, str) else text
+    except Exception:
+        return text
+
+
+def _truncate_client_fields(value):
+    if isinstance(value, str):
+        return value[:20000]
+    if isinstance(value, list):
+        return [_truncate_client_fields(item) for item in value]
+    if isinstance(value, dict):
+        return {key[:20000]: _truncate_client_fields(item)
+                for key, item in value.items()}
+    return value
+
+
 # ---------------------------------------------------------------------------
 # HTTP 处理器
 # ---------------------------------------------------------------------------
@@ -678,6 +832,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
     # ---- 基础发送工具 -----------------------------------------------------
 
     def _send_json(self, obj, status=200):
+        self._response_status = status
+        self._response_error = obj.get("error") if isinstance(obj, dict) else None
         data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -687,6 +843,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _send_bytes(self, data, ctype, filename=None, status=200):
+        self._response_status = status
+        self._response_error = None
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
@@ -1140,6 +1298,30 @@ class ViewerHandler(BaseHTTPRequestHandler):
         self._write_prefs(prefs)
         self._send_json({"ok": True, "prefs": prefs})
 
+    def _handle_client_log(self):
+        if self.client_address[0] not in (
+                "127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            self.close_connection = True
+            self._send_json({"ok": False, "error": "仅允许本机 loopback 请求"}, 403)
+            return
+        body = self._read_json_body(max_bytes=64 * 1024)
+        event = body.get("event") if isinstance(body, dict) else None
+        fields = body.get("fields", {}) if isinstance(body, dict) else None
+        if not isinstance(event, str) or not re.fullmatch(r"[a-z0-9_.]{1,64}", event):
+            raise ValueError("event 必须匹配 ^[a-z0-9_.]{1,64}$")
+        if not isinstance(fields, dict):
+            raise ValueError("fields 必须是 JSON 对象")
+        try:
+            json.dumps(fields, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("fields 必须是可序列化的 JSON 对象") from exc
+        safe_fields = _truncate_client_fields(fields)
+        for key in ("ts", "pid", "proc", "event"):
+            if key in safe_fields:
+                safe_fields["field_" + key] = safe_fields.pop(key)
+        APPLOG.log(event, proc="client", **safe_fields)
+        self._send_json({"ok": True})
+
     def _handle_data_dirs(self):
         """R08：数据目录与旧工程迁移状态（只读探测，不迁移）。"""
         if FIGPATHS is None:
@@ -1198,6 +1380,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if not self._guard_request():
                 return
             path = urllib.parse.urlparse(self.path).path
+            if path == "/api/client-log":
+                self._handle_client_log()
+                return
             # /api/ai/chat 原样透传 body 到本机 llm 桥（无需按文档 JSON 解析）
             if path == "/api/ai/chat":
                 self._handle_ai_chat()
@@ -1229,6 +1414,12 @@ class ViewerHandler(BaseHTTPRequestHandler):
                     {"ok": False, "error": "不支持的 POST 路径：%s" % path}, 404)
         except RequestTooLarge as exc:
             self._safe_json({"ok": False, "error": str(exc)}, 413)
+        except MissingBlobs as exc:
+            self._safe_json({
+                "ok": False,
+                "error": str(exc),
+                "missing_blobs": exc.hashes,
+            }, 409)
         except SaveConflict as exc:
             self._safe_json({
                 "ok": False,
@@ -1297,19 +1488,23 @@ class ViewerHandler(BaseHTTPRequestHandler):
                          "空文档初次保存的 base_token 为 null",
             }, 400)
             return
+        doc, staged_blobs, blob_refs = _prepare_blob_doc(body, doc)
         base_token = body.get("base_token") if conditional else _EXPLICIT_REPLACE
         saved_path, save_token = _save_current(
             doc, base_token,
             preserve_tabs=(path == "/api/doc"
                            and base_token is _EXPLICIT_REPLACE))
-        self._send_json({
+        _commit_blob_refs(doc, staged_blobs, blob_refs)
+        payload = {
             "ok": True,
-            "doc": doc,
             "path": saved_path,
             "save_token": save_token,
             "saved_at": _now_iso(),
             "summary": _doc_summary(doc),
-        })
+        }
+        if path != "/api/current":
+            payload["doc"] = doc
+        self._send_json(payload)
 
     # ---- 多画布标签页 ----------------------------------------------------
 
@@ -1374,6 +1569,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
         if not isinstance(doc, dict):
             self._send_json({"ok": False, "error": "请求体必须包含 doc 对象"}, 400)
             return
+        doc, staged_blobs, blob_refs = _prepare_blob_doc(body, doc)
         new_id = doc.get("id")
         if not isinstance(new_id, str) or not new_id:
             self._send_json({"ok": False, "error": "新画布缺少文档 id"}, 400)
@@ -1397,6 +1593,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
             _tabs_index_save(idx)
             _save_current(doc, _EXPLICIT_REPLACE)
             _tabs_write_doc_file(doc, new_id)
+        _commit_blob_refs(doc, staged_blobs, blob_refs)
         self._send_json(self._tabs_payload())
 
     def _handle_tab_switch(self, body):
@@ -1593,7 +1790,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
         self._send_json(self._tabs_payload())
 
     def _handle_export(self, body):
-        self._export_common(body, to_dir=False)
+        self._export_logged(body, to_dir=False)
 
     def _handle_export_to_dir(self, body):
         """R07/R08：导出直接写入用户数据目录 exports/ 文件夹并返回绝对路径。
@@ -1602,7 +1799,26 @@ class ViewerHandler(BaseHTTPRequestHandler):
         走同一 canonical SVG + figraster 链写盘，任何环境可用。仅 loopback。
         请求体：{doc?, format, dpi?, panel_id?, transparent?, filename?}
         """
-        self._export_common(body, to_dir=True)
+        self._export_logged(body, to_dir=True)
+
+    def _export_logged(self, body, to_dir):
+        started = time.perf_counter()
+        self._response_status = 200
+        self._response_error = None
+        try:
+            self._export_common(body, to_dir)
+        except Exception as exc:
+            APPLOG.log("export.failure", proc="viewer",
+                       format=body.get("format") if isinstance(body, dict) else None,
+                       duration_ms=round((time.perf_counter() - started) * 1000, 3),
+                       error=str(exc))
+            raise
+        status = self._response_status
+        ok = status < 400
+        APPLOG.log("export.success" if ok else "export.failure", proc="viewer",
+                   format=body.get("format") if isinstance(body, dict) else None,
+                   duration_ms=round((time.perf_counter() - started) * 1000, 3),
+                   error=None if ok else self._response_error)
 
     def _export_common(self, body, to_dir):
         if not isinstance(body, dict):
@@ -1648,6 +1864,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
             raise ValueError("dpi 必须是有限正数，实际为 %r" % dpi_raw)
 
         svg = _render_svg(doc, panel_id=panel_id)
+        if fmt != "svg" and panel_id is not None:
+            svg = _filter_scoped_svg_content(svg, doc, panel_id)
         size_mm = _svg_physical_dimensions(svg)
 
         if to_dir:
@@ -1747,25 +1965,43 @@ class ViewerHandler(BaseHTTPRequestHandler):
         并把错误体规范化为 {"ok": false, "error": ...}，前端据此如实显示
         「DSH 桥未连接 / 模型请求失败」而不是静默当离线。
         """
-        bridge = os.environ.get("FIGURE_LLM_BRIDGE", "").strip()
-        raw = self._read_body()
-        request_id = self._extract_request_id(raw)
-        target = bridge.rstrip("/") + "/chat"
-        if not bridge:
-            if request_id:
-                _progress_touch(
-                    request_id, "bridge_error", "",
-                    error="未配置模型桥（FIGURE_LLM_BRIDGE），未发起模型请求")
-            self._send_json({
-                "ok": False,
-                "error": "未配置模型桥（FIGURE_LLM_BRIDGE）。"
-                         "由 DSH 插件启动时会自动复用其 DeepSeek；"
-                         "独立启动窗口请在“设置”里填写 API Key。",
-            }, 502)
-            return
-        if request_id:
-            _progress_touch(request_id, "bridge_forward", "已转发到模型桥，等待模型响应")
+        started = time.perf_counter()
         try:
+            raw = self._read_body()
+        except RequestTooLarge as exc:
+            APPLOG.log("ai.chat", proc="viewer", request_id=None,
+                       message_count=0, prompt_chars=0, http_status=413,
+                       latency_ms=round((time.perf_counter() - started) * 1000, 3),
+                       error=str(exc), model_reply=None, last_user_message="")
+            raise
+        except ValueError as exc:
+            APPLOG.log("ai.chat", proc="viewer", request_id=None,
+                       message_count=0, prompt_chars=0, http_status=400,
+                       latency_ms=round((time.perf_counter() - started) * 1000, 3),
+                       error=str(exc), model_reply=None, last_user_message="")
+            raise
+        request_id = self._extract_request_id(raw)
+        message_count, prompt_chars, last_user = _ai_chat_log_fields(raw)
+        status = None
+        error = None
+        reply = None
+        try:
+            bridge = os.environ.get("FIGURE_LLM_BRIDGE", "").strip()
+            target = bridge.rstrip("/") + "/chat"
+            if not bridge:
+                status = 502
+                error = "未配置模型桥（FIGURE_LLM_BRIDGE），未发起模型请求"
+                if request_id:
+                    _progress_touch(request_id, "bridge_error", "", error=error)
+                self._send_json({
+                    "ok": False,
+                    "error": "未配置模型桥（FIGURE_LLM_BRIDGE）。"
+                             "由 DSH 插件启动时会自动复用其 DeepSeek；"
+                             "独立启动窗口请在“设置”里填写 API Key。",
+                }, status)
+                return
+            if request_id:
+                _progress_touch(request_id, "bridge_forward", "已转发到模型桥，等待模型响应")
             req = urllib.request.Request(
                 target, data=raw,
                 headers={"Content-Type": "application/json"},
@@ -1774,8 +2010,12 @@ class ViewerHandler(BaseHTTPRequestHandler):
             with urllib.request.urlopen(req, timeout=AI_CHAT_TIMEOUT_SECONDS) as resp:
                 out = resp.read()
                 status = resp.status
+            if 200 <= status < 300:
+                reply = _raw_model_reply(out)[:20000]
             # 2xx 原样透传；非 2xx 规范化错误体后仍以原状态码返回。
             if status < 200 or status >= 300:
+                error = self._normalize_bridge_error(status, out).decode(
+                    "utf-8", errors="replace")
                 if request_id:
                     norm = json.loads(self._normalize_bridge_error(status, out).decode("utf-8"))
                     _progress_touch(request_id, "bridge_error", "",
@@ -1788,6 +2028,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._send_bytes(out, "application/json; charset=utf-8", status=status)
         except urllib.error.HTTPError as exc:
             err_body = exc.read()
+            status = exc.code
+            error = self._normalize_bridge_error(exc.code, err_body).decode(
+                "utf-8", errors="replace")
             if request_id:
                 norm = json.loads(self._normalize_bridge_error(exc.code, err_body).decode("utf-8"))
                 _progress_touch(request_id, "bridge_error", "",
@@ -1796,6 +2039,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
                              "application/json; charset=utf-8", status=exc.code)
         except urllib.error.URLError as exc:
             if self._is_timeout_reason(exc.reason):
+                status = 504
+                error = "模型桥请求超时（%d 秒无响应）" % AI_CHAT_TIMEOUT_SECONDS
                 if request_id:
                     _progress_touch(request_id, "bridge_error", "",
                                     error="模型桥请求超时（%d 秒无响应）" % AI_CHAT_TIMEOUT_SECONDS)
@@ -1805,6 +2050,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
                              % (AI_CHAT_TIMEOUT_SECONDS, exc.reason or exc),
                 }, 504)
             else:
+                status = 502
+                error = "模型桥不可达：%s" % (exc.reason or exc)
                 if request_id:
                     _progress_touch(request_id, "bridge_error", "",
                                     error="模型桥不可达：%s" % (exc.reason or exc))
@@ -1813,6 +2060,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
                     "error": "模型桥不可达：%s" % (exc.reason or exc),
                 }, 502)
         except (socket.timeout, TimeoutError):
+            status = 504
+            error = "模型桥请求超时（%d 秒无响应）" % AI_CHAT_TIMEOUT_SECONDS
             if request_id:
                 _progress_touch(request_id, "bridge_error", "",
                                 error="模型桥请求超时（%d 秒无响应）" % AI_CHAT_TIMEOUT_SECONDS)
@@ -1821,6 +2070,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 "error": "模型桥请求超时（%d 秒无响应）" % AI_CHAT_TIMEOUT_SECONDS,
             }, 504)
         except Exception as exc:  # noqa: BLE001
+            status = 502
+            error = "模型桥请求失败：%s" % exc
             if request_id:
                 _progress_touch(request_id, "bridge_error", "",
                                 error="模型桥请求失败：%s" % exc)
@@ -1828,6 +2079,15 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 "ok": False,
                 "error": "模型桥请求失败：%s" % exc,
             }, 502)
+        finally:
+            APPLOG.log(
+                "ai.chat", proc="viewer", request_id=request_id,
+                message_count=message_count, prompt_chars=prompt_chars,
+                http_status=status,
+                latency_ms=round((time.perf_counter() - started) * 1000, 3),
+                error=error, model_reply=reply,
+                last_user_message=last_user[:2000],
+            )
 
     @staticmethod
     def _is_timeout_reason(reason) -> bool:
@@ -1895,10 +2155,19 @@ def serve(port=DEFAULT_PORT, host="127.0.0.1"):
     mcp_server.py 的 --viewer 模式会在守护线程里 import viewer 后调用
     serve(port)，因此本函数必须是阻塞式入口且不在 import 时绑定端口。
     """
+    started = time.perf_counter()
     port = int(port)
     SERVER_PORT["value"] = port
     _load_initial_state()
-    httpd = ThreadingHTTPServer((host, port), ViewerHandler)
+    APPLOG.cleanup()
+    try:
+        httpd = ThreadingHTTPServer((host, port), ViewerHandler)
+    except OSError as exc:
+        APPLOG.log("viewer.listen.failed", proc="viewer", port=port, host=host,
+                   port_in_use=exc.errno in (48, 98, 10048), error=str(exc))
+        raise
+    APPLOG.log("viewer.listen.ok", proc="viewer", port=port, host=host,
+               duration_ms=round((time.perf_counter() - started) * 1000, 3))
     print("[v3 viewer] 服务已启动：http://%s:%d/  （当前文档：%s）"
           % (host, port,
              "已有" if _get_current_doc() is not None else "暂无，工程文件 " +

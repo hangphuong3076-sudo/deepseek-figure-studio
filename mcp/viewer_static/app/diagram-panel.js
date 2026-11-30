@@ -285,7 +285,7 @@
     return list;
   }
   function themeThumb(theme) {
-    // 纯 SVG 缩略图：节点色块 + 连线 + 小箭头；不用滤镜/渐变（MuPDF 安全）
+    // 纯 SVG 缩略图：节点色块 + 连线 + 小箭头；避免滤镜/渐变
     var n = theme.node || {}, c = theme.connector || {}, g = (theme.groupColors || [])[0] || "#E5E7EB";
     var fill = n.fill || g, stroke = n.stroke || "#9CA3AF";
     var sw = n.strokeWidthPt ? Math.max(0.6, n.strokeWidthPt) : 0.6;

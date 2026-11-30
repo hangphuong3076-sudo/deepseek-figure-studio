@@ -4,11 +4,11 @@
 同时保留**完全自包含**的可视化工作台与 MCP 后端。两条安装路线任选其一：
 
 > **依赖的单一事实来源（2026-11-12 起）**：`pyproject.toml` + `uv.lock`。Python 依赖 =
-> PyMuPDF/Pillow/openpyxl/xlrd（desktop 可选组=pywebview）。安装方式二选一：
-> - 有 uv：`uv sync --locked`（在插件根目录执行；创建 `.venv` 后启动器自动使用它。
+> svg2pdf-py/pypdfium2/Pillow/openpyxl/xlrd（desktop 可选组=pywebview）。安装方式二选一：
+> - 有 uv：`uv sync --locked --extra desktop`（在插件根目录执行；创建 `.venv` 后启动器自动使用它。
 >   锁文件过期时该命令失败，适合固定安装验证；`--frozen` 不检查过期，不能替代一致性检查）
 > - 无 uv：先 `python -m venv .venv` 创建虚拟环境，再执行
->   `.venv\Scripts\python -m pip install "PyMuPDF>=1.24,<2" "Pillow>=10,<12" "openpyxl>=3.1,<4" "xlrd>=2,<3"`
+>   `.venv\Scripts\python -m pip install "svg2pdf-py>=1.1,<2" "pypdfium2>=5.15,<6" "Pillow>=10,<12" "openpyxl>=3.1,<4" "xlrd>=2,<3"`
 >   （注意：这是按版本范围的普通安装，不是锁定安装；pywebview 桌面可选组另装）。
 >   此后 `start-viewer.bat` / `start-native-viewer.bat` 与 `index.js` 会按
 >   「`FIGURE_PYTHON` 环境变量 → 项目 `.venv` → PATH 上的 python」顺序自动选解释器；
@@ -139,15 +139,15 @@ start-viewer.bat                # 旧方式：开浏览器网页
 
 ### 4. 依赖（本 bundle 的运行期依赖，与路线 B 相同）
 
-Python 3.13 + Node 22（`mcp/bridge.js` 内核桥）+ **PyMuPDF + Pillow + openpyxl + xlrd**，无 npm 构建、无 CDN。
+Python 3.13 + Node 22（`mcp/bridge.js` 内核桥）+ **svg2pdf-py + pypdfium2 + Pillow + openpyxl + xlrd**，无 npm 构建、无 CDN。
 openpyxl 3.1.x 负责 .xlsx/.xlsm 只读导入，xlrd 2.x 负责旧 .xls 存储值读取；本机实测 3.1.5 / 2.0.2。
 不需要 pandas、xlwt 或 Excel 桌面程序，不执行宏/公式，也不加载外部工作簿链接。
-所有导出格式先生成同一内核 SVG；PyMuPDF 负责服务端 PDF 与栅格化，Pillow 负责 PNG/JPEG/TIFF
-编码及尺寸/DPI 校验，不承担科学映射。位图/PDF 导出必须安装 PyMuPDF，本机实测版本为
-`1.27.2.2`；不能只装 Pillow。DeepSeek key 可选；不填时审阅类功能回退到离线规则
+所有导出格式先生成同一内核 SVG；svg2pdf-py 生成矢量 PDF，pypdfium2 负责 PDF 栅格化与验证，
+Pillow 负责 PNG/JPEG/TIFF 编码及尺寸/DPI 校验，不承担科学映射。不能只装 Pillow。
+DeepSeek key 可选；不填时审阅类功能回退到离线规则
 （`mode:"fallback"`）。
 
-canonical `FigRender` SVG 是服务端 MCP/HTTP 各导出格式的唯一真源：SVG 直出；PyMuPDF 生成矢量 PDF，
+canonical `FigRender` SVG 是服务端 MCP/HTTP 各导出格式的唯一真源：SVG 直出；svg2pdf-py 生成矢量 PDF，
 再栅格化为 PNG/JPEG/TIFF。`panel_id` 可参照一个 panel 或 chart。panel 裁剪含 transform/padding 与后代；
 上方外置标签扩 0.6mm + 一字号，below 标签扩 1.2 字号。chart 子图按实际 transform 裁剪 canonical SVG 根
 `width/height/viewBox`，不改源 doc/canvas/data；其他 chart 的画幅外矢量可保留，但不得进入最终 PNG/PDF 画幅。
@@ -195,55 +195,68 @@ E:\绘图框架\plugins\deepseek-figure-bundle
 | 依赖 | 版本 | 用途 | 验证命令 |
 |---|---|---|---|
 | Python | 3.13 | MCP 服务器（`mcp/server.py`）、导出编排 | `python --version` |
-| PyMuPDF | 必需，本机实测 1.27.2.2 | 同一内核 SVG → 矢量 PDF / 栅格化 | `python -c "import fitz; print(fitz.VersionBind)"` |
+| svg2pdf-py | 必需（锁定 1.1.0） | 同一内核 SVG → 矢量 PDF | `python -c "from importlib.metadata import version; print(version('svg2pdf-py'))"` |
+| pypdfium2 | 必需（锁定 5.15.2） | PDF 栅格化、页数/MediaBox/文本验证 | `python -c "from importlib.metadata import version; print(version('pypdfium2'))"` |
 | Pillow | 11.x | PNG/JPEG/TIFF 编码与尺寸/DPI 校验，不承担科学映射 | `python -c "import PIL; print(PIL.__version__)"` |
 | openpyxl | 3.1.x，本机实测 3.1.5 | .xlsx/.xlsm 只读导入、缓存值和公式位置检查 | `python -c "import openpyxl; print(openpyxl.__version__)"` |
 | xlrd | 2.x，本机实测 2.0.2 | 旧 .xls 的 BIFF 存储值读取 | `python -c "import xlrd; print(xlrd.__version__)"` |
 | Node.js | 22.x | 图形内核 Node 桥（`mcp/bridge.js`） | `node --version` |
 
-无 npm、无构建步骤、无 CDN 依赖。位图/PDF 导出明确要求 PyMuPDF 与 Pillow，不能只装 Pillow。
-DeepSeek API key 可选（`DEEPSEEK_API_KEY`）；不设置时审阅类功能回退到离线规则
-（`mode:"fallback"`），其余不依赖模型的功能不受影响。
+无 npm、无构建步骤、无 CDN 依赖。位图/PDF 导出明确要求 svg2pdf-py、pypdfium2 与 Pillow。
+独立运行时，AI 功能需在工作台“设置”中配置 API Key；DSH 用户由宿主桥接模型能力，零 key 使用。
 
 ### 本机安装路径、依赖与字体证据
 
-当前开发验证目录为 `E:\绘图框架\plugins\deepseek-figure-bundle`；通用安装若复制到其他位置，MCP 配置和 `figure_export/out_path` 必须换成该机器真实路径，不能继续引用这个开发路径。2026-11-11 本机实测：Node `v22.19.0`、Python `3.13.5`、PyMuPDF `1.27.2.2`、Pillow `11.1.0`、openpyxl `3.1.5`、xlrd `2.0.2`。可被替换的唯一预设目录是插件内 `presets/`，不需访问框架之外的私人文档。
+通用安装若复制到其他位置，MCP 配置和 `figure_export/out_path` 必须换成该机器真实路径，不能继续引用开发路径。Python 运行依赖由 `uv.lock` 锁定；可被替换的唯一预设目录是插件内 `presets/`，不需访问框架之外的私人文档。
 
-本机存在 `C:\Windows\Fonts\arial.ttf` 与 `C:\Windows\Fonts\simsun.ttc`，PyMuPDF Base14 查询 `helv` 返回 `Helvetica`；这只是当前机器字体现状。它**不保证**任意机器的字体可用、中文字形完整、PDF 字体嵌入或期刊许可。`FigRender` 默认 `Arial, sans-serif`，字体替代取决于渲染环境；导出 PNG/PDF 后仍需人工查看实际字形、乱码、字体替代和 PDF 字体信息，不能用文本可提取或自测通过替代视觉验收。字体缺失时须诚实记录具体材料/导出失败，不用方框像素冒充通过。
+svg2pdf-py 的系统 FontDatabase 使用运行环境可发现的字体；这**不保证**任意机器的字体可用、中文字形完整、PDF 字体嵌入或期刊许可。`FigRender` 默认 `Arial, sans-serif`，字体替代取决于渲染环境；导出 PNG/PDF 后仍需人工查看实际字形、乱码、字体替代和 PDF 字体信息，不能用文本可提取或自测通过替代视觉验收。
 
-## 安装步骤
+## 安装与运行
 
-### 1. 拷贝插件文件夹
+普通用户任选一种本机安装方式：
 
-把整个 `deepseek-figure-bundle/` 文件夹复制到目标机器任意位置，例如：
+### 路线 1：便携包（推荐）
 
+下载 `DeepSeekFigureStudio-<版本>-win64-portable.zip`，解压到有写入权限的目录，双击顶层 `启动工作台.bat`。包内自带 Python、Node 与锁定依赖，不需要管理员权限或联网。
+
+### 路线 2：联网一键安装
+
+获取完整插件源码后双击根目录 `install.bat`。它在插件目录准备 `.venv`、`.tools`，使用锁定依赖；下载的 uv/Node 固定版本均先核验官方 SHA-256。Python 运行时缓存由 uv 写入自己的缓存目录。
+
+### 路线 3：开发者手动安装
+
+安装 Python 3.13 和 uv，在插件根目录运行：
+
+```bat
+uv python install 3.13.7
+uv sync --locked --extra desktop
 ```
-D:\agent-plugins\deepseek-figure-bundle
-```
 
-拷贝后不需要任何构建或安装命令。
+另需 Node.js 22 或以上。启动 `start-native-viewer.bat`，或运行 `python -B scripts/doctor.py` 检查安装。
 
-### 2. 注册 MCP 服务器
+独立运行（非 DSH）时，如需 AI 功能，请在工作台“设置”中配置 API Key。DSH 用户由宿主桥接模型能力，零 key 使用；不要把密钥写进 `plugin.json` 或代码。
 
-`plugin.json` 里的 `mcpServers.figure` 使用相对路径 `./mcp/server.py`。把其中的 `args` 换成**你机器上的绝对路径**（建议正斜杠），合并进 harness 的 MCP 配置（`mcpServers` 字段）：
+## 路线 A：注册到 DSH
+
+优先将整个插件目录装入 DSH 并按其插件发现流程启用；`plugin.json` 已使用相对路径启动 Python 入口。若需手动合并 MCP 配置，将命令和参数改为本机绝对路径（建议正斜杠）：
 
 ```json
 {
   "mcpServers": {
     "figure": {
-      "command": "python",
-      "args": ["D:/agent-plugins/deepseek-figure-bundle/mcp/server.py"],
-      "env": {
-        "DEEPSEEK_API_KEY": "<可选；不设置则审阅走离线回退>"
-      }
+      "command": "node",
+      "args": [
+        "D:/agent-plugins/deepseek-figure-bundle/scripts/launch-python.mjs",
+        "D:/agent-plugins/deepseek-figure-bundle/mcp/server.py"
+      ]
     }
   }
 }
 ```
 
-需要人工复核查看器（可视化工作台）时，给 `args` 追加 `"--viewer", "--port", "8770"`；或直接运行根目录 `start-viewer.bat`（推荐，会自动打开浏览器）。
+`launch-python.mjs` 按统一顺序选择解释器，并把当前 Node 路径传给 MCP 后端。需要单独打开查看器时，也可运行根目录 `start-viewer.bat`。
 
-### 3. 注册技能与斜杠命令
+### 注册技能与斜杠命令
 
 - 技能：`plugin.json` 的 `skills` 指向 `./skills/figure-drawing`（`SKILL.md` 在插件根目录也有一份同内容副本，两种发现方式都能工作）；
 - 斜杠命令：`plugin.json` 的 `commands` 指向 `./commands`（含 `/figure-new`、`/figure-import-data`、`/figure-export` 三个命令）。
@@ -255,11 +268,12 @@ D:\agent-plugins\deepseek-figure-bundle
 在插件目录里运行：
 
 ```bash
-node --version && python --version
-python -B -c "import fitz, PIL, openpyxl, xlrd; print(fitz.VersionBind, PIL.__version__, openpyxl.__version__, xlrd.__version__)"
+node --version
+.venv\Scripts\python.exe --version
+.venv\Scripts\python.exe -B -c "from importlib.metadata import version; import PIL, openpyxl, xlrd; print(version('svg2pdf-py'), version('pypdfium2'), PIL.__version__, openpyxl.__version__, xlrd.__version__)"
 
 # 真实拉起 MCP，执行科学合同、表征、历史、Excel 与多格式导出回归
-python -B mcp/selftest.py
+.venv\Scripts\python.exe -B mcp/selftest.py
 ```
 
 `selftest.py` 退出码 0 = 全部通过；测试强制离线，scope/安全与 Excel 探针使用独立 MCP 进程、真实工作簿 bytes、
@@ -278,10 +292,10 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol
 
 | 现象 | 处理 |
 |---|---|
-| 图形工具报"无法启动 Node 桥" | 确认 `node --version` ≥ 22 且在 PATH；在 `mcp/` 下手动 `node bridge.js` 看报错 |
+| 图形工具报"无法启动 Node 桥" | 确认 Node.js ≥ 22；查找顺序为 `FIGURE_NODE`、`runtime/node/node.exe`、`.tools/node/node.exe`、PATH。DSH 启动时会优先传入宿主 Node |
 | Excel 报缺 openpyxl / xlrd | 按上表确认现有依赖版本；仅导入不需要 pandas、xlwt 或 Excel 程序；.xlsb 不支持 |
 | GUI 提示 Excel 需要图工作台服务 | 通过 `native_viewer.py --serve` / `viewer.py` 或 DSH 工作台服务打开页面；确认 `POST /api/import-spreadsheet` 可达，密钥与此导入无关 |
 | 公式单元格为空 | 查看 notices 中的缺缓存坐标；在本机表格软件重算并保存后重试，插件不会计算公式 |
-| 导出位图/PDF 报找不到 figraster 或 PyMuPDF | 确认 `mcp/py/figraster.py` 存在，且 PyMuPDF 与 Pillow 均已安装；只装 Pillow 不足够 |
+| 导出位图/PDF 报找不到 figraster 或转换器 | 确认 `mcp/py/figraster.py` 存在，且 svg2pdf-py、pypdfium2 与 Pillow 均已安装 |
 | `figure_journals`/`figure_templates` 报读不到预设 | 确认 `presets/*.json` 三个文件在（服务器优先找 `mcp/presets/` 与插件根 `presets/`，最后才回退 `../shared/presets`） |
-| 审阅报"未配置 DeepSeek API key" | 属预期回退：设置 `DEEPSEEK_API_KEY` 环境变量即可启用模型审阅 |
+| 独立运行时 AI 不可用 | 在工作台“设置”中配置 API Key；DSH 用户由宿主桥接，不需要单独配置 |

@@ -147,6 +147,11 @@
     render();
     return flushBeforeTabChange()
       .then(function () {
+        if (has("ViewerBoot") && typeof ViewerBoot.postDocRequest === "function") {
+          return ViewerBoot.postDocRequest("/api/tabs/new", {
+            doc: doc, base_token: baseToken()
+          });
+        }
         return api("/api/tabs/new", { doc: doc, base_token: baseToken() });
       })
       .then(function (j) {

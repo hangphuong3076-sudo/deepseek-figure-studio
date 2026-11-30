@@ -234,6 +234,31 @@ class ViewerGuardTest(unittest.TestCase):
                         headers=evil_headers)
         self.assertEqual(st, 403, res)
 
+    def test_client_log_origin_size_and_truncation(self):
+        event = "ai.test.client_log"
+        fields = {"message": "x" * 21000, "request_id": "req-test"}
+        st, res = _post(self.base, "/api/client-log",
+                        {"event": event, "fields": fields},
+                        headers={"Content-Type": "application/json",
+                                 "Origin": "http://127.0.0.1:%d" % self.port})
+        self.assertEqual(st, 200, res)
+        log_file = next((Path(self.datadir) / "logs").glob("events-*.jsonl"))
+        lines = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+        item = next(entry for entry in lines if entry.get("event") == event)
+        self.assertEqual(item["proc"], "client")
+        self.assertEqual(len(item["message"]), 20000)
+        st, _ = _post(self.base, "/api/client-log",
+                      {"event": "bad event", "fields": {}})
+        self.assertEqual(st, 400)
+        st, _ = _post(self.base, "/api/client-log",
+                      {"event": event, "fields": {"large": "x" * 70000}})
+        self.assertEqual(st, 413)
+        st, _ = _post(self.base, "/api/client-log",
+                      {"event": event, "fields": {}},
+                      headers={"Content-Type": "application/json",
+                               "Origin": "http://evil.example"})
+        self.assertEqual(st, 403)
+
     def test_doc_push_new_id_preserves_previous_tab(self):
         """两标签 + 推送新 id：旧活动标签留在 order 且标签文件=推送前最新内容。"""
         st, res = _post(self.base, "/api/current",

@@ -7,7 +7,7 @@
   → 修改轴方向 → 真实导出
 - C03 四面板：统一组色 → 只更新 (d) → 其余面板逐位不变 → 整图与单子图导出
 
-全部合成演示数据；导出经 canonical SVG + figraster（PyMuPDF+Pillow），
+全部合成演示数据；导出经 canonical SVG + figraster（svg2pdf-py/pypdfium2/Pillow），
 导出后由独立解码器核对尺寸，不用 dpi 标签冒充。
 """
 
@@ -53,11 +53,11 @@ def decode_png(path):
 
 
 def pdf_page_size_pt(path):
-    import fitz
-    doc = fitz.open(path)
+    import pypdfium2
+    doc = pypdfium2.PdfDocument(str(path))
     try:
-        rect = doc[0].rect
-        return [round(rect.width, 2), round(rect.height, 2)]
+        box = doc[0].get_mediabox()
+        return [round(box[2] - box[0], 2), round(box[3] - box[1], 2)]
     finally:
         doc.close()
 

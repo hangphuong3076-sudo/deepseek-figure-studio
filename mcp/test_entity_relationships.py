@@ -409,10 +409,13 @@ class RealMCPExportTests(unittest.TestCase):
         self.assertTrue(outputs["png"].read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertTrue(outputs["pdf"].read_bytes().startswith(b"%PDF-"))
         self.assertIn("研究问题（合成）", outputs["svg"].read_text(encoding="utf-8"))
-        import fitz
-        with fitz.open(outputs["pdf"]) as pdf:
-            self.assertEqual(pdf.page_count, 1)
-            text = "".join(page.get_text() for page in pdf)
+        import pypdfium2
+        pdf = pypdfium2.PdfDocument(str(outputs["pdf"]))
+        try:
+            self.assertEqual(len(pdf), 1)
+            text = "".join(pdf[i].get_textpage().get_text_range() for i in range(len(pdf)))
+        finally:
+            pdf.close()
         self.assertIn("研究问题（合成）", text)
 
 

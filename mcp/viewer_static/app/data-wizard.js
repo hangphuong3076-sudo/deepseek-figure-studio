@@ -406,6 +406,10 @@
       placeIn: null,           // 'new-tab' | 'current'；null=按默认解析
       y2Right: []              // R4-HB：分配到右轴的列名（仅 mapping.ys ≥2 时生效）
     };
+    var inferredCache = Object.create(null);
+    var inferredCacheData = null;
+    var inferredCacheTitle = null;
+    var inferredCacheAxes = null;
     // R3 #5：当前画布已有内容且查看器在线时，允许把新图放进新标签页
     var canPlaceNewTab = opts.canPlaceNewTab === true;
     function placeInChoice() {
@@ -422,14 +426,32 @@
 
     // inferred mapping（内核 _resolveMapping 的结果，经 templateFromStats 无
     // mapping 调用获得），作为下拉默认值展示给用户确认。
-    function inferredMapping(templateId) {
-      try {
-        var built = opts.buildDraft(templateId, null, { mode: 'keep' }, draft.title, ctxForCreate());
-        return built && built.chart && isObj(built.chart.mapping)
-          ? JSON.parse(JSON.stringify(built.chart.mapping)) : {};
-      } catch (e) {
-        return {};
+    function inferredDraft(templateId) {
+      var axesKey = JSON.stringify(axesExtraForCreate());
+      if (inferredCacheData !== data || inferredCacheTitle !== draft.title ||
+          inferredCacheAxes !== axesKey) {
+        inferredCache = Object.create(null);
+        inferredCacheData = data;
+        inferredCacheTitle = draft.title;
+        inferredCacheAxes = axesKey;
       }
+      if (!Object.prototype.hasOwnProperty.call(inferredCache, templateId)) {
+        try {
+          var built = opts.buildDraft(templateId, null, { mode: 'keep' }, draft.title, ctxForCreate());
+          inferredCache[templateId] = {
+            ok: true,
+            mapping: built && built.chart && isObj(built.chart.mapping)
+              ? JSON.parse(JSON.stringify(built.chart.mapping)) : {}
+          };
+        } catch (e) {
+          inferredCache[templateId] = { ok: false, mapping: {} };
+        }
+      }
+      return inferredCache[templateId];
+    }
+
+    function inferredMapping(templateId) {
+      return JSON.parse(JSON.stringify(inferredDraft(templateId).mapping));
     }
 
     var selectEls = {};        // slot -> <select>（键盘/读屏备选）
@@ -808,7 +830,7 @@
           var total = inl.rows.length;
           var sampled = previewSampleRows(inl, el.chart.mapping);
           if (sampled && sampled.length) {
-            inl.rows = sampled;
+            el.chart.data.inline = Object.assign({}, inl, { rows: sampled });
             if (!sampledInfo) sampledInfo = { shown: sampled.length, total: total };
           }
         });
@@ -1815,7 +1837,8 @@
         h('span', { 'class': 'dw-badge dw-badge-rec', text: '推荐' }),
         document.createTextNode(' ' + (tpl0 ? tpl0.name : rec0.template_id))
       ]));
-      var map0 = inferredMapping(rec0.template_id);
+      var inferred = inferredDraft(rec0.template_id);
+      var map0 = JSON.parse(JSON.stringify(inferred.mapping));
       // F3：首个推荐用当前数据建不出来（试建抛错，或必填槽在推断映射里有空缺）
       // 时禁用「按推荐直接创建」；数据变化（reloadData 重建本卡）后重新判断。
       var canQuick = true;
@@ -1823,11 +1846,7 @@
       var req0 = (sem0 && Array.isArray(sem0.required)) ? sem0.required : [];
       if (req0.some(function (s) { return !map0[s]; })) {
         canQuick = false;
-      } else {
-        try {
-          opts.buildDraft(rec0.template_id, null, { mode: 'keep' }, draft.title, ctxForCreate());
-        } catch (e) { canQuick = false; }
-      }
+      } else if (!inferred.ok) canQuick = false;
       card.appendChild(h('div', {
         'class': 'dw-reccard-line',
         text: '映射：' + humanMapText(map0, tpl0)

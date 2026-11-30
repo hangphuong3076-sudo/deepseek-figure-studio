@@ -86,6 +86,8 @@
     hoverBoxEl: null,        // element under cursor eligible for .fig-hover-box
     hoverEl: null,           // any element under cursor (cursor/measure)
     hoverHandle: null,       // handle key under cursor
+    pendingDrill: null,
+    lastDrill: null,
     measure: null            // transient Alt-measure segments [{axis,f,t,at}]
   };
 
@@ -234,6 +236,64 @@
       if (p.x >= x0 && p.x <= x0 + w && p.y >= y0 && p.y <= y0 + h) return e;
     }
     return null;
+  }
+
+  function hitLeaf(target, p) {
+    var A = global.App;
+    var node = target && target.closest && target.closest('[data-fig-id]');
+    var el = node && FigDoc.get(A.doc, node.getAttribute('data-fig-id'));
+    return el || hitElement(p);
+  }
+
+  function selectionChain(doc, leaf) {
+    if (!leaf) return [];
+    var nodes = FigDoc.ancestors(doc, leaf.id).reverse().concat(leaf);
+    var out = [];
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].locked || nodes[i].visible === false) break;
+      out.push(nodes[i]);
+    }
+    return out;
+  }
+
+  function selectionContextId(doc) {
+    var A = global.App;
+    var ids = (A && A.selection && A.selection()) || [];
+    if (!ids.length) return null;
+    var first = FigDoc.get(doc, ids[0]);
+    if (!first) return null;
+    var parentId = first.parent_id || null;
+    for (var i = 1; i < ids.length; i++) {
+      var el = FigDoc.get(doc, ids[i]);
+      if (!el || (el.parent_id || null) !== parentId) return null;
+    }
+    return parentId;
+  }
+
+  function selectionIndexInChain(chain) {
+    var A = global.App;
+    var ids = (A && A.selection && A.selection()) || [];
+    var index = -1;
+    chain.forEach(function (el, i) {
+      if (ids.indexOf(el.id) >= 0) index = i;
+    });
+    return index;
+  }
+
+  function selectionTarget(chain, shift) {
+    if (!chain.length) return null;
+    var A = global.App;
+    var doc = A.doc;
+    var selectedIndex = selectionIndexInChain(chain);
+    if (!shift && selectedIndex >= 0) {
+      return chain[Math.min(selectedIndex + 1, chain.length - 1)];
+    }
+    var contextId = selectionContextId(doc);
+    if (!contextId) return chain[0];
+    for (var i = 0; i < chain.length; i++) {
+      if (chain[i].id === contextId) return chain[i + 1] || chain[0];
+    }
+    return chain[0];
   }
 
   // A chart or group may cover its text nodes. Find the actual text under the
@@ -454,6 +514,7 @@
     S.badgeSize = null; S.badgeZoom = null;
     S.mode = null; S.drag = null; S.marquee = null; S.creating = null;
     S.previewDoc = null; S.guides = { v: [], h: [], gaps: [] };
+    S.pendingDrill = null; S.lastDrill = null;
     S.handleLayout = []; S.clipboard = null; S.pasteCount = 0;
     S.appliedZoom = null; S.appliedW = null; S.appliedH = null;
     if (global.App && global.App.stage) global.App.stage = null;
@@ -679,7 +740,7 @@
     renderOverlay();
   }
 
-  // 预览快路径：move/rotate/add_element 只浅克隆被触及的元素（transform/
+  // 预览快路径：move/resize/rotate/add_element 只浅克隆被触及的元素（transform/
   // style 复制，其余子树——含 chart.data.inline.rows——与 App.doc 共享），
   // 避免每帧多次深克隆大数据文档。语义镜像 ops.js 的 opMove/opRotate/
   // shiftRecursive；遇到无法镜像的情形（未知 op、diagramNodeId）返回 null，
@@ -734,7 +795,7 @@
       return false;
     }
 
-    // 预扫描：只接受 move/rotate/add_element；目标子树含 diagramNodeId 时放弃。
+    // 预扫描：只接受 move/resize/rotate/add_element；目标子树含 diagramNodeId 时放弃。
     var adds = [];
     for (i = 0; i < ops.length; i++) {
       var op = ops[i];
@@ -744,7 +805,7 @@
         adds.push(op.element);
         continue;
       }
-      if (op.op !== 'move' && op.op !== 'rotate') return null;
+      if (op.op !== 'move' && op.op !== 'resize' && op.op !== 'rotate') return null;
       var tg = Array.isArray(op.targets) ? op.targets : [];
       for (var j = 0; j < tg.length; j++) {
         var id = tg[j];
@@ -808,6 +869,18 @@
           if (op.rotation != null) rt.rotation = op.rotation;
           else if (typeof op.angle === 'number') rt.rotation = (rt.rotation || 0) + op.angle;
         }
+      } else if (op.op === 'resize') {
+        var resizeTargets = Array.isArray(op.targets) ? op.targets : [];
+        for (j = 0; j < resizeTargets.length; j++) {
+          var resized = elFor(resizeTargets[j]);
+          if (!resized) continue;
+          var size = resized.transform;
+          if (!size || typeof size !== 'object') {
+            size = resized.transform = { x: 0, y: 0, w: 0, h: 0 };
+          }
+          if (op.w != null) size.w = Math.max(0.1, op.w);
+          if (op.h != null) size.h = Math.max(0.1, op.h);
+        }
       } else { // move
         var skip = Object.create(null);
         for (j = 0; j < targets.length; j++) skip[targets[j]] = true;
@@ -858,9 +931,82 @@
   // overlay layer: anchors + selection + handles + guides + rubber bands
   // ------------------------------------------------------------------
 
+  function selectionLabel(el) {
+    if (el.name) return String(el.name);
+    if (el.type === 'panel') return '组图';
+    if (el.type === 'group') return '组';
+    if (el.type === 'chart') return '图表';
+    if (el.type === 'path') return '曲线';
+    if (el.type === 'line' || el.type === 'arrow') return '线';
+    if (el.type === 'text') return String(el.text || '文字').slice(0, 16);
+    if (el.type === 'rect') return '矩形';
+    return el.type || '元素';
+  }
+
+  function renderSelectionBreadcrumb() {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    var host = document.getElementById('status-selection-path');
+    var hint = document.getElementById('status-selection-hint');
+    var A = global.App;
+    if (!host || !A || !A.doc) return;
+    host.textContent = '';
+    var ids = (A.selection && A.selection()) || [];
+    if (!ids.length) {
+      host.hidden = true;
+      if (hint) hint.hidden = true;
+      return;
+    }
+    var chains = ids.map(function (id) {
+      var el = FigDoc.get(A.doc, id);
+      return el ? FigDoc.ancestors(A.doc, id).reverse().concat(el) : [];
+    }).filter(function (chain) { return chain.length; });
+    if (!chains.length) {
+      host.hidden = true;
+      if (hint) hint.hidden = true;
+      return;
+    }
+    var common = chains[0].slice();
+    for (var c = 1; c < chains.length; c++) {
+      var n = 0;
+      while (n < common.length && n < chains[c].length &&
+             common[n].id === chains[c][n].id) n++;
+      common.length = n;
+    }
+    common.forEach(function (el, i) {
+      if (i) {
+        var sep = document.createElement('span');
+        sep.className = 'status-selection-sep';
+        sep.textContent = '›';
+        host.appendChild(sep);
+      }
+      var crumb = document.createElement('button');
+      crumb.type = 'button';
+      crumb.className = 'status-selection-crumb';
+      crumb.setAttribute('data-selection-crumb', el.id);
+      crumb.textContent = selectionLabel(el);
+      crumb.addEventListener('click', function (evt) {
+        evt.preventDefault();
+        if (typeof A.select === 'function') A.select([el.id]);
+        var part = A.ui && A.ui.chartPart;
+        if (part && part.chartId !== el.id) clearChartPartRef();
+      });
+      host.appendChild(crumb);
+    });
+    if (ids.length > 1) {
+      var count = document.createElement('span');
+      count.className = 'status-selection-count';
+      count.textContent = (common.length ? ' · ' : '') + ids.length + ' 个元素';
+      host.appendChild(count);
+    }
+    host.hidden = false;
+    if (hint) hint.hidden = false;
+  }
+
   function renderOverlay() {
     var A = global.App;
     if (!A || !A.doc || !S.overlay) return;
+    renderSelectionBreadcrumb();
+    updateHover(true);
     var d = S.previewDoc || A.doc;
     var z = zoomOf();
     var W = A.doc.canvas.width_mm, H = A.doc.canvas.height_mm;
@@ -1153,7 +1299,7 @@
     S.hoverEvt = {
       clientX: evt.clientX, clientY: evt.clientY, over: over,
       ctrlKey: !!evt.ctrlKey, altKey: !!evt.altKey, metaKey: !!evt.metaKey,
-      shiftKey: !!evt.shiftKey
+      shiftKey: !!evt.shiftKey, target: evt.target
     };
     if (S.hoverRaf) return;
     var run = function () { S.hoverRaf = 0; updateHover(); };
@@ -1163,7 +1309,7 @@
 
   function refreshHover() { updateHover(); }
 
-  function updateHover() {
+  function updateHover(quiet) {
     var A = global.App;
     var prevSig = S.hoverSig;
     S.hoverBoxEl = null; S.hoverEl = null; S.hoverHandle = null; S.measure = null;
@@ -1177,9 +1323,18 @@
         var p = { x: (evt.clientX - r.left) / z, y: (evt.clientY - r.top) / z };
         var clean = !evt.ctrlKey && !evt.altKey && !evt.metaKey && !S.altDown;
         var el = hitElement(p);
+        var targetNode = evt.target;
+        if (typeof document !== 'undefined' && document.elementFromPoint) {
+          targetNode = document.elementFromPoint(evt.clientX, evt.clientY) || targetNode;
+        }
+        var leaf = hitLeaf(targetNode, p);
+        var chain = selectionChain(A.doc, leaf);
         if (el) {
           S.hoverEl = el;
-          if (clean && !isSelectedId(el.id)) S.hoverBoxEl = el;
+          var clickTarget = selectionTarget(chain, false);
+          if (clean && clickTarget && !isSelectedId(clickTarget.id)) {
+            S.hoverBoxEl = clickTarget;
+          }
           if (S.altDown && !isSelectedId(el.id)) {
             var sel = topmostSelected(A.doc);
             if (sel.length) S.measure = computeMeasure(sel, el);
@@ -1194,7 +1349,7 @@
     }
     if (sig !== S.hoverSig) {
       S.hoverSig = sig;
-      renderOverlay();
+      if (!quiet) renderOverlay();
     }
     updateCursor();
   }
@@ -1216,6 +1371,7 @@
     if (S.editingId) { commitTextEditor(); return; } // click ends in-place editing
     if (S.mode) return;
     evt.preventDefault();
+    if (evt.detail <= 1) S.lastDrill = null;
     var tool = (A.ui && A.ui.tool) || 'select';
     var p = evtMm(evt);
     resetHover();
@@ -1240,17 +1396,7 @@
     if (tool === 'marquee') { beginMarquee(p, evt, false); return; }
     if (tool === 'anchor') { beginMarquee(p, evt, true); return; }
 
-    if ((evt.ctrlKey || evt.metaKey) && evt.target.closest) {
-      var leafNode = evt.target.closest('[data-fig-id]');
-      var leaf = leafNode && FigDoc.get(A.doc, leafNode.getAttribute('data-fig-id'));
-      if (leaf && leaf.parent_id && ![leaf].concat(FigDoc.ancestors(A.doc, leaf.id)).some(function (node) {
-        return node.locked || node.visible === false;
-      })) {
-        if (evt.shiftKey) A.toggleSelect(leaf.id); else A.select([leaf.id]);
-        return;
-      }
-    }
-    // Normal hit testing selects the parent panel. An empty slot has its own action.
+    // Empty panel layout cells have a placement action before nested selection.
     var cellNode = !evt.shiftKey && !evt.altKey && evt.target.closest && evt.target.closest('[data-render="empty-layout"]');
     if (cellNode && global.Compose) {
       var cell = FigDoc.get(A.doc, cellNode.getAttribute('data-fig-id'));
@@ -1268,24 +1414,56 @@
         startTextEditor(dblText.id);
         return;
       }
+      var dblLeaf = hitLeaf(t, p);
+      var dblChain = selectionChain(A.doc, dblLeaf);
+      if (!dblChain.length) return;
+      var last = S.lastDrill;
+      if (last && Date.now() - last.time < 500 && last.leafId === dblLeaf.id) {
+        if (last.beforeSelection.length) A.select(last.beforeSelection);
+        else A.clearSelection();
+      }
+      S.lastDrill = null;
+      S.pendingDrill = null;
+      return;
     }
     var hd = handleAt(evt);
     if (hd) { beginHandle(hd, p); return; }
-    var el = hitElement(p);
-    if (el) {
-      var already = A.selectionSet && A.selectionSet.has(el.id);
+    var leaf = hitLeaf(t, p);
+    var chain = selectionChain(A.doc, leaf);
+    if (chain.length) {
+      var modClick = evt.ctrlKey || evt.metaKey;
+      var el = modClick ? chain[chain.length - 1]
+        : (evt.altKey ? chain[0] : selectionTarget(chain, evt.shiftKey));
+      if (!el) return;
+      if (modClick) {
+        if (evt.shiftKey) A.toggleSelect(el.id); else A.select([el.id]);
+        return;
+      }
+      var beforeSelection = (A.selection && A.selection()) || [];
+      var selectedIndex = selectionIndexInChain(chain);
+      var drilling = !evt.shiftKey && !evt.altKey && selectedIndex >= 0 &&
+        chain[selectedIndex].id !== el.id;
       if (evt.shiftKey) {
         if (typeof A.toggleSelect === 'function') A.toggleSelect(el.id);
-        if (!(A.selectionSet && A.selectionSet.has(el.id))) return; // toggled off: no drag
-      } else if (!already) {
+        if (!isSelectedId(el.id)) return;
+      } else if (!drilling && !isSelectedId(el.id)) {
         A.select([el.id]);
       }
       // R04：图表部件命中（系列/图例/轴标题/峰标注）→ 记录语义部件引用，
       // 供属性面板做局部样式编辑；整体拖动仍以 chart 元素为对象。
-      setChartPartRef(el, evt.target, evt);
+      var chartTarget = chain.filter(function (node) { return node.type === 'chart'; }).pop();
+      setChartPartRef(chartTarget || el, evt.target, evt);
+      S.pendingDrill = drilling ? {
+        targetId: el.id,
+        leafId: leaf.id,
+        beforeSelection: beforeSelection.slice(),
+        startX: evt.clientX,
+        startY: evt.clientY
+      } : null;
       if (evt.altKey) beginDuplicate(p); else beginMove(p);
       return;
     }
+    S.pendingDrill = null;
     clearChartPartRef();
     beginMarquee(p, evt, false);
   }
@@ -1498,7 +1676,22 @@
   function beginMarquee(p, evt, isAnchor) {
     var A = global.App;
     S.mode = isAnchor ? 'anchor' : 'marquee';
-    S.marquee = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, shift: !!evt.shiftKey };
+    var contextId = null;
+    if (!isAnchor) {
+      var candidateId = selectionContextId(A.doc);
+      var context = candidateId && FigDoc.get(A.doc, candidateId);
+      if (context && (context.type === 'group' || context.type === 'panel')) {
+        var b = FigDoc.bbox(A.doc, context.id, { recursive: true });
+        if (p.x >= Math.min(b.x, b.x + b.w) && p.x <= Math.max(b.x, b.x + b.w) &&
+            p.y >= Math.min(b.y, b.y + b.h) && p.y <= Math.max(b.y, b.y + b.h)) {
+          contextId = context.id;
+        }
+      }
+    }
+    S.marquee = {
+      x0: p.x, y0: p.y, x1: p.x, y1: p.y,
+      shift: !!evt.shiftKey, contextId: contextId
+    };
     if (!isAnchor && !evt.shiftKey && typeof A.clearSelection === 'function') {
       A.clearSelection();
     }
@@ -1642,11 +1835,19 @@
     }
   }
 
-  function onWindowMouseUp() {
+  function onWindowMouseUp(evt) {
     var A = global.App;
     var mode = S.mode;
     if (!mode) return;
     var d = S.drag;
+    var pendingDrill = S.pendingDrill;
+    S.pendingDrill = null;
+    var finishDrill = !!(pendingDrill && mode === 'move' &&
+      Math.hypot((evt && evt.clientX || pendingDrill.startX) - pendingDrill.startX,
+        (evt && evt.clientY || pendingDrill.startY) - pendingDrill.startY) < 3);
+    if (finishDrill && d) {
+      d.dx = 0; d.dy = 0;
+    }
     var todo = null, label = '', dupSelect = null;
 
     if (mode === 'pan') { endPan(); return; }
@@ -1687,6 +1888,14 @@
 
     S.mode = null; S.drag = null; S.previewDoc = null;
     S.guides = { v: [], h: [], gaps: [] };
+    if (finishDrill && FigDoc.get(A.doc, pendingDrill.targetId)) {
+      A.select([pendingDrill.targetId]);
+      S.lastDrill = {
+        leafId: pendingDrill.leafId,
+        beforeSelection: pendingDrill.beforeSelection,
+        time: Date.now()
+      };
+    }
     if (todo) {
       if (dupSelect && dupSelect.length) {
         commit(todo, label, function (done) {
@@ -1722,6 +1931,16 @@
     if (el && el.type === 'text') {
       evt.preventDefault();
       startTextEditor(el.id);
+      return;
+    }
+    var chain = selectionChain(A.doc, hitLeaf(t, p));
+    var target = selectionTarget(chain, false);
+    if (target) {
+      evt.preventDefault();
+      A.select([target.id]);
+      var chartTarget = chain.filter(function (node) { return node.type === 'chart'; }).pop();
+      setChartPartRef(chartTarget || target, t, evt);
+      S.lastDrill = null;
     }
   }
 
@@ -2213,7 +2432,8 @@
     var ids = [];
     if (moved) {
       A.doc.elements.forEach(function (el) {
-        if (!el || el.parent_id || el.visible === false || el.locked === true) return;
+        if (!el || (m.contextId ? el.parent_id !== m.contextId : !!el.parent_id) ||
+            el.visible === false || el.locked === true) return;
         var b = FigDoc.bbox(A.doc, el.id, { recursive: true });
         var r = normRect({ x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h });
         if (r.w <= 0 || r.h <= 0) return;
@@ -2670,6 +2890,7 @@
     if (S.mode) {
       S.mode = null; S.drag = null; S.marquee = null; S.creating = null;
       S.previewDoc = null; S.guides = { v: [], h: [], gaps: [] };
+      S.pendingDrill = null;
       had = true;
     }
     if (S.editingId) { cancelTextEditor(false); had = true; }
@@ -2677,7 +2898,9 @@
     if (hadPreview) render();
     else if (had) renderOverlay();
     if (A.selectionSet && A.selectionSet.size) {
-      A.clearSelection();
+      var parentId = selectionContextId(A.doc);
+      if (parentId && FigDoc.get(A.doc, parentId)) A.select([parentId]);
+      else A.clearSelection();
       had = true;
     }
     if (had) A.status('已取消当前操作');

@@ -137,6 +137,37 @@ async () => {
 }
 """
 
+NESTED_DOC_JS = r"""
+async () => {
+  let doc = FigDoc.create({ width_mm: 120, height_mm: 90, dpi: 300,
+    background: '#FFFFFF', title: '', app: 'FigStudio UI test', app_version: '1.0' });
+  const add = (element) => {
+    doc = FigOps.applyAll(doc, [{op:'add_element', element:element}],
+      {label:'nested selection fixture'}).doc;
+  };
+  add({id:'panel-one', type:'panel', name:'组图', z:-10,
+    transform:{x:8,y:8,w:104,h:70,rotation:0}, style:{}, children:[],
+    panelLayout:{cols:1,rows:1,gap_mm:0,padding_mm:0,label:null,
+      labelPosition:'top-left',labelStyle:{fontSizePt:8}}, clip:false});
+  add({id:'group-one', type:'group', name:'(a)', parent_id:'panel-one',
+    transform:{x:20,y:20,w:70,h:40,rotation:0}, style:{}, children:[]});
+  add({id:'curve-a', type:'path', name:'曲线 A', parent_id:'group-one',
+    transform:{x:25,y:28,w:24,h:10,rotation:0},
+    pathData:'M 0 5 L 24 5', style:{stroke:'#0072B2',strokeWidth:1,fill:'none'}});
+  add({id:'curve-b', type:'path', name:'曲线 B', parent_id:'group-one',
+    transform:{x:64,y:28,w:24,h:10,rotation:0},
+    pathData:'M 0 5 L 24 5', style:{stroke:'#D55E00',strokeWidth:1,fill:'none'}});
+  add({id:'label-one', type:'text', name:'标签', parent_id:'group-one',
+    transform:{x:43,y:45,w:24,h:8,rotation:0}, text:'nested label',
+    style:{fontSizePt:8,fill:'#000000'}});
+  add({id:'line-one', type:'line', name:'基线', parent_id:'group-one',
+    transform:{x:25,y:55,w:63,h:0,rotation:0},
+    style:{stroke:'#333333',strokeWidth:0.5}});
+  await App.publishDoc(doc, {reason:'test-nested-selection'});
+  return doc.elements.length;
+}
+"""
+
 # 合成拖入事件（DataTransfer + File），见报告「合成事件」说明。
 DROP_JS = r"""
 (spec) => {
@@ -493,6 +524,125 @@ class CanvasInteractionsUITest(unittest.TestCase):
         self.assertEqual(self.overlay_count(page, ".fig-hover-box"), 0,
                          "选中元素不应再出现 hover 框")
         self.assertEqual(self.cursor(page), "move", "悬停选中元素光标应为 move")
+        page.context.close()
+
+    def test_nested_selection_drill_context_hover_marquee_breadcrumb(self):
+        page = self.open_page()
+        self.assertEqual(page.evaluate(NESTED_DOC_JS), 6)
+        self.set_snap(page, False)
+        page.wait_for_timeout(250)
+
+        def click_el(eid, pause=550):
+            pt = self.center_screen(page, eid)
+            page.mouse.click(pt["x"], pt["y"])
+            page.wait_for_timeout(pause)
+            return self._poll(page, SEL_JS)
+
+        # Repeated real clicks drill panel -> child group -> path.
+        self.assertEqual(click_el("curve-a"), ["panel-one"])
+        self.assertEqual(click_el("curve-a"), ["group-one"])
+        self.assertEqual(click_el("curve-a"), ["curve-a"])
+
+        # A selected group still moves when a child is dragged; it must not drill.
+        page.keyboard.press("Escape")
+        self.assertEqual(self._poll(page, SEL_JS), ["group-one"])
+        before = page.evaluate("() => FigDoc.bbox(App.doc, 'group-one', {recursive:true}).x")
+        pt = self.center_screen(page, "curve-a")
+        page.mouse.move(pt["x"], pt["y"])
+        page.mouse.down()
+        page.mouse.move(pt["x"] + 38, pt["y"] + 12, steps=6)
+        page.mouse.up()
+        moved = self._poll(page, "() => FigDoc.bbox(App.doc, 'group-one', {recursive:true}).x > %.6f" % before)
+        self.assertEqual(self._poll(page, SEL_JS), ["group-one"])
+        self.assertTrue(moved, "拖动后组的包围盒应更新")
+        after = page.evaluate("() => FigDoc.bbox(App.doc, 'group-one', {recursive:true}).x")
+        self.assertGreater(after, before + 1, "拖动已选组应移动而不是进入组内")
+
+        # Ctrl-click picks the deepest leaf; a normal sibling click stays in the group.
+        page.keyboard.down("Control")
+        pt = self.center_screen(page, "curve-a")
+        page.mouse.click(pt["x"], pt["y"])
+        page.keyboard.up("Control")
+        self.assertEqual(self._poll(page, SEL_JS), ["curve-a"])
+        self.assertEqual(click_el("curve-b", pause=200), ["curve-b"])
+        pt_a = self.center_screen(page, "curve-a")
+        page.keyboard.down("Shift")
+        page.mouse.click(pt_a["x"], pt_a["y"])
+        page.keyboard.up("Shift")
+        self.assertCountEqual(self._poll(page, SEL_JS), ["curve-a", "curve-b"])
+        page.keyboard.down("Shift")
+        page.mouse.click(pt_a["x"], pt_a["y"])
+        page.keyboard.up("Shift")
+        self.assertEqual(self._poll(page, SEL_JS), ["curve-b"])
+
+        # Esc climbs one level at a time.
+        page.keyboard.press("Escape")
+        self.assertEqual(self._poll(page, SEL_JS), ["group-one"])
+        page.keyboard.press("Escape")
+        self.assertEqual(self._poll(page, SEL_JS), ["panel-one"])
+
+        # Hover previews the same child that a plain click will select.
+        page.keyboard.down("Control")
+        pt_a = self.center_screen(page, "curve-a")
+        page.mouse.click(pt_a["x"], pt_a["y"])
+        page.keyboard.up("Control")
+        pt_b = self.center_screen(page, "curve-b")
+        page.mouse.move(pt_b["x"], pt_b["y"])
+        hover = self._poll(page, r"""
+          () => {
+            const el = document.querySelector('#overlay-layer .fig-hover-box');
+            if (!el) return null;
+            return {x:+el.getAttribute('x'), y:+el.getAttribute('y'),
+              w:+el.getAttribute('width'), h:+el.getAttribute('height')};
+          }
+        """)
+        expected = page.evaluate("() => FigDoc.bbox(App.doc, 'curve-b', {recursive:true})")
+        self.assertIsNotNone(hover, "hover 应预测普通点击会选中的同级曲线")
+        for key, value in (("x", expected["x"]), ("y", expected["y"]),
+                           ("w", expected["w"]), ("h", expected["h"])):
+            self.assertAlmostEqual(hover[key], value, delta=0.05)
+        page.mouse.click(pt_b["x"], pt_b["y"])
+        self.assertEqual(self._poll(page, SEL_JS), ["curve-b"])
+
+        # A marquee started inside the current group selects its direct children.
+        page.keyboard.down("Control")
+        page.mouse.click(pt_a["x"], pt_a["y"])
+        page.keyboard.up("Control")
+        tool = page.locator("#tool-marquee").bounding_box()
+        page.mouse.click(tool["x"] + tool["width"] / 2, tool["y"] + tool["height"] / 2)
+        start = self.mm_screen(page, 60, 40)
+        end = self.mm_screen(page, 100, 25)
+        page.mouse.move(start["x"], start["y"])
+        page.mouse.down()
+        page.mouse.move(end["x"], end["y"], steps=5)
+        page.mouse.up()
+        page.wait_for_timeout(120)
+        self.assertEqual(self._poll(page, SEL_JS), ["curve-b"])
+        tool = page.locator("#tool-select").bounding_box()
+        page.mouse.click(tool["x"] + tool["width"] / 2, tool["y"] + tool["height"] / 2)
+
+        # Breadcrumbs select their corresponding ancestor when clicked.
+        crumb = page.locator('[data-selection-crumb="group-one"]').bounding_box()
+        self.assertIsNotNone(crumb)
+        page.mouse.click(crumb["x"] + crumb["width"] / 2,
+                         crumb["y"] + crumb["height"] / 2)
+        self.assertEqual(self._poll(page, SEL_JS), ["group-one"])
+        crumb = page.locator('[data-selection-crumb="panel-one"]').bounding_box()
+        self.assertIsNotNone(crumb)
+        page.mouse.click(crumb["x"] + crumb["width"] / 2,
+                         crumb["y"] + crumb["height"] / 2)
+        self.assertEqual(self._poll(page, SEL_JS), ["panel-one"])
+        self.assertIn("Ctrl+单击直接选中最里层",
+                      page.locator("#status-selection-hint").inner_text())
+
+        # Non-text double-click drills once; text double-click still edits in place.
+        pt_a = self.center_screen(page, "curve-a")
+        page.mouse.dblclick(pt_a["x"], pt_a["y"])
+        self.assertEqual(self._poll(page, SEL_JS), ["group-one"])
+        pt_text = self.center_screen(page, "label-one")
+        page.mouse.dblclick(pt_text["x"], pt_text["y"])
+        self.assertTrue(self._poll(page, "() => !!document.querySelector('.editor-text-input')"))
+        page.keyboard.press("Escape")
         page.context.close()
 
     def test_handle_cursors(self):

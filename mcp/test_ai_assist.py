@@ -82,6 +82,56 @@ console.log(JSON.stringify({hasSentinel:JSON.stringify(d).indexOf('25.75')>=0||J
 
 
 class BuildAssistMessages(unittest.TestCase):
+    def test_empty_chart_slot_is_not_described_as_a_series(self):
+        out = node_json(PRELUDE + """
+var emptyDoc = FigDoc.create();
+emptyDoc.elements = [{id:'slot-1',type:'chart',style:{stroke:'#E64B35'},chart:{
+  mapping:{x:'x',y:'y'},data:{inline:{columns:['x','y'],rows:[]}}
+}}];
+var assist=FigAI.buildAssistMessages({doc:emptyDoc,instruction:'把红色曲线改黑'})[0].content;
+var review=FigAI.buildReviewMessages({doc:emptyDoc})[0].content;
+function slotLine(text) {
+  return text.split('\\n').filter(function(line){return line.indexOf('### slot-1')===0;})[0]||'';
+}
+console.log(JSON.stringify({assistLine:slotLine(assist),reviewLine:slotLine(review),
+  fakeSeries:(assist+review).indexOf('series||n:undefined')>=0}));
+""")
+        expected = "### slot-1（空图位：尚未放入图表，没有曲线、数据或系列；不要对它改系列样式）"
+        self.assertEqual(out["assistLine"], expected)
+        self.assertEqual(out["reviewLine"], expected)
+        self.assertFalse(out["fakeSeries"])
+
+    def test_element_table_shows_non_chart_colors_and_text_size(self):
+        out = node_json(PRELUDE + """
+var tableDoc=FigDoc.create();
+var chartEl=JSON.parse(JSON.stringify(chart));
+chartEl.style={stroke:'#0000FF',fill:'#EEEEEE'};
+tableDoc.elements=[
+  {id:'curve-red',type:'line',name:'红线',transform:{x:1,y:2,w:20,h:3},
+    style:{stroke:'#FF0000',fill:'none',strokeWidthPt:0.75}},
+  {id:'title',type:'text',name:'标题',text:'图题',transform:{x:2,y:2,w:20,h:5},
+    style:{stroke:'none',fill:'#00AA00',fontSizePt:18,fontWeight:'bold'}},
+  chartEl
+];
+var prompt=FigAI.buildAssistMessages({doc:tableDoc,instruction:'改颜色和字号'})[0].content;
+var start=prompt.indexOf('| id | type | name | bbox_mm(x,y,w,h) | text/说明 |');
+var end=prompt.indexOf('\\n\\n',start);
+var table=prompt.slice(start,end);
+var rows=table.split('\\n');
+console.log(JSON.stringify({header:rows[0],line:rows.filter(x=>x.indexOf('| curve-red |')===0)[0],
+  text:rows.filter(x=>x.indexOf('| title |')===0)[0],
+  chart:rows.filter(x=>x.indexOf('| chart-x1 |')===0)[0]}));
+""")
+        self.assertEqual(out["header"], "| id | type | name | bbox_mm(x,y,w,h) | text/说明 |")
+        self.assertIn("描边 #FF0000", out["line"])
+        self.assertIn("描边 0.75pt", out["line"])
+        self.assertNotIn("填充 none", out["line"])
+        self.assertIn("填充 #00AA00", out["text"])
+        self.assertIn("字号 18pt", out["text"])
+        self.assertIn("粗体", out["text"])
+        self.assertNotIn("描边 #0000FF", out["chart"])
+        self.assertNotIn("填充 #EEEEEE", out["chart"])
+
     def test_svg_stroke_width_in_assistant_and_export(self):
         out = node_json(PRELUDE + """
 require('./lib/render.js');
@@ -115,7 +165,9 @@ var msgs=FigAI.buildAssistMessages({doc:doc,instruction:'把点改蓝',anchors:[
 var sys=msgs[0].content;
 console.log(JSON.stringify({n:msgs.length,
 hasPrompt:sys.indexOf('科研绘图编辑器里的助手')>=0,
+hasEvaluationRule:sys.indexOf('适不适合/够不够好/有没有问题/能不能投某刊')>=0&&sys.indexOf('末尾询问是否需要生成修改方案')>=0,
 hasStyle:sys.indexOf('当前实际渲染样式')>=0,
+hasAmbiguityRule:sys.indexOf('候选项（元素 id')>=0&&sys.indexOf('请用户用锚点标记')>=0,
 hasTickDir:sys.indexOf('"tickDirection":"in"')>=0,
 hasPart:sys.indexOf('pt|0|abc')>=0,
 hasCheck:sys.indexOf('[X] m（chart-x1）')>=0,
@@ -124,7 +176,7 @@ hasHist:msgs.some(function(m){return m.content==='hello';}),
 lastUser:msgs[msgs.length-1].content}));
 """)
         self.assertGreaterEqual(out["n"], 3)
-        for k in ("hasPrompt", "hasStyle", "hasTickDir", "hasPart", "hasCheck", "noData", "hasHist"):
+        for k in ("hasPrompt", "hasEvaluationRule", "hasStyle", "hasAmbiguityRule", "hasTickDir", "hasPart", "hasCheck", "noData", "hasHist"):
             self.assertTrue(out[k], k)
         self.assertEqual(out["lastUser"], "把点改蓝")
 
@@ -164,6 +216,92 @@ console.log(JSON.stringify({ok:true,calls:__calls.length,result:r}));
         self.assertEqual(out["result"]["mode"], "model")
         self.assertNotIn("repaired", out["result"])
 
+    def test_repairs_fullwidth_separator_without_changing_string_punctuation(self):
+        raw = ('{"reply"："需逐项核对，保持原文：颜色。"， "ops":['
+               '{"op":"set_chart_properties","targets":["chart-x1"],'
+               '"properties":{"axes":{"gridlines":true}}}]}')
+        out = self._run([raw])
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["calls"], 1)
+        self.assertEqual(out["result"]["reply"], "需逐项核对，保持原文：颜色。")
+        self.assertEqual(len(out["result"]["ops"]), 1)
+
+    def test_repairs_extra_closing_brace_in_series_presentation(self):
+        good = {"reply": "已更新线型", "ops": [{
+            "op": "set_chart_properties", "targets": ["chart-x1"],
+            "properties": {"presentation": {"version": 1,
+                "series": {"color|grp|s:A": {"dash": "4 2"}}}}
+        }]}
+        out = self._run([json.dumps(good, ensure_ascii=False)[:-1] + ",}}"])
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["calls"], 1)
+        self.assertEqual(out["result"]["ops"][0]["properties"]["presentation"]["series"]
+                         ["color|grp|s:A"]["dash"], "4 2")
+
+    def test_repairs_one_extra_closer_before_reason_for_dash_and_stroke(self):
+        samples = [
+            '{"reply":"线型已更新","ops":[{"op":"set_chart_properties","targets":["chart-x1"],'
+            '"properties":{"presentation":{"version":1,"series":{"color|grp|s:A":{"dash":"4 2"}}}}},'
+            '"reason":"按要求调整"}]}',
+            '{"reply":"颜色已更新","ops":[{"op":"set_chart_properties","targets":["chart-x1"],'
+            '"properties":{"presentation":{"version":1,"series":{"color|grp|s:A":{"stroke":"#009E73"}}}}},'
+            '"reason":"按要求调整"}]}',
+        ]
+        for raw in samples:
+            with self.subTest(raw=raw):
+                out = self._run([raw])
+                self.assertTrue(out["ok"], out)
+                self.assertEqual(out["calls"], 1)
+                self.assertEqual(len(out["result"]["ops"]), 1)
+                self.assertEqual(out["result"]["ops"][0]["reason"], "按要求调整")
+
+    def test_unrecoverable_json_attempt_is_not_returned_as_reply(self):
+        out = self._run(['{"reply":"broken","ops":,}', '{"reply":'])
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["calls"], 2)
+        self.assertEqual(out["result"]["ops"], [])
+        self.assertIn("不是有效 JSON", out["result"]["ops_error"])
+        self.assertNotIn("broken", out["result"]["reply"])
+
+    def test_dash_aliases_are_normalized_before_assist_validation(self):
+        good = {"reply": "线型已更新", "ops": [
+            {"op": "set_style", "targets": ["chart-x1"], "style": {"dash": "dotted"}},
+            {"op": "set_chart_properties", "targets": ["chart-x1"],
+             "properties": {"presentation": {
+                 "version": 1,
+                 "series": {
+                     "color|grp|s:A": {"dash": "dashed"},
+                     "color|grp|s:B": {"dash": "solid"}
+                 },
+                 "plot": {"dashCycle": [
+                     "dashed", "dotted", "dashdot", "dash-dot", "solid", "4 2", "1 2", "4 2 1 2"
+                 ]}
+             }}}
+        ]}
+        out = self._run([{"status": 200, "json": good}])
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["calls"], 1)
+        self.assertEqual(out["result"]["ops"][0]["style"]["dash"], "1 2")
+        pres = out["result"]["ops"][1]["properties"]["presentation"]
+        self.assertEqual(pres["series"]["color|grp|s:A"]["dash"], "4 2")
+        self.assertIsNone(pres["series"]["color|grp|s:B"]["dash"])
+        self.assertEqual(pres["plot"]["dashCycle"],
+                         ["dash", "dot", "dashdot", "dashdot", "solid", "dash", "dot", "dashdot"])
+
+    def test_series_color_array_is_normalized_before_assist_validation(self):
+        good = {"reply": "已更新系列颜色", "ops": [{
+            "op": "set_chart_properties", "targets": ["chart-x1"],
+            "properties": {"presentation": {"version": 1,
+                "plot": {"seriesColors": ["#112233", "#445566", "#778899"]}}}
+        }]}
+        out = self._run([{"status": 200, "json": good}])
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["calls"], 1)
+        pres = out["result"]["ops"][0]["properties"]["presentation"]
+        self.assertNotIn("seriesColors", pres["plot"])
+        self.assertEqual(pres["series"]["color|grp|s:A"]["stroke"], "#112233")
+        self.assertEqual(pres["series"]["color|grp|s:B"]["stroke"], "#445566")
+
     def test_repair_then_valid(self):
         bad = {"reply": "r", "ops": [{"op": "no_such_op", "targets": ["chart-x1"]}]}
         good = {"reply": "r2", "ops": [
@@ -200,6 +338,129 @@ console.log(JSON.stringify({ok:true,calls:__calls.length,result:r}));
         out = self._run([{"status": 500, "body": "boom"}])
         self.assertFalse(out["ok"])
         self.assertEqual(out["calls"], 1)
+
+
+class RequestOpsDashAliases(unittest.TestCase):
+    def test_normalizes_style_and_presentation_dash_aliases(self):
+        ops = [
+            {"op": "set_style", "targets": ["chart-x1"], "style": {"dash": "dotted"}},
+            {"op": "set_style", "targets": ["chart-x1"], "style": {"dash": "solid"}},
+            {"op": "set_chart_properties", "targets": ["chart-x1"], "properties": {
+                "presentation": {
+                    "version": 1,
+                    "series": {"color|grp|s:A": {"dash": "dashdot"}},
+                    "plot": {"dashCycle": ["dashed", "dotted", "dash-dot", "solid"]}
+                }
+            }}
+        ]
+        setup = PRELUDE + """
+FigAI.config({apiKey:'k',baseUrl:'http://x'});
+FigAI.chat=async function(){return {text:%s};};
+(async function(){
+  var r=await FigAI.requestOps({doc:doc,instruction:'改线型'});
+  console.log(JSON.stringify(r));
+})();
+""" % json.dumps(json.dumps({"ops": ops}, ensure_ascii=False), ensure_ascii=False)
+        out = node_json(setup)
+        self.assertEqual(out["ops"][0]["style"]["dash"], "1 2")
+        self.assertIsNone(out["ops"][1]["style"]["dash"])
+        pres = out["ops"][2]["properties"]["presentation"]
+        self.assertEqual(pres["series"]["color|grp|s:A"]["dash"], "4 2 1 2")
+        self.assertEqual(pres["plot"]["dashCycle"], ["dash", "dot", "dashdot", "solid"])
+
+    def test_additional_ascii_and_chinese_dash_aliases(self):
+        values = ["--", "- -", "虚线", "-.", "-.-", "点划线", ":", "..", "...", "点线"]
+        ops = [{"op": "set_style", "targets": ["chart-x1"], "style": {"dash": value}}
+               for value in values]
+        cycle = {"plot": {"dashCycle": values}}
+        setup = PRELUDE + """
+FigAI.config({apiKey:'k',baseUrl:'http://x'});
+FigAI.chat=async function(){return {text:%s};};
+(async function(){
+  var r=await FigAI.requestOps({doc:doc,instruction:'改线型'});
+  console.log(JSON.stringify(r));
+})();
+""" % json.dumps(json.dumps({"ops": ops + [{
+            "op": "set_chart_properties", "targets": ["chart-x1"],
+            "properties": {"presentation": {"version": 1, "plot": cycle["plot"]}}
+        }]}, ensure_ascii=False), ensure_ascii=False)
+        out = node_json(setup)
+        expected = ["4 2", "4 2", "4 2", "4 2 1 2", "4 2 1 2",
+                    "4 2 1 2", "1 2", "1 2", "1 2", "1 2"]
+        self.assertEqual([op["style"]["dash"] for op in out["ops"][:-1]], expected)
+        self.assertEqual(out["ops"][-1]["properties"]["presentation"]["plot"]["dashCycle"],
+                         ["dash", "dash", "dash", "dashdot", "dashdot",
+                          "dashdot", "dot", "dot", "dot", "dot"])
+
+
+class ImportedSvgTargetGuidance(unittest.TestCase):
+    def test_element_table_groups_siblings_by_type(self):
+        out = node_json(PRELUDE + """
+var parent={id:'grp',type:'group',transform:{x:0,y:0,w:20,h:20}};
+var children=[
+ {id:'line-id',type:'line',parent_id:'grp',transform:{x:0,y:1,w:2,h:0}},
+ {id:'other-id',type:'rect',parent_id:'grp',transform:{x:0,y:2,w:2,h:1}},
+ {id:'path-id',type:'path',parent_id:'grp',transform:{x:0,y:3,w:2,h:1}},
+ {id:'text-id',type:'text',parent_id:'grp',text:'tick',transform:{x:0,y:4,w:2,h:1}}
+];
+doc.elements=[parent].concat(children);
+console.log(JSON.stringify(FigAI.buildAssistMessages({doc:doc,instruction:'列出元素'})));
+""")
+        text = json.dumps(out, ensure_ascii=False)
+        positions = [text.index("| grp |"), text.index("| text-id |"),
+                     text.index("| line-id |"), text.index("| path-id |"),
+                     text.index("| other-id |")]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_text_only_style_on_line_triggers_repair_in_both_paths(self):
+        out = node_json(PRELUDE + """
+FigAI.config({apiKey:'k',baseUrl:'http://x'});
+doc.elements.push(
+ {id:'line-x',type:'line',transform:{x:0,y:0,w:10,h:0}},
+ {id:'text-x',type:'text',text:'tick',transform:{x:0,y:0,w:10,h:2},style:{}});
+var bad={op:'set_style',targets:['line-x'],style:{fontSizePt:6}};
+var good={op:'set_style',targets:['text-x'],style:{fontSizePt:6}};
+var calls=0, prompts=[];
+FigAI.chat=async function(messages){calls++;if(calls>1)prompts.push(messages[messages.length-1].content);
+ return {text:JSON.stringify(calls===1?
+  {ops:[bad],reply:'修正'}:{ops:[good],reply:'完成'})};};
+(async function(){
+ var a=await FigAI.requestAssist({doc:doc,instruction:'刻度字号改为6pt'});
+ var assistPrompt=prompts[prompts.length-1];
+ prompts=[];
+ calls=0;
+ FigAI.chat=async function(messages){calls++;if(calls>1)prompts.push(messages[messages.length-1].content);
+   return {text:JSON.stringify({ops:[calls===1?bad:good],explanation:''})};};
+ var b=await FigAI.requestOps({doc:doc,instruction:'刻度字号改为6pt'});
+ console.log(JSON.stringify({assist:a,ops:b,assistPrompt:assistPrompt,
+   opsPrompt:prompts[prompts.length-1]}));
+})();
+""")
+        self.assertTrue(out["assist"]["repaired"])
+        self.assertEqual(out["assist"]["ops"][0]["targets"], ["text-x"])
+        self.assertIn("字号/字体属性只对文字元素有效", out["assistPrompt"])
+        self.assertTrue(out["ops"]["repaired"])
+        self.assertEqual(out["ops"]["ops"][0]["targets"], ["text-x"])
+        self.assertIn("字号/字体属性只对文字元素有效", out["opsPrompt"])
+
+    def test_series_color_array_becomes_per_chart_stroke_overrides(self):
+        op = {"op": "set_chart_properties", "targets": ["chart-x1"],
+              "properties": {"presentation": {"version": 1,
+                  "plot": {"seriesColors": ["#112233", "#445566", "#778899"]}}}}
+        setup = PRELUDE + """
+FigAI.config({apiKey:'k',baseUrl:'http://x'});
+FigAI.chat=async function(){return {text:%s};};
+(async function(){
+  var r=await FigAI.requestOps({doc:doc,instruction:'改系列颜色'});
+  console.log(JSON.stringify({r:r,ids:FigData.seriesIdentity(chart.chart).map(function(s){return s.key;})}));
+})();
+""" % json.dumps(json.dumps({"ops": [op]}, ensure_ascii=False), ensure_ascii=False)
+        out = node_json(setup)
+        self.assertEqual(out["r"]["mode"], "model")
+        converted = out["r"]["ops"][0]["properties"]["presentation"]
+        self.assertNotIn("seriesColors", converted["plot"])
+        self.assertEqual([converted["series"][key]["stroke"] for key in out["ids"]],
+                         ["#112233", "#445566"])
 
 
 class ApplyTemplateCanvas(unittest.TestCase):

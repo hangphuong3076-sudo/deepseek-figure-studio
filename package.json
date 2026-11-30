@@ -1,7 +1,8 @@
 {
   "name": "dsh-figure-studio",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "科研绘图工作台（DeepSeek Harness 插件 bundle）：AI 建图/改图/审阅 + 左画布右对话可视化工作台 + 期刊规范 + 可追溯历史 + PNG/JPG/TIFF/PDF/SVG 导出。",
+  "license": "MIT",
   "type": "module",
   "main": "index.js",
   "files": [
@@ -15,8 +16,11 @@
     "skills",
     "examples",
     "scripts",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
     "pyproject.toml",
     "uv.lock",
+    "install.bat",
     "start-viewer.bat",
     "start-native-viewer.bat"
   ],

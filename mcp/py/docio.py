@@ -20,17 +20,20 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import re
 import tempfile
 from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 FORMAT = "figure-project"
 FORMAT_VERSION = "1.0"
 PROJECT_EXT = ".figureproj.json"
 SCHEMA_VERSION = "1.0"
+_BLOB_THRESHOLD = 64 * 1024
 
 # Migration chain, mirrors FigStore.MIGRATIONS in shared/lib/storage.js.
 MIGRATIONS = {
@@ -529,6 +532,32 @@ def project_from_doc(doc, assets=None) -> dict:
     }
 
 
+def _project_for_save(doc, assets=None):
+    if not isinstance(doc, dict):
+        raise ValueError("project_from_doc: doc 必须是文档对象")
+    if assets is not None and not isinstance(assets, dict):
+        raise ValueError("project_from_doc: assets 必须是对象")
+
+    stored = dict(doc)
+    meta = stored.get("meta")
+    if not isinstance(meta, dict) or meta.get("history_origin") is None:
+        stored = _initialize_history_origin(stored)
+    history = stored.get("history")
+    if not isinstance(history, list):
+        history = []
+    else:
+        history = [dict(entry) if isinstance(entry, dict) else entry
+                   for entry in history]
+    stored["history"] = []
+    return {
+        "format": FORMAT,
+        "format_version": FORMAT_VERSION,
+        "doc": stored,
+        "history": history,
+        "assets": {} if assets is None else assets,
+    }
+
+
 def doc_from_project(project) -> dict:
     """Mirror of FigStore.docFromProject: doc copy with the top-level history
     restored onto doc.history so undo/redo keeps working after reload."""
@@ -560,6 +589,179 @@ def _migrate_project(project):
     return MIGRATIONS[version](project)
 
 
+def _canonical_json(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _canonical_scalar(value):
+    if value is None:
+        return "null", 4
+    if value is True:
+        return "true", 4
+    if value is False:
+        return "false", 5
+    if type(value) is int:
+        text = str(value)
+        return text, len(text)
+    raw = _canonical_json(value)
+    return raw.decode("utf-8"), len(raw)
+
+
+@lru_cache(maxsize=1024, typed=True)
+def _canonical_key(value):
+    if isinstance(value, str):
+        raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    else:
+        raw = _canonical_json({value: None})[1:-6]
+    return raw.decode("utf-8"), len(raw)
+
+
+def _has_nested(value):
+    values = value.values() if isinstance(value, dict) else value
+    types = set(map(type, values))
+    return bool(types.intersection((dict, list))) or any(
+        issubclass(item, (dict, list)) for item in types)
+
+
+def _compose_canonical(value, children):
+    try:
+        if isinstance(value, list):
+            if any(text is None for _, _, text, _ in children):
+                return None, None
+            text = "[" + ",".join(item[2] for item in children) + "]"
+            size = 2 + sum(item[3] for item in children) + max(0, len(children) - 1)
+            return text, size
+        if any(text is None for _, _, text, _ in children):
+            return None, None
+        parts = []
+        size = 2
+        for key, _, child_text, child_size in sorted(children, key=lambda item: item[0]):
+            key_text, key_size = _canonical_key(key)
+            parts.append(key_text + ":" + child_text)
+            size += key_size + 1 + child_size
+        size += max(0, len(parts) - 1)
+        return "{" + ",".join(parts) + "}", size
+    except (TypeError, ValueError):
+        return None, None
+
+
+def _project_blobs(project):
+    indexed = {}
+    doc_order = 0
+
+    def index_doc(value):
+        nonlocal doc_order
+        if not isinstance(value, (dict, list)):
+            try:
+                return _canonical_scalar(value)
+            except (TypeError, ValueError):
+                return None, None
+
+        order = doc_order
+        doc_order += 1
+        raw = None
+        if not _has_nested(value):
+            try:
+                raw = _canonical_json(value)
+            except (TypeError, ValueError):
+                return None, None
+            text = raw.decode("utf-8")
+            size = len(raw)
+        else:
+            if isinstance(value, dict):
+                children = [(key, item, *index_doc(item))
+                            for key, item in value.items()]
+            else:
+                children = [(None, item, *index_doc(item)) for item in value]
+            text, size = _compose_canonical(value, children)
+        if text is not None and size > _BLOB_THRESHOLD:
+            digest = hashlib.sha256(raw if raw is not None else text.encode("utf-8")).hexdigest()
+            previous = indexed.get(digest)
+            if previous is None or order > previous[0]:
+                indexed[digest] = (order, text, value)
+        return text, size
+
+    index_doc(project.get("doc"))
+    blobs = {}
+    matches = []
+
+    def replace(value):
+        if not isinstance(value, (dict, list)):
+            try:
+                text, size = _canonical_scalar(value)
+                return value, text, size
+            except (TypeError, ValueError):
+                return value, None, None
+
+        match_start = len(matches)
+        raw = None
+        if not _has_nested(value):
+            try:
+                raw = _canonical_json(value)
+            except (TypeError, ValueError):
+                return value, None, None
+            rewritten = value
+            text, size = raw.decode("utf-8"), len(raw)
+        elif isinstance(value, dict):
+            items = [(key, *replace(item)) for key, item in value.items()]
+            rewritten = {key: item[0] for key, *item in items}
+            text, size = _compose_canonical(value, [
+                (key, None, child_text, child_size)
+                for key, _, child_text, child_size in items
+            ])
+        else:
+            items = [replace(item) for item in value]
+            rewritten = [item[0] for item in items]
+            text, size = _compose_canonical(value, [
+                (None, item[0], item[1], item[2]) for item in items
+            ])
+
+        if text is not None and size > _BLOB_THRESHOLD:
+            digest = hashlib.sha256(raw if raw is not None else text.encode("utf-8")).hexdigest()
+            original = indexed.get(digest)
+            if original is not None and original[1] == text:
+                del matches[match_start:]
+                matches.append((digest, original[2]))
+                return {"$blob": digest}, text, size
+        return rewritten, text, size
+
+    history = project.get("history")
+    if isinstance(history, list):
+        for entry in history:
+            if isinstance(entry, dict) and isinstance(entry.get("ops"), list):
+                entry["ops"] = replace(entry["ops"])[0]
+    for digest, value in matches:
+        blobs[digest] = value
+    if blobs:
+        project["blobs"] = blobs
+
+
+def _restore_project_blobs(project):
+    blobs = project.pop("blobs", None)
+    if not isinstance(blobs, dict):
+        return
+
+    def restore(value):
+        if isinstance(value, dict):
+            if set(value) == {"$blob"} and isinstance(value["$blob"], str):
+                digest = value["$blob"]
+                blob = blobs.get(digest)
+                if blob is None or hashlib.sha256(_canonical_json(blob)).hexdigest() != digest:
+                    raise ValueError("工程文件的 history blob 缺失或校验失败")
+                return copy.deepcopy(blob)
+            return {key: restore(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [restore(item) for item in value]
+        return value
+
+    history = project.get("history")
+    if isinstance(history, list):
+        for entry in history:
+            if isinstance(entry, dict) and isinstance(entry.get("ops"), list):
+                entry["ops"] = restore(entry["ops"])
+
+
 def save_project(doc, path, assets=None) -> str:
     """Validate doc and write a *.figureproj.json project file atomically.
     Returns the path written."""
@@ -567,8 +769,9 @@ def save_project(doc, path, assets=None) -> str:
     if errors:
         raise ValueError("保存工程失败，文档结构校验未通过：\n- " + "\n- ".join(errors))
     p = safe_path(path, allowed_ext=(PROJECT_EXT,))
-    project = project_from_doc(doc, assets)
-    text = json.dumps(project, ensure_ascii=False, indent=2) + "\n"
+    project = _project_for_save(doc, assets)
+    _project_blobs(project)
+    text = json.dumps(project, ensure_ascii=False, separators=(",", ":")) + "\n"
     return atomic_write(str(p), text)
 
 
@@ -577,7 +780,9 @@ def load_project(path) -> dict:
     {format, format_version, doc, history, assets} where doc carries the
     restored history (FigStore.docFromProject semantics)."""
     p = safe_path(path, must_exist=True, allowed_ext=(PROJECT_EXT,))
-    project = _migrate_project(_read_json(str(p)))
+    project = _read_json(str(p))
+    _restore_project_blobs(project)
+    project = _migrate_project(project)
     stored = project.get("doc")
     if not isinstance(stored, dict):
         raise ValueError("工程文件缺少 doc 字段")

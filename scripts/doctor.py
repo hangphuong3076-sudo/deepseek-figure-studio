@@ -9,7 +9,7 @@
   python   实际解释器路径与版本
   launcher 启动器（.bat / index.js）将使用的解释器，与 doctor 是否同一文件
   node     Node 可执行路径与版本（Python 锁文件不证明 Node 已装）
-  deps     PyMuPDF / Pillow / openpyxl / xlrd（导出与 Excel 必需）
+  deps     svg2pdf-py / pypdfium2 / Pillow / openpyxl / xlrd（导出与 Excel 必需）
   bridge   mcp/bridge.js 是否存在且语法可加载（node --check）
   viewer   viewer_static / presets 三件套 / lib 内核完整性
   window   窗口容器（pywebview → Chrome/Edge --app → 浏览器回退）
@@ -33,7 +33,8 @@ sys.path.insert(0, str(ROOT / "mcp" / "py"))
 
 REQUIRED_DEPS = [
     # (import 名, 用途说明)
-    ("fitz", "PyMuPDF：矢量 PDF 与栅格化导出（必需）"),
+    ("svg2pdf_py", "svg2pdf-py：SVG 矢量 PDF 导出（必需）"),
+    ("pypdfium2", "pypdfium2：PDF 栅格化与验证（必需）"),
     ("PIL", "Pillow：PNG/JPEG/TIFF 编码与尺寸/DPI 校验（必需）"),
     ("openpyxl", ".xlsx/.xlsm 只读导入（Excel 导入必需）"),
     ("xlrd", "旧 .xls 存储值读取（可选，仅 .xls 需要）"),
@@ -81,7 +82,7 @@ def _same_interpreter(a, b):
 
 
 def check_launcher():
-    """启动器解析顺序与 index.js/.bat 一致：FIGURE_PYTHON → .venv → PATH python。
+    """启动器解析顺序与 index.js/.bat 一致：FIGURE_PYTHON → .venv → portable → PATH.
 
     若启动器实际会用的解释器与本 doctor 的 sys.executable 不是同一文件，
     依赖检查结论不适用于启动器——如实报 FAIL 并给出用该解释器复查的下一步。
@@ -92,8 +93,12 @@ def check_launcher():
     else:
         venv = ROOT / ".venv" / ("Scripts/python.exe" if sys.platform == "win32"
                                  else "bin/python")
+        portable = ROOT / "runtime" / "python" / ("python.exe" if sys.platform == "win32"
+                                                   else "bin/python")
         if venv.is_file():
             chosen, source = str(venv), "项目 .venv"
+        elif portable.is_file():
+            chosen, source = str(portable), "便携 Python"
         else:
             chosen = shutil.which("python") or shutil.which("python.exe")
             source = "PATH 上的 python"
@@ -111,20 +116,35 @@ def check_launcher():
     }
 
 
+def _resolve_node():
+    explicit = os.environ.get("FIGURE_NODE", "").strip()
+    portable = ROOT / "runtime" / "node" / "node.exe"
+    tools = ROOT / ".tools" / "node" / "node.exe"
+    return (explicit or (str(portable) if portable.is_file() else
+                         str(tools) if tools.is_file() else
+                         shutil.which("node") or shutil.which("node.exe")))
+
+
 def check_node():
-    node = shutil.which("node") or shutil.which("node.exe")
+    node = _resolve_node()
     if not node:
         return {"ok": False, "path": None, "version": None,
                 "next_step": "未找到 node：请安装 Node.js 22 系列（mcp/bridge.js 内核桥需要）"}
-    code, out = _run("node --version")
+    try:
+        result = subprocess.run([node, "--version"], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=15, check=False)
+        code, out = result.returncode, (result.stdout or "") + (result.stderr or "")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "path": node, "version": None,
+                "next_step": "无法运行 Node：%s" % exc}
     m = re.search(r"v(\d+)\.", out)
     major = int(m.group(1)) if m else 0
     return {
-        "ok": code == 0 and major >= 18,
+        "ok": code == 0 and major >= 22,
         "path": node,
         "version": out.strip(),
-        "next_step": None if major >= 18 else
-        "Node 主版本 %d 低于 18；请升级 Node.js（本机已验证 22.x）" % major,
+        "next_step": None if major >= 22 else
+        "Node 主版本 %d 低于 22；请安装 Node.js 22 或以上" % major,
     }
 
 
@@ -143,7 +163,7 @@ def check_deps():
                 "module": mod, "ok": False, "version": None,
                 "purpose": why,
                 "next_step": "缺失 %s：%s。安装：python -m pip install %s"
-                % (mod, exc, {"fitz": "PyMuPDF"}.get(mod, mod)),
+                % (mod, exc, {"svg2pdf_py": "svg2pdf-py", "pypdfium2": "pypdfium2"}.get(mod, mod)),
             })
     return {"ok": all(i["ok"] for i in items), "items": items}
 
@@ -153,7 +173,14 @@ def check_bridge():
     if not bridge.is_file():
         return {"ok": False, "path": str(bridge),
                 "next_step": "缺少 mcp/bridge.js：请核对插件目录完整性"}
-    code, out = _run('node --check "%s"' % bridge)
+    node = _resolve_node() or "node"
+    try:
+        result = subprocess.run([node, "--check", str(bridge)], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", timeout=15, check=False)
+        code, out = result.returncode, (result.stdout or "") + (result.stderr or "")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "path": str(bridge),
+                "next_step": "无法运行 Node 检查 bridge.js：%s" % exc}
     return {"ok": code == 0, "path": str(bridge),
             "next_step": None if code == 0 else "bridge.js 语法检查失败：%s" % out.strip()[:200]}
 

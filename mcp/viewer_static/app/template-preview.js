@@ -1149,7 +1149,11 @@
         var w = pw - 4, h = ph - 4, s = G.xpsSurvey();
         if (cols * rows === 2) {
           var region = i === 0 ? [270, 310] : [520, 550];
-          s.data.inline.rows = s.data.inline.rows.filter(function (row) { return row[0] >= region[0] && row[0] <= region[1]; });
+          s.data.inline = Object.assign({}, s.data.inline, {
+            rows: s.data.inline.rows.filter(function (row) {
+              return row[0] >= region[0] && row[0] <= region[1];
+            })
+          });
         }
         applyTemplateDefaults(s, template);
         var fragment = localKernel(s), body, source;

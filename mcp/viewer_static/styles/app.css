@@ -419,6 +419,46 @@ body.ai-split-dragging {
   white-space: nowrap;
 }
 
+#status-selection-path {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 3px;
+  max-width: 38%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.status-selection-crumb {
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.status-selection-crumb:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.status-selection-sep,
+.status-selection-count {
+  opacity: 0.7;
+}
+
+#status-selection-hint {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  opacity: 0.72;
+}
+
+#status-selection-path[hidden],
+#status-selection-hint[hidden] {
+  display: none;
+}
+
 #status-doc-info {
   flex: 0 0 auto;
   font-variant-numeric: tabular-nums;

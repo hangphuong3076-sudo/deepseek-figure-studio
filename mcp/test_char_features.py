@@ -884,7 +884,7 @@ console.log(JSON.stringify({applied:res.applied,
 
 
 # ---------------------------------------------------------- R6 返工：栅格化裁切
-# /api/export 走 MuPDF SVG 导入——clip-path/clipPath 在其中不生效，
+# /api/export 走 SVG→PDF 引擎；保留当前 clip-path/clipPath 行为断言，
 # 数据几何必须在生成期数学裁剪。本类把真实导出 PNG 逐像素检查：
 #   1) line_multi 设 xMin/xMax 后，系列色墨迹不得出现在绘图区外；
 #   2) bar 设 yMax 后，柱色墨迹不得出现在绘图区外；

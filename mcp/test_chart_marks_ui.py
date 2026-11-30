@@ -13,8 +13,8 @@
   7) 回归：点图例文字 → 旧系列部件小节；点 x 轴刻度文字 → 「X 轴刻度文字」
      小节，改字号后刻度 font-size 变化；
   8) 「图表外观」边框改「四边方框」→ 轴线 2→4 条；勾网格线 → 出现网格线；
-  9) 向导把 examples/sample.csv 按推荐创建 → chart 宽 ≥ 画布 80%、含映射
-     列名的轴标题文字；
+  9) 向导把 examples/sample.csv 按推荐创建 → 外层 panel 宽 ≥ 画布 80%、含映射
+      列名的轴标题文字；
  10) 悬停散点 → computed stroke 非 none、cursor 为 pointer。
 
 需要 Python playwright + 可用浏览器；不可用时整体 skip。交互一律用
@@ -546,20 +546,34 @@ class ChartMarksUITest(unittest.TestCase):
             const ch = doc && (doc.elements||[]).find(e=>e.type==='chart');
             if(!ch) return null;
             const cv = doc.canvas||{};
+            const panel = (doc.elements||[]).find(e=>e.type==='panel');
             const host=[...document.querySelectorAll('#svg-stage [data-fig-id]')]
               .find(g=>g.getAttribute('data-fig-id')===ch.id);
             const texts = host ? [...host.querySelectorAll('text')]
               .map(t=>(t.textContent||'').trim()).filter(Boolean) : [];
             return { chartW: ch.transform && ch.transform.w,
+                     chartX: ch.transform && ch.transform.x,
+                     panelW: panel && panel.transform && panel.transform.w,
+                     panelX: panel && panel.transform && panel.transform.x,
+                     panelPadding: panel && panel.panelLayout && panel.panelLayout.padding_mm,
                      canvasW: cv.width_mm,
                      map: ch.chart && ch.chart.mapping,
                      texts: texts };
           }
         """)
         self.assertIsNotNone(info, "向导未创建 chart")
-        self.assertGreaterEqual(info["chartW"], info["canvasW"] * 0.8 - 0.01,
-                                "chart 宽 %s < 画布 80%% (%s)" % (
-                                    info["chartW"], info["canvasW"]))
+        if info["panelW"] is not None:
+            self.assertGreaterEqual(info["panelW"], info["canvasW"] * 0.8 - 0.01,
+                                    "panel 宽 %s < 画布 80%% (%s)" % (
+                                        info["panelW"], info["canvasW"]))
+            padding = float(info["panelPadding"] or 0)
+            self.assertAlmostEqual(info["chartW"], info["panelW"] - 2 * padding,
+                                   delta=0.01)
+            self.assertGreaterEqual(info["chartX"], info["panelX"] + padding - 0.01)
+        else:
+            self.assertGreaterEqual(info["chartW"], info["canvasW"] * 0.8 - 0.01,
+                                    "chart 宽 %s < 画布 80%% (%s)" % (
+                                        info["chartW"], info["canvasW"]))
         mapx = (info["map"] or {}).get("x")
         mapy = (info["map"] or {}).get("y")
         self.assertTrue(mapx and mapy, "缺少 x/y 映射")

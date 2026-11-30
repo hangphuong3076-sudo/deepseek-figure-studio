@@ -210,6 +210,37 @@
         return project;
     }
 
+    function restoreProjectBlobs(project) {
+        if (!isObject(project.blobs)) return project;
+        var blobs = project.blobs;
+
+        function restore(value) {
+            if (Array.isArray(value)) return value.map(restore);
+            if (!isObject(value)) return value;
+            var keys = Object.keys(value);
+            if (keys.length === 1 && keys[0] === "$blob" &&
+                typeof value.$blob === "string") {
+                if (!Object.prototype.hasOwnProperty.call(blobs, value.$blob)) {
+                    throw new Error("FigStore.importProjectFile: history blob 缺失");
+                }
+                return cloneJSON(blobs[value.$blob]);
+            }
+            var out = {};
+            keys.forEach(function (key) { out[key] = restore(value[key]); });
+            return out;
+        }
+
+        if (Array.isArray(project.history)) {
+            project.history.forEach(function (entry) {
+                if (isObject(entry) && Array.isArray(entry.ops)) {
+                    entry.ops = restore(entry.ops);
+                }
+            });
+        }
+        delete project.blobs;
+        return project;
+    }
+
     // ------------------------------------------------------------- FigStore API
 
     // Keep one durable replay base in meta. Legacy files are initialized at
@@ -448,6 +479,7 @@
         } catch (err) {
             throw new Error("FigStore.importProjectFile: 工程文件不是有效的 JSON（" + errText(err) + "）");
         }
+        project = restoreProjectBlobs(project);
         project = migrateProject(project);
         if (!isObject(project.doc)) {
             throw new Error("FigStore.importProjectFile: 工程文件缺少 doc 字段");

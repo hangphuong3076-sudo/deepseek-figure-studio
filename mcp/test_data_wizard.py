@@ -411,6 +411,37 @@ const data = %s;
 """ % json.dumps(DATA))
         self.assertTrue(out["ok"])
 
+    def test_inferred_mapping_build_is_cached_for_unchanged_inputs(self):
+        out = run_node(r"""
+const data = %s;
+const rec = FigPresets.recommend(FigData.columnStats(data), {n: 8})
+  .find(r => FigPresets.validateTemplateCapability(r.template_id).ok);
+assert.ok(rec);
+const counts = Object.create(null);
+const wizard = DataWizard.open({
+  filename:'cache.csv', data:data, recommendations:[rec],
+  currentCanvas:global.App.doc.canvas,
+  buildDraft:(templateId, mapping, choice, title) => {
+    const key = templateId + '|' + (title || '');
+    if (mapping == null) counts[key] = (counts[key] || 0) + 1;
+    const opts = {journal_id:null, palette_id:null, title:title || undefined};
+    if (mapping && Object.keys(mapping).length) opts.mapping = mapping;
+    return FigPresets.templateFromStats(templateId, data, opts);
+  },
+  onCreate:() => Promise.resolve(false)
+});
+const key = rec.template_id + '|';
+assert.strictEqual(counts[key], 1);
+wizard.refreshPreview();
+wizard.refreshPreview();
+assert.strictEqual(counts[key], 1, 'same inference inputs should reuse the cached mapping');
+wizard.setTitle('renamed');
+assert.strictEqual(counts[rec.template_id + '|renamed'], 1,
+  'a title change invalidates the inference result');
+console.log(JSON.stringify({ok:true, counts:counts}));
+""" % json.dumps(DATA))
+        self.assertTrue(out["ok"])
+
     def test_mapping_memory_lru(self):
         """c) 映射记忆：同名同表头重开沿用；表头不同不套用；不存画布。"""
         out = run_node(r"""

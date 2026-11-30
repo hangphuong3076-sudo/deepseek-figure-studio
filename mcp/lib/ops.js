@@ -336,12 +336,20 @@
   }
 
   function cloneDoc(obj) {
-    var c;
-    if (typeof structuredClone === "function") {
-      try { c = structuredClone(obj); } catch (e) { c = JSON.parse(JSON.stringify(obj)); }
-    } else {
-      c = JSON.parse(JSON.stringify(obj));
+    var seen = new WeakMap();
+    function copy(value, key) {
+      if (!value || typeof value !== "object") return value;
+      if (key === "inline" && !Array.isArray(value) &&
+          Array.isArray(value.columns) && Array.isArray(value.rows)) return value;
+      if (seen.has(value)) return seen.get(value);
+      var out = Array.isArray(value) ? [] : {};
+      seen.set(value, out);
+      Object.keys(value).forEach(function (name) {
+        out[name] = copy(value[name], name);
+      });
+      return out;
     }
+    var c = copy(obj, "");
     // __snapshots is a runtime cache and must never leak into copies.
     if (c && typeof c === "object" && Object.prototype.hasOwnProperty.call(c, "__snapshots")) {
       try { delete c.__snapshots; } catch (e) { /* ignore */ }
@@ -1615,13 +1623,13 @@
 
     for (var n = 0; n < doc.elements.length; n++) {
       var el = doc.elements[n];
+      if (el.chart) el.chart.paletteId = op.palette_id;
       if (!el.style) continue;
       var role = el.style.role !== undefined ? el.style.role : el.role;
       if (strategy === "byRole" && role != null && typeof GP.roleColor === "function") {
         var rc = GP.roleColor(op.palette_id, role);
         if (rc && isRecolorable(el.style.fill, GP)) {
           el.style.fill = rc;
-          if (el.chart) el.chart.paletteId = op.palette_id;
           continue;
         }
       }
@@ -1632,7 +1640,6 @@
         var nc = mapping[normHex(cur, GP)];
         if (nc) el.style[key] = nc;
       }
-      if (el.chart) el.chart.paletteId = op.palette_id;
     }
     doc.meta = doc.meta || {};
     doc.meta.palette_id = op.palette_id;

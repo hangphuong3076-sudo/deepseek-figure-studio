@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree
 
-import fitz
+import pypdfium2 as pdfium
 from PIL import Image
 
 from py import svg_export
@@ -168,7 +168,7 @@ class DiagramLayoutTests(unittest.TestCase):
         self.assertIn("120x90", label_warning["message"])
         self.assertEqual(self.result["limits"], {"nodes": False, "label": False, "unsafe": False})
 
-    def test_real_svg_pymupdf_text_and_pillow_pixel_decode(self):
+    def test_real_svg_pdfium_text_and_pillow_pixel_decode(self):
         root = ElementTree.fromstring(self.result["svg"])
         texts = {}
         for element in root.iter():
@@ -183,20 +183,31 @@ class DiagramLayoutTests(unittest.TestCase):
         output = Path(temporary.name) / "synthetic-layout.pdf"
         svg_export.export_svg(self.result["svg"], self.result["doc"], str(output), "pdf", dpi=144)
         self.assertGreater(output.stat().st_size, 100)
-        with fitz.open(output) as pdf:
-            self.assertEqual(pdf.page_count, 1)
+        pdf = pdfium.PdfDocument(str(output))
+        try:
+            self.assertEqual(len(pdf), 1)
             page = pdf[0]
-            extracted = "".join(page.get_text().split())
+            extracted = "".join(page.get_textpage().get_text_range().split()).replace("\ufffe", "-")
             self.assertIn(LONG_CJK, extracted)
             self.assertIn(SCIENTIFIC_NAME, extracted)
             self.assertIn(CHEMICAL_ID, extracted)
             label = next(el for el in self.result["doc"]["elements"] if el["id"] == "node-0.label")
             t = label["transform"]
             scale = 72 / 25.4
-            clip = fitz.Rect((t["x"] + 1) * scale, (t["y"] + 1) * scale,
-                             (t["x"] + t["w"] - 1) * scale, (t["y"] + t["h"] - 1) * scale)
-            pix = page.get_pixmap(matrix=fitz.Matrix(3, 3), clip=clip, colorspace=fitz.csRGB)
-            encoded_png = pix.tobytes("png")
+            width_pt, height_pt = page.get_size()
+            x0 = int((t["x"] + 1) * scale * 3)
+            y0 = int((height_pt - t["y"] - t["h"] + 1) * scale * 3)
+            x1 = int((t["x"] + t["w"] - 1) * scale * 3)
+            y1 = int((height_pt - t["y"] - 1) * scale * 3)
+            bitmap = page.render(scale=3, fill_color=(255, 255, 255, 255), rev_byteorder=True)
+            with bitmap.to_pil() as rendered:
+                with rendered.crop((x0, y0, x1, y1)) as crop:
+                    encoded = io.BytesIO()
+                    crop.save(encoded, "PNG")
+                    encoded_png = encoded.getvalue()
+            bitmap.close()
+        finally:
+            pdf.close()
         self.assertTrue(encoded_png.startswith(b"\x89PNG\r\n\x1a\n"))
         with Image.open(io.BytesIO(encoded_png)) as decoded:
             decoded.load()

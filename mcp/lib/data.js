@@ -1190,6 +1190,30 @@
    * parseCSV
    * ==================================================================== */
 
+  var SNIFF_MAX_CHARS = 1024 * 1024;
+  var SNIFF_MAX_LINES = 5000;
+
+  function sniffSample(text) {
+    var charLimit = Math.min(text.length, SNIFF_MAX_CHARS);
+    var lineCount = 0, inQ = false, lastBoundary = 0, i = 0;
+    while (i < charLimit && lineCount < SNIFF_MAX_LINES) {
+      var ch = text.charAt(i);
+      if (ch === '"') {
+        if (inQ && text.charAt(i + 1) === '"') i += 2;
+        else { inQ = !inQ; i += 1; }
+      } else if (!inQ && (ch === "\n" || ch === "\r")) {
+        if (ch === "\r" && text.charAt(i + 1) === "\n") i += 2;
+        else i += 1;
+        lineCount += 1;
+        lastBoundary = i;
+      } else {
+        i += 1;
+      }
+    }
+    if (charLimit === text.length && lineCount < SNIFF_MAX_LINES) return text;
+    return text.slice(0, lastBoundary || charLimit);
+  }
+
   // 候选分隔符是否“自洽”：所有非空行字段数相同且 ≥2
   function delimiterConsistent(text, delim) {
     var rows = splitCSV(text, delim);
@@ -1205,6 +1229,7 @@
   }
 
   function detectDelimiter(text) {
+    text = sniffSample(text);
     var order = [",", ";", "\t"];
     // 有自洽候选时只在自洽者里按原规则（出现次数最多，平手按 , ; \t 顺序）选；
     // 完全没有自洽候选时回退到原来的纯计数规则。
@@ -1324,15 +1349,16 @@
   function sniffNumberFormat(text, opts) {
     opts = opts || {};
     if (typeof text !== "string") throw new Error("sniffNumberFormat：输入必须是字符串");
+    var sample = sniffSample(text);
     var delimiter = opts.delimiter;
     if (delimiter === undefined || delimiter === null || delimiter === "auto") {
-      delimiter = detectDelimiter(text);
+      delimiter = detectDelimiter(sample);
     } else if (delimiter !== "," && delimiter !== ";" && delimiter !== "\t") {
       throw new Error("sniffNumberFormat：delimiter 仅支持 ','、';'、'\\t' 或 \"auto\"");
     }
     var data;
     try {
-      data = readCSV(text, { delimiter: delimiter, header: opts.header !== false },
+      data = readCSV(sample, { delimiter: delimiter, header: opts.header !== false },
         function (cell) { return cell.trim(); });
     } catch (e) {
       return { delimiter: delimiter, suggestion: null, ambiguous: false,
@@ -2034,7 +2060,7 @@
       px(Math.max(1, bottom - pf.y0)) + '"/></clipPath></defs>';
   }
 
-  // ---- 数学裁剪（导出路径不依赖 clip-path：PyMuPDF SVG 导入器忽略
+  // ---- 数学裁剪（导出路径不依赖 clip-path，以兼容不同 SVG 转换器
   // clip-path/clipPath 与嵌套 svg 视口，屏幕端 clip-path 仍保留作兜底）----
   // 绘图区像素矩形：fr 框 + sticks 参考带占据的底部让位。
   function plotClipRect(ctx, fr) {
@@ -2230,7 +2256,7 @@
   }
 
   // ---- 斜线填充（hatch）：线段在生成期即裁剪到矩形内 ----
-  // R6-A：PyMuPDF 不认 clip-path，斜线必须用几何裁剪，保证导出
+  // R6-A：斜线使用几何裁剪，保证导出
   // 与屏幕一致、线不越出柱/形状矩形。hatch ∈ "/" "\\" "x" "." "-" "|"。
   function hatchSvg(ctx, x, y, w, h, hatch, color) {
     if (!hatch || w <= 0 || h <= 0) return "";
@@ -2716,7 +2742,7 @@
       minL = items.length ? legendLabel(items[0]) : "";
       maxL = items.length ? legendLabel(items[items.length - 1]) : "";
     }
-    // R6-E：色标用分段小矩形而非 linearGradient——MuPDF SVG 导入器不支持
+    // R6-E：色标用分段小矩形而非 linearGradient——部分 SVG 转换器不支持
     // 渐变原语，url(#) 填充会退化成黑色。
     var nSeg = 28, segH = h / nSeg;
     // 色条位置：优先贴绘图区右缘；端值标签半宽不得越出画布右缘
@@ -3935,7 +3961,7 @@
       return a.y + (b.y - a.y) * tt;
     }
     var parts = [clipOpenTag(ctx)];
-    // R6-A：数学裁剪——导出（PyMuPDF）不认 clip-path，曲线/填充/标记
+    // R6-A：数学裁剪——曲线/填充/标记
     // 须在生成期落在绘图区内（xMin/xMax 或 yMin/yMax 裁切时尤为关键）。
     var clipR = plotClipRect(ctx, fr);
     var clipActive = true; // R6-A：恒裁剪（clip-path 在导出中不生效）
@@ -4447,7 +4473,7 @@
       if (pts.length) {
         noteGeom(ctx, { t: "line", pts: pts.map(function (p) { return { x: p.px, y: p.py }; }) });
       }
-      // R6-A：数学裁剪——导出（PyMuPDF）不认 clip-path，几何必须在
+      // R6-A：数学裁剪，几何必须在
       // 生成期就落在绘图区内。折线按段 Liang-Barsky 裁切、面积/误差带
       // 按 Sutherland-Hodgman 裁切、标记中心在框外即跳过。
       var clipR = plotClipRect(ctx, fr);
@@ -5136,7 +5162,7 @@
     });
 
     var parts = [clipOpenTag(ctx)];
-    // R6-A：数学裁剪——导出（PyMuPDF）不认 clip-path，框外的点不画
+    // R6-A：数学裁剪，框外的点不画
     var clipR = plotClipRect(ctx, fr);
     var clipActive = true; // R6-A：恒裁剪（clip-path 在导出中不生效）
     var u = ctx.dpi / 72;

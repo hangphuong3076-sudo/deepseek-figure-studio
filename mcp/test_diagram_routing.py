@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree
 
-import fitz
+import ctypes
+import pypdfium2 as pdfium
 
 from py import svg_export
 from test_schematic_mcp import MCP
@@ -225,7 +226,7 @@ console.log(JSON.stringify(result));
         self.assertNotEqual(rotated["middle"], {"x": 0, "y": 0})
         self.assertFalse(any(w["code"] == "CONNECTOR_THROUGH_NODE" for w in self.result["rotated_warnings"]))
 
-    def test_real_svg_pymupdf_glyphs_lines_and_independent_intersection(self):
+    def test_real_svg_pdfium_glyphs_lines_and_independent_intersection(self):
         result = self.result
         doc = result["moved_doc"]
         group = relation_group(result["moved_svg"])
@@ -242,25 +243,45 @@ console.log(JSON.stringify(result));
         with tempfile.TemporaryDirectory(prefix="figure-routing-pdf-") as temporary:
             output = Path(temporary) / "r3-routed.pdf"
             svg_export.export_svg(result["moved_svg"], doc, str(output), "pdf", dpi=144)
-            with fitz.open(output) as pdf:
-                self.assertEqual(pdf.page_count, 1)
+            pdf = pdfium.PdfDocument(str(output))
+            try:
+                self.assertEqual(len(pdf), 1)
                 page = pdf[0]
-                text = " ".join(page.get_text().split())
+                text = " ".join(page.get_textpage().get_text_range().split())
                 for glyph in ("DEMO", "question", "method", "evidence A", "bounded conclusion", "evidence C"):
                     self.assertIn(glyph, text)
-                self.assertEqual(page.get_images(full=True), [])
+                self.assertEqual(list(page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE])), [])
                 scale = 72 / 25.4
-                expected_segments = [(fitz.Point(start[0] * scale, start[1] * scale),
-                                      fitz.Point(end[0] * scale, end[1] * scale))
-                                     for start, end in zip(points, points[1:])]
-                actual_segments = [(item[1], item[2]) for drawing in page.get_drawings()
-                                   for item in drawing["items"] if item[0] == "l"]
+                page_height = page.get_size()[1]
+                expected_segments = [
+                    ((start[0] * scale, page_height - start[1] * scale),
+                     (end[0] * scale, page_height - end[1] * scale))
+                    for start, end in zip(points, points[1:])]
+                actual_segments = []
+                raw = pdfium.raw
+                for path_obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH]):
+                    matrix = path_obj.get_matrix()
+                    previous = None
+                    for index in range(raw.FPDFPath_CountSegments(path_obj)):
+                        segment = raw.FPDFPath_GetPathSegment(path_obj, index)
+                        kind = raw.FPDFPathSegment_GetType(segment)
+                        x, y = ctypes.c_float(), ctypes.c_float()
+                        if not raw.FPDFPathSegment_GetPoint(
+                                segment, ctypes.byref(x), ctypes.byref(y)):
+                            continue
+                        point = matrix.on_point(x.value, y.value)
+                        if kind == raw.FPDF_SEGMENT_MOVETO:
+                            previous = point
+                        elif kind == raw.FPDF_SEGMENT_LINETO and previous is not None:
+                            actual_segments.append((previous, point))
+                            previous = point
                 for expected in expected_segments:
-                    self.assertTrue(any(abs(actual[0].x - expected[0].x) < 0.02 and
-                                         abs(actual[0].y - expected[0].y) < 0.02 and
-                                         abs(actual[1].x - expected[1].x) < 0.02 and
-                                         abs(actual[1].y - expected[1].y) < 0.02
-                                         for actual in actual_segments), expected)
+                    self.assertTrue(any(
+                        all(abs(actual[point][axis] - expected[point][axis]) < 0.02
+                            for point in (0, 1) for axis in (0, 1))
+                        for actual in actual_segments), expected)
+            finally:
+                pdf.close()
 
 
 class RealMCPRepeatTests(unittest.TestCase):

@@ -82,11 +82,15 @@ class ResultBundleTests(unittest.TestCase):
                     self.assertEqual(image.format, fmt)
                     self.assertGreater(image.width, 0)
                     self.assertAlmostEqual(float(image.info["dpi"][0]), 24, delta=0.05)
-            import fitz
-            with fitz.open(output / "figure.pdf") as pdf:
-                self.assertGreaterEqual(pdf.page_count, 1)
-                self.assertTrue(pdf[0].get_text().strip())
-                self.assertAlmostEqual(pdf[0].rect.width, 120 * 72 / 25.4, delta=0.2)
+            import pypdfium2
+            pdf = pypdfium2.PdfDocument(str(output / "figure.pdf"))
+            try:
+                self.assertGreaterEqual(len(pdf), 1)
+                self.assertTrue(pdf[0].get_textpage().get_text_range().strip())
+                box = pdf[0].get_mediabox()
+                self.assertAlmostEqual(box[2] - box[0], 120 * 72 / 25.4, delta=0.2)
+            finally:
+                pdf.close()
             decoded = {item["format"]: item["decoded"] for item in result_json["artifacts"] if item.get("decoded")}
             self.assertEqual(decoded["png"]["mime_type"], "image/png")
             self.assertEqual(decoded["pdf"]["mime_type"], "application/pdf")

@@ -339,12 +339,16 @@ FigData.parseCell(text, numberFormat="plain") -> number | string | null
 //   numberFormat 取值同 parseCSV；plain 与历史 coerceCell 完全一致。
 FigData.detectDelimiter(text) -> "," | ";" | "\t"
 //   分隔符探测：优先「每行字段数一致且≥2」的自洽候选，无自洽才回退纯计数规则。
+//   探测仅使用最多 1 MiB / 5,000 个未引用换行的前缀，并尽量截在完整行边界；
+//   parseCSV 仍解析完整输入。
 FigData.sniffNumberFormat(text, {delimiter="auto", header=true}) -> {
 //   delimiter, suggestion, ambiguous, columns, example }
 //   suggestion ∈ "comma_decimal" | "comma_thousands" | null（ambiguous 时为 null）；
 //   columns 为疑似使用该写法的列名，example 为其中一格原文示例。
 //   约定：只读探测、只提示不自动应用——返回值供调用方决定是否提示用户，
 //   不改变数据本身；是否采用由用户/上层显式决定（如向导「读取方式」）。
+//   大文件只在最多 1 MiB / 5,000 个未引用换行的前缀上探测；引号内换行不截断，
+//   数值判断使用原始单元格拼写。parseCSV 仍解析完整输入，非法选项仍报错。
 FigData.parseJSON(text) -> {columns, rows}      // 支持 [{...}] 或 [[...]]
 FigData.columnStats(data) -> {n_rows, columns: [{name, kind:"numeric"|"categorical"|"datetime"|"text",
     nunique, missing, min, max, mean, isOrderedCandidate, sampleValues}]}
@@ -436,7 +440,7 @@ FigTiff.isAvailable() -> boolean
 
 依赖 DOM（canvas / Blob）。v2/v3 可改用服务端导出，但接口保持一致。
 
-MCP 服务端导出统一从同一内核 SVG 出发：`svg` 直接写盘，`pdf` 与位图交给 `mcp/py/figraster.py::export_svg`，由 **PyMuPDF** 完成矢量 PDF 和栅格化，再由 **Pillow** 编码 PNG/JPEG/TIFF、写尺寸与 DPI 元数据；Pillow 只用于编码/复核，不承担科学数据映射。位图/PDF 导出前置依赖是 PyMuPDF 与 Pillow，本机实测 PyMuPDF `1.27.2.2`；没有 PyMuPDF 时明确报错，不倒退到另一套 Pillow 科学绘图实现。自动检查不替代原始数据真实性、字体显示和逐面板视觉人工校对。
+MCP 服务端导出统一从同一内核 SVG 出发：`svg` 直接写盘，`pdf` 与位图交给 `mcp/py/figraster.py::export_svg`，由 svg2pdf-py 生成矢量 PDF、pypdfium2 栅格化，再由 Pillow 编码 PNG/JPEG/TIFF、写尺寸与 DPI 元数据；Pillow 只用于编码/复核，不承担科学数据映射。位图/PDF 导出前置依赖是 svg2pdf-py、pypdfium2 与 Pillow；缺失时明确报错，不倒退到另一套 Pillow 科学绘图实现。自动检查不替代原始数据真实性、字体显示和逐面板视觉人工校对。
 
 ```js
 FigExport.pixelSize(doc) -> {width, height}            // ceil(mm*dpi/25.4)

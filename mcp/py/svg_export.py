@@ -10,6 +10,7 @@ import math
 import os
 import re
 import tempfile
+import threading
 import urllib.parse
 import xml.etree.ElementTree as ET
 
@@ -51,6 +52,9 @@ _PAINT_ATTRS = frozenset((
 ET.register_namespace("", SVG_NS)
 ET.register_namespace("xlink", XLINK_NS)
 
+_ENGINE_LOCK = threading.Lock()
+_PDF_ENGINE = None
+
 
 class _Budget:
     def __init__(self):
@@ -72,14 +76,24 @@ class _Budget:
             raise ValueError("资源栅格化总像素超过上限 %d" % MAX_TOTAL_RASTER_PIXELS)
 
 
-def _require_fitz():
-    try:
-        import fitz
-    except Exception as exc:
-        raise RuntimeError(
-            "需要可用的 PyMuPDF（fitz）；当前环境不可用，不会回退到旧 Pillow 渲染器"
-        ) from exc
-    return fitz
+def _load_pdf_engine():
+    global _PDF_ENGINE
+    if _PDF_ENGINE is None:
+        with _ENGINE_LOCK:
+            if _PDF_ENGINE is None:
+                try:
+                    import pypdfium2
+                    import svg2pdf_py
+                except Exception as exc:
+                    raise RuntimeError(
+                        "需要安装 svg2pdf-py 与 pypdfium2 才能导出 PDF 或位图"
+                    ) from exc
+                try:
+                    font_database = svg2pdf_py.FontDatabase.system()
+                except Exception as exc:
+                    raise RuntimeError("无法载入系统字体数据库：" + str(exc)) from exc
+                _PDF_ENGINE = (svg2pdf_py, pypdfium2, font_database)
+    return _PDF_ENGINE
 
 
 def _local_name(name):
@@ -333,76 +347,84 @@ def _pixel_size(width_mm, height_mm, dpi, budget=None):
     return width, height
 
 
-def _open_pdf(svg_data, width_mm, height_mm, fitz):
+def _svg2pdf_input(svg_data, width_mm, height_mm):
+    root = _parse_svg(svg_data)
+    root.set("width", "%.10fpx" % (width_mm * 72.0 / MM_PER_INCH))
+    root.set("height", "%.10fpx" % (height_mm * 72.0 / MM_PER_INCH))
+    return ET.tostring(root, encoding="unicode")
+
+
+def _open_pdf(svg_data, width_mm, height_mm):
     expected_width = width_mm * 72.0 / MM_PER_INCH
     expected_height = height_mm * 72.0 / MM_PER_INCH
-    svg_document = fitz.open(stream=svg_data, filetype="svg")
+    svg2pdf_py, pdfium, font_database = _load_pdf_engine()
+    pdf_data = svg2pdf_py.svg_to_pdf(
+        _svg2pdf_input(svg_data, width_mm, height_mm), font_database)
+    pdf = pdfium.PdfDocument(pdf_data)
     try:
-        pdf_data = svg_document.convert_to_pdf()
-    finally:
-        svg_document.close()
-    source = fitz.open(stream=pdf_data, filetype="pdf")
-    if source.page_count != 1:
-        source.close()
-        raise ValueError("SVG 转换结果不是单页 PDF")
-    page = source[0]
-    mismatch = max(abs(page.rect.width - expected_width),
-                   abs(page.rect.height - expected_height))
-    if mismatch > 0.01:
-        if expected_width < 1.0 or expected_height < 1.0:
-            actual = (page.rect.width, page.rect.height)
-            source.close()
+        if len(pdf) != 1:
+            raise ValueError("SVG 转换结果不是单页 PDF")
+        box = pdf[0].get_mediabox()
+        if box is None or len(box) != 4:
+            raise ValueError("PDFium 未返回有效的 PDF MediaBox")
+        actual_width = box[2] - box[0]
+        actual_height = box[3] - box[1]
+        mismatch = max(abs(actual_width - expected_width),
+                       abs(actual_height - expected_height))
+        if mismatch > 0.01:
             raise ValueError(
-                "MuPDF 将小于 1pt 的页面强制改为最小页面，物理尺寸不符："
-                "期望 %.6gpt x %.6gpt，实际 %.6gpt x %.6gpt；已拒绝可能的空白导出" %
-                (expected_width, expected_height, actual[0], actual[1]))
-        exact = fitz.open()
-        try:
-            exact_page = exact.new_page(width=expected_width, height=expected_height)
-            exact_page.show_pdf_page(exact_page.rect, source, 0, keep_proportion=False)
-        except Exception:
-            exact.close()
-            source.close()
-            raise
-        source.close()
-        return exact
-    return source
+                "svg2pdf-py 页面尺寸不符（偏差 %.6gpt，超过 0.01pt）："
+                "期望 %.6gpt x %.6gpt，实际 %.6gpt x %.6gpt" %
+                (mismatch, expected_width, expected_height, actual_width, actual_height))
+        return pdf, pdf_data
+    except Exception:
+        pdf.close()
+        raise
 
 
-def _premultiplied_image(pix):
-    """MuPDF RGBA samples are premultiplied; Pillow's RGBa mode preserves that."""
-    if pix.n != 4:
-        raise ValueError("MuPDF 返回栅格通道异常：期望 4 通道 RGBA，实际 %d" % pix.n)
-    return Image.frombytes("RGBa", (pix.width, pix.height), pix.samples)
+def _pdf_page_rgba(page, scale):
+    bitmap = page.render(scale=scale, fill_color=(255, 255, 255, 0), rev_byteorder=True)
+    try:
+        with bitmap.to_pil() as source:
+            return source.convert("RGBA")
+    finally:
+        bitmap.close()
 
 
-def _pdf_to_rgba(pdf_document, width_mm, height_mm, dpi, fitz):
+def _exact_canvas(image, size):
+    if image.size == size:
+        return image
+    if abs(image.width - size[0]) > 1 or abs(image.height - size[1]) > 1:
+        image.close()
+        raise ValueError("PDFium 返回栅格尺寸异常：期望 %dx%d" % size)
+    canvas = Image.new("RGBA", size, (0, 0, 0, 0))
+    crop = image.crop((0, 0, min(image.width, size[0]), min(image.height, size[1])))
+    try:
+        canvas.paste(crop, (0, 0))
+    finally:
+        crop.close()
+    image.close()
+    return canvas
+
+
+def _pdf_to_rgba(pdf_document, width_mm, height_mm, dpi):
     width, height = _pixel_size(width_mm, height_mm, dpi)
     page = pdf_document[0]
-    scale = dpi / 72.0
-    origin = page.rect.top_left
-    clip = fitz.Rect(origin.x, origin.y,
-                     origin.x + width / scale, origin.y + height / scale)
-    pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale), clip=clip,
-                          colorspace=fitz.csRGB, alpha=True, annots=False)
-    if pix.width != width or pix.height != height:
-        raise ValueError("MuPDF 返回栅格尺寸异常：期望 %dx%d RGBA，实际 %dx%d" % (
-            width, height, pix.width, pix.height))
-    with _premultiplied_image(pix) as premultiplied:
-        return premultiplied.convert("RGBA")
+    return _exact_canvas(_pdf_page_rgba(page, dpi / 72.0), (width, height))
 
 
 _MIN_EMBEDDED_SAMPLES = 16
 
 
-def _embedded_svg_to_png(svg_data, width_mm, height_mm, dpi, budget, fitz):
+def _embedded_svg_to_png(svg_data, width_mm, height_mm, dpi, budget):
     width, height = _pixel_size(width_mm, height_mm, dpi, budget)
-    pdf_document = _open_pdf(svg_data, width_mm, height_mm, fitz)
+    pdf_document, _ = _open_pdf(svg_data, width_mm, height_mm)
     try:
         page = pdf_document[0]
         base_scale = dpi / 72.0
-        exact_width = page.rect.width * base_scale
-        exact_height = page.rect.height * base_scale
+        page_width, page_height = page.get_size()
+        exact_width = page_width * base_scale
+        exact_height = page_height * base_scale
         factor = max(1, int(math.ceil(
             _MIN_EMBEDDED_SAMPLES / max(1e-12, min(exact_width, exact_height)))))
         sample_width = max(1, int(math.ceil(exact_width * factor - 1e-12)))
@@ -411,16 +433,17 @@ def _embedded_svg_to_png(svg_data, width_mm, height_mm, dpi, budget, fitz):
                 or sample_width * sample_height > MAX_OUTPUT_PIXELS:
             raise ValueError("嵌套 SVG 内部采样尺寸超过安全上限")
         budget.add_pixels(sample_width * sample_height)
-        sample_matrix = fitz.Matrix(sample_width / page.rect.width,
-                                    sample_height / page.rect.height)
-        pix = page.get_pixmap(matrix=sample_matrix,
-                              colorspace=fitz.csRGB, alpha=True, annots=False)
-        with _premultiplied_image(pix) as sampled:
-            if sampled.size == (width, height):
-                image = sampled.convert("RGBA")
-            else:
-                with sampled.resize((width, height), Image.LANCZOS) as resized:
-                    image = resized.convert("RGBA")
+        sample_scale = max(sample_width / page_width, sample_height / page_height)
+        sampled = _pdf_page_rgba(page, sample_scale)
+        if sampled.size != (sample_width, sample_height):
+            with sampled.resize((sample_width, sample_height), Image.Resampling.LANCZOS) as resized:
+                sampled.close()
+                sampled = resized.copy()
+        if sampled.size == (width, height):
+            image = sampled
+        else:
+            image = sampled.resize((width, height), Image.Resampling.LANCZOS)
+            sampled.close()
     finally:
         pdf_document.close()
     try:
@@ -435,29 +458,29 @@ def _png_data_url(data):
     return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
 
 
-def _prepare_embedded_svg(data, dpi, depth, budget, fitz):
+def _prepare_embedded_svg(data, dpi, depth, budget):
     root = _parse_svg(data)
     width_mm, height_mm, view_box = _root_geometry(root)
     normalized = _normalize_tree(root, doc=None, view_box=view_box,
                                  transparent=False, dpi=dpi, depth=depth,
-                                 budget=budget, fitz=fitz)
-    return _embedded_svg_to_png(normalized, width_mm, height_mm, dpi, budget, fitz)
+                                 budget=budget)
+    return _embedded_svg_to_png(normalized, width_mm, height_mm, dpi, budget)
 
 
-def _normalize_image_reference(value, dpi, depth, budget, fitz):
+def _normalize_image_reference(value, dpi, depth, budget):
     data, media_type = _decode_data_url(value.strip())
     budget.add_resource(len(data))
     kind = _sniff_format(data, media_type)
     if kind == "svg":
         if depth >= MAX_EMBEDDED_SVG_DEPTH:
             raise ValueError("嵌套 SVG 递归深度超过上限 %d" % MAX_EMBEDDED_SVG_DEPTH)
-        png = _prepare_embedded_svg(data, dpi, depth + 1, budget, fitz)
+        png = _prepare_embedded_svg(data, dpi, depth + 1, budget)
     else:
         png = _raster_to_png(data, budget)
     return _png_data_url(png)
 
 
-def _normalize_tree(root, doc, view_box, transparent, dpi, depth, budget, fitz):
+def _normalize_tree(root, doc, view_box, transparent, dpi, depth, budget):
     _validate_tree(root)
     for element in root.iter():
         if _local_name(element.tag) not in ("image", "feimage"):
@@ -471,7 +494,7 @@ def _normalize_tree(root, doc, view_box, transparent, dpi, depth, budget, fitz):
                 raise ValueError("SVG image 仅允许内嵌 data URL，禁止远程、文件及相对路径引用")
             if value not in normalized_references:
                 normalized_references[value] = _normalize_image_reference(
-                    value, dpi, depth, budget, fitz)
+                    value, dpi, depth, budget)
             element.set(name, normalized_references[value])
     if transparent:
         _remove_canvas_background(root, doc, view_box)
@@ -598,22 +621,21 @@ def export_svg(svg, doc, path, fmt, dpi=300, panel_id=None, transparent=False):
         if transparent and fmt_l != "png":
             raise ValueError("transparent=true 仅支持 PNG；%s 不会静默改为 RGBA/RGB" % fmt_l.upper())
         _validate_panel(doc, panel_id)
-        fitz = _require_fitz()
         root = _parse_svg(svg)
         width_mm, height_mm, view_box = _root_geometry(root)
         budget = _Budget()
         normalized = _normalize_tree(
             root, doc=doc, view_box=view_box, transparent=transparent,
-            dpi=dpi_value, depth=0, budget=budget, fitz=fitz)
+            dpi=dpi_value, depth=0, budget=budget)
         if fmt_l != "pdf":
             _pixel_size(width_mm, height_mm, dpi_value)
-        pdf_document = _open_pdf(normalized, width_mm, height_mm, fitz)
+        pdf_document, pdf_data = _open_pdf(normalized, width_mm, height_mm)
         try:
             if fmt_l == "pdf":
-                output = pdf_document.tobytes(garbage=4, deflate=True)
+                output = pdf_data
                 image = None
             else:
-                image = _pdf_to_rgba(pdf_document, width_mm, height_mm, dpi_value, fitz)
+                image = _pdf_to_rgba(pdf_document, width_mm, height_mm, dpi_value)
         finally:
             pdf_document.close()
         if image is not None:

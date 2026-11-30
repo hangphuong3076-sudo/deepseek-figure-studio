@@ -167,7 +167,7 @@ class AiReviewUiTest(unittest.TestCase):
 
     def test_0_chat_timeout_persists_and_probe_keeps_its_deadline(self):
         ctx, page = self.open_page()
-        self.assertEqual(page.evaluate("Settings.timeoutMs()"), 60000)
+        self.assertEqual(page.evaluate("Settings.timeoutMs()"), 120000)
         self.set_timeout(page, 240)
         page.reload()
         page.wait_for_function("window.Settings && Settings.bridgeMode()")

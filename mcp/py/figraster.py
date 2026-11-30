@@ -8,7 +8,7 @@ Contract:
 
 export_svg 是唯一导出路径：入参 svg 必须是内核 FigRender.toSVG 生成的
 canonical SVG；本模块先做 validate_doc 结构校验，再委托 py/svg_export.py
-（PyMuPDF/fitz）完成 SVG → 矢量 PDF → PNG/JPEG/TIFF。PyMuPDF 缺失是显式
+（svg2pdf-py/pypdfium2）完成 SVG → 矢量 PDF → PNG/JPEG/TIFF。转换器缺失是显式
 错误，绝不回退到任何本地光栅化实现。
 
 历史说明：本模块曾内置一套 Pillow 文档渲染器（render_to_image/export），

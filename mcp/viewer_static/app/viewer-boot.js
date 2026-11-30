@@ -25,6 +25,9 @@
   var HEALTH_URL = "/api/health";
   var DEBOUNCE_MS = 800;          // 实际 doc:changed 发布后等待回写的防抖时长
   var SAVE_TIMEOUT_MS = 10000;    // 单次回写超时
+  var INLINE_BLOB_THRESHOLD = 64 * 1024;
+  var inlineHashCache = new WeakMap();
+  var serverKnownBlobs = new Set();
   var HEALTH_INTERVAL_MS = 15000; // 后端存活轮询间隔
   var HEALTH_TIMEOUT_MS = 5000;   // 单次健康检查超时
   var BACKEND_DOWN_TEXT =
@@ -49,6 +52,7 @@
   var healthFails = 0;            // 连续失败次数；满 2 次才亮横幅（防抖）
   var healthRecheckTimer = null;
   var backendBanner = null;
+  var backendVersionBanner = null;
 
   function has(name) {
     return typeof global[name] !== "undefined" && global[name] !== null;
@@ -125,47 +129,136 @@
   function conflictError(payload) {
     var err = new Error("save_conflict：服务端文档已被其他窗口或外部请求替换");
     err.saveConflict = true;
+    err.status = 409;
     err.payload = payload || null;
     return err;
   }
 
+  function inlineData(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value) &&
+      Array.isArray(value.columns) && Array.isArray(value.rows);
+  }
+
+  async function packDoc(doc, force) {
+    var records = new WeakMap(), blobs = Object.create(null), uploaded = [];
+    var seen = new WeakSet(), encoder = new TextEncoder();
+    async function scan(value) {
+      if (!value || typeof value !== "object" || seen.has(value)) return;
+      seen.add(value);
+      if (Array.isArray(value)) {
+        for (var i = 0; i < value.length; i++) await scan(value[i]);
+        return;
+      }
+      var keys = Object.keys(value);
+      for (var i = 0; i < keys.length; i++) {
+        var key = keys[i], child = value[key];
+        if (key === "inline" && inlineData(child)) {
+          var record = inlineHashCache.get(child);
+          if (!record) {
+            var text = JSON.stringify(child);
+            if (encoder.encode(text).byteLength <= INLINE_BLOB_THRESHOLD) continue;
+            if (!global.crypto || !global.crypto.subtle) {
+              throw new Error("当前浏览器不支持内联数据 SHA-256 保存");
+            }
+            var digest = await global.crypto.subtle.digest("SHA-256", encoder.encode(text));
+            record = {
+              hash: Array.from(new Uint8Array(digest)).map(function (b) {
+                return b.toString(16).padStart(2, "0");
+              }).join(""),
+              text: text
+            };
+            inlineHashCache.set(child, record);
+          }
+          records.set(child, record);
+          if (!serverKnownBlobs.has(record.hash) || force.has(record.hash)) {
+            if (!Object.prototype.hasOwnProperty.call(blobs, record.hash)) {
+              blobs[record.hash] = record.text;
+              uploaded.push(record.hash);
+            }
+          }
+        } else {
+          await scan(child);
+        }
+      }
+    }
+    await scan(doc);
+    var packed = JSON.parse(JSON.stringify(doc, function (key, value) {
+      if (key === "inline" && inlineData(value) && records.has(value)) {
+        return { "$blob": records.get(value).hash };
+      }
+      return value;
+    }));
+    return { doc: packed, blobs: blobs, uploaded: uploaded };
+  }
+
+  function postDocPayload(url, payload, extra, requireToken) {
+    extra = extra || {};
+    var forced = new Set();
+    return (async function () {
+      for (var attempt = 0; attempt < 2; attempt++) {
+        var packed = await packDoc(payload.doc, forced);
+        var requestBody = Object.assign({}, payload, { doc: packed.doc });
+        if (packed.uploaded.length) requestBody.blobs = packed.blobs;
+        var body = JSON.stringify(requestBody);
+        var opts = {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: body
+        };
+        if (extra.keepalive && new TextEncoder().encode(body).byteLength <= 65536) {
+          opts.keepalive = true;
+        }
+        var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        var timer = null;
+        if (ctrl) {
+          opts.signal = ctrl.signal;
+          timer = setTimeout(function () { ctrl.abort(); }, SAVE_TIMEOUT_MS);
+        }
+        var res, j;
+        try {
+          res = await fetch(url, opts);
+          j = await res.json().catch(function () { return {}; });
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+        var missing = res.status === 409 && Array.isArray(j && j.missing_blobs)
+          ? j.missing_blobs : [];
+        if (missing.length && attempt === 0) {
+          missing.forEach(function (hash) {
+            if (typeof hash === "string") {
+              serverKnownBlobs.delete(hash);
+              forced.add(hash);
+            }
+          });
+          continue;
+        }
+        var code = j && (j.error || j.code || j.error_code);
+        var namedConflict = j && (j.save_conflict === true || code === "save_conflict" ||
+          (code && code.code === "save_conflict"));
+        if (res.status === 409 && (namedConflict || !missing.length)) throw conflictError(j);
+        if (!res.ok) {
+          var error = new Error("HTTP " + res.status + (code ? "：" + code : ""));
+          error.status = res.status;
+          throw error;
+        }
+        if (!j || !j.ok) throw new Error(code ? String(code) : "服务端返回异常");
+        if (requireToken && (typeof j.save_token !== "string" || !j.save_token)) {
+          throw new Error("保存响应缺少 save_token，未确认后续保存基准");
+        }
+        packed.uploaded.forEach(function (hash) { serverKnownBlobs.add(hash); });
+        return j;
+      }
+      throw new Error("服务器缺少 blob，重传一次后仍未能保存");
+    })();
+  }
+
   function postDoc(doc, reason, token, extra) {
-    var body = JSON.stringify({
+    return postDocPayload(CURRENT_URL, {
       doc: doc,
       reason: reason || "auto",
       base_token: token === undefined ? null : token,
       client_saved_at: new Date().toISOString()
-    });
-    var opts = {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: body
-    };
-    if (extra && extra.keepalive) opts.keepalive = true;
-    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = null;
-    if (ctrl) {
-      opts.signal = ctrl.signal;
-      timer = setTimeout(function () { ctrl.abort(); }, SAVE_TIMEOUT_MS);
-    }
-    return fetch(CURRENT_URL, opts).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (j) {
-        var code = j && (j.error || j.code || j.error_code);
-        var namedConflict = j && (j.save_conflict === true || code === "save_conflict" ||
-          (code && code.code === "save_conflict"));
-        if (res.status === 409 || namedConflict) throw conflictError(j);
-        if (!res.ok) throw new Error("HTTP " + res.status + (code ? "：" + code : ""));
-        if (!j || !j.ok) throw new Error(code ? String(code) : "服务端返回异常");
-        // 新令牌是下一次条件保存的唯一合法基准；缺失时宁可标脏停下，
-        // 也不能把后续保存降级成无条件的整文档覆盖。
-        if (typeof j.save_token !== "string" || !j.save_token) {
-          throw new Error("保存响应缺少 save_token，未确认后续保存基准");
-        }
-        return j;
-      });
-    }).finally(function () {
-      if (timer) clearTimeout(timer);
-    });
+    }, extra, true);
   }
 
   function scheduleSave(doc, reason) {
@@ -328,6 +421,29 @@
     if (!down) status("后台服务已恢复连接");
   }
 
+  function setBackendVersion(version) {
+    var expected = "";
+    try {
+      expected = new URLSearchParams(global.location.search).get("expect") || "";
+    } catch (e) {}
+    if (!expected || expected === version || typeof document === "undefined" || !document.body) {
+      if (backendVersionBanner) backendVersionBanner.style.display = "none";
+      return;
+    }
+    if (!backendVersionBanner) {
+      backendVersionBanner = document.createElement("div");
+      backendVersionBanner.setAttribute("role", "alert");
+      backendVersionBanner.style.cssText =
+        "position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:10000;" +
+        "max-width:85%;padding:10px 16px;border-radius:8px;background:#92400e;color:#fff;" +
+        "font-size:13px;line-height:1.5;box-shadow:0 2px 10px rgba(0,0,0,.3);";
+      document.body.appendChild(backendVersionBanner);
+    }
+    backendVersionBanner.textContent = "旧版绘图服务 " + (version || "未知版本") +
+      " 正在运行；请关闭此窗口并重启 DSH。";
+    backendVersionBanner.style.display = "block";
+  }
+
   function checkBackendHealth() {
     if (healthInFlight || typeof fetch !== "function") return Promise.resolve();
     if (global.location && global.location.protocol === "file:") {
@@ -346,6 +462,9 @@
         healthFails = 0;
         if (healthRecheckTimer) { clearTimeout(healthRecheckTimer); healthRecheckTimer = null; }
         setBackendDown(false);
+        return res.json().then(function (health) {
+          setBackendVersion(health && health.version);
+        }).catch(function () {});
       } else {
         noteHealthFail();
       }
@@ -438,6 +557,9 @@
     flushBeacon: flushBeacon,
     checkBackendHealth: checkBackendHealth,
     baseToken: function () { return baseToken; },
+    postDocRequest: function (url, payload) {
+      return postDocPayload(url, payload, {}, true);
+    },
     hasConflict: function () { return !!saveConflict; },
     adoptServerDoc: adoptServerDoc
   };

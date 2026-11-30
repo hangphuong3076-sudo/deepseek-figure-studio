@@ -394,31 +394,32 @@
       ext !== 'ods' && ext !== 'numbers';
   }
 
-  function sniffForText(text) {
+  function sniffForText(text, delimiter) {
     try {
       if (global.FigData && typeof global.FigData.sniffNumberFormat === 'function') {
-        return global.FigData.sniffNumberFormat(text, { delimiter: 'auto' });
+        return global.FigData.sniffNumberFormat(text, { delimiter: delimiter || 'auto' });
       }
     } catch (e) { /* sniff 失败不阻断导入 */ }
     return null;
   }
 
   function reparseDelimitedText(rawText, options) {
-    var opts = { delimiter: 'auto', header: true };
-    if (options && options.delimiter && options.delimiter !== 'auto') {
-      opts.delimiter = options.delimiter;
-    }
-    if (options && options.numberFormat && options.numberFormat !== 'plain') {
-      opts.numberFormat = options.numberFormat;
-    }
-    var data = global.FigData.parseCSV(rawText, opts);
     var detected = null;
     try {
       if (global.FigData && typeof global.FigData.detectDelimiter === 'function') {
         detected = global.FigData.detectDelimiter(rawText);
       }
     } catch (e) { /* keep null */ }
-    var hint = sniffForText(rawText);
+    var opts = {
+      delimiter: options && options.delimiter && options.delimiter !== 'auto'
+        ? options.delimiter : (detected || 'auto'),
+      header: true
+    };
+    if (options && options.numberFormat && options.numberFormat !== 'plain') {
+      opts.numberFormat = options.numberFormat;
+    }
+    var data = global.FigData.parseCSV(rawText, opts);
+    var hint = sniffForText(rawText, detected);
     return { data: data, detectedDelimiter: detected, hint: hint };
   }
 
@@ -995,23 +996,19 @@
   function applyDataTable(text, filename, cb, rawBytes) {
     var data, provenance, parseInfo = null;
     try {
-      data = parseTable(text, filename);
-      provenance = sourceInfoForTable(data, filename, rawBytes || null, null, text);
-      // G19：分隔文本来源附带「读取方式」接缝（原始文本 + 嗅探结果）。
       if (isDelimitedTextFile(filename)) {
-        var sniff = sniffForText(text);
-        var det = null;
-        try {
-          if (global.FigData && typeof global.FigData.detectDelimiter === 'function') {
-            det = global.FigData.detectDelimiter(text);
-          }
-        } catch (e) { /* keep null */ }
+        var parsedText = reparseDelimitedText(text, null);
+        data = parsedText.data;
         parseInfo = {
           rawText: text,
-          sniff: sniff,
-          detectedDelimiter: det || (sniff && sniff.delimiter) || null
+          sniff: parsedText.hint,
+          detectedDelimiter: parsedText.detectedDelimiter ||
+            (parsedText.hint && parsedText.hint.delimiter) || null
         };
+      } else {
+        data = parseTable(text, filename);
       }
+      provenance = sourceInfoForTable(data, filename, rawBytes || null, null, text);
     } catch (err) {
       toastError('解析数据失败：' + err.message);
       if (cb) cb(err);

@@ -60,20 +60,23 @@ def patched_sheet(raw, reference, cached_text, cell_type=None):
             payload = old.read(item.filename)
             if item.filename == "xl/worksheets/sheet1.xml":
                 text = payload.decode("utf-8")
-                pattern = r'(<c r="%s"[^>]*>.*?<v>)(.*?)(</v>)' % reference
+                pattern = r'(<c r="%s"[^>]*>)(.*?)(</c>)' % re.escape(reference)
                 match = re.search(pattern, text, re.DOTALL)
                 if not match:
                     raise AssertionError("test fixture lacks formula cell " + reference)
-                cell = match.group(0)
+                opening, body, closing = match.groups()
+                if not re.search(r'<f(?:\s[^>]*)?>.*?</f>', body, re.DOTALL):
+                    raise AssertionError("test fixture cell is not a formula " + reference)
                 if cell_type:
-                    opening = re.match(r'<c r="%s"[^>]*>' % reference, cell).group(0)
-                    replacement = opening[:-1] + ' t="%s">' % cell_type
-                    text = text.replace(opening, replacement, 1)
-                text, count = re.subn(
-                    pattern, lambda m: m.group(1) + cached_text + m.group(3),
-                    text, count=1, flags=re.DOTALL)
-                if count != 1:
+                    if re.search(r'\st="[^"]*"', opening):
+                        opening = re.sub(r'\st="[^"]*"', ' t="%s"' % cell_type, opening, count=1)
+                    else:
+                        opening = opening[:-1] + ' t="%s">' % cell_type
+                value = re.search(r'<v\s*/>|<v[^>]*>.*?</v>', body, re.DOTALL)
+                if not value:
                     raise AssertionError("failed to patch formula cache")
+                body = body[:value.start()] + "<v>%s</v>" % cached_text + body[value.end():]
+                text = text[:match.start()] + opening + body + closing + text[match.end():]
                 payload = text.encode("utf-8")
                 changed = True
             new.writestr(item, payload)

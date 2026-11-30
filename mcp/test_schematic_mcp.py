@@ -15,7 +15,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import fitz
+import pypdfium2 as pdfium
 from PIL import Image
 
 MCP_DIR = Path(__file__).resolve().parent
@@ -222,9 +222,12 @@ class SchematicMCPTests(unittest.TestCase):
                 with Image.open(path) as image:
                     image.verify()
             elif fmt == "pdf":
-                with fitz.open(path) as pdf:
-                    self.assertEqual(pdf.page_count, 1)
-                    self.assertIn("DEMO", pdf[0].get_text())
+                pdf = pdfium.PdfDocument(str(path))
+                try:
+                    self.assertEqual(len(pdf), 1)
+                    self.assertIn("DEMO", "".join(pdf[0].get_textpage().get_text_range().split()))
+                finally:
+                    pdf.close()
         source = Path(self.tmp.name) / "DEMO-source.txt"
         source.write_text("Synthetic DEMO narrative, not a paper.\n", encoding="utf-8")
         bundle = self.mcp.call("figure_export_bundle", {

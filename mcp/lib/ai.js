@@ -248,9 +248,22 @@
   // 图表结构摘要（R01/R03 图表上下文）：chartType、mapping、axes、
   // characterization 当前值、可用列名与缺失计数、统计声明状态。
   // 只输出元数据与计数，绝不包含原始数据行。
+  function hasInlineChartRows(chart) {
+    var inline = chart && chart.data && chart.data.inline;
+    var rows = Array.isArray(inline) ? inline
+      : (inline && Array.isArray(inline.rows) ? inline.rows : []);
+    return rows.length > 0;
+  }
+
+  function emptyChartSlotLine(el) {
+    return "### " + el.id +
+      "（空图位：尚未放入图表，没有曲线、数据或系列；不要对它改系列样式）";
+  }
+
   function chartContextLines(el) {
     var c = el.chart;
-    if (!c || typeof c !== "object") return null;
+    if (!c || typeof c !== "object") return emptyChartSlotLine(el);
+    if (!c.chartType || !hasInlineChartRows(c)) return emptyChartSlotLine(el);
     var lines = ["### " + el.id + "（" + (c.chartType || "未知图型") + "）"];
     if (c.mapping && Object.keys(c.mapping).length) {
       lines.push("- mapping: " + JSON.stringify(c.mapping));
@@ -337,6 +350,9 @@
       // （仅 id 与图型），不发送整图细节。
       if (picked.length) scoped = picked;
       else return charts.slice(0, 8).map(function (el) {
+        if (!el.chart || !el.chart.chartType || !hasInlineChartRows(el.chart)) {
+          return emptyChartSlotLine(el);
+        }
         return "- " + el.id + "（" + ((el.chart && el.chart.chartType) || "?") +
           "；未选中，如需修改请在指令中写该 chart id）";
       }).join("\n");
@@ -354,16 +370,96 @@
     var els = (doc && doc.elements) || [];
     if (!els.length) return "（当前文档没有元素）";
     var byId = elementMap(doc);
+    var indexById = {};
+    var children = {};
+    var roots = [];
+    els.forEach(function (el, index) {
+      if (!el || !el.id) return;
+      indexById[el.id] = index;
+      if (el.parent_id && byId[el.parent_id] && el.parent_id !== el.id) {
+        (children[el.parent_id] || (children[el.parent_id] = [])).push(el);
+      } else {
+        roots.push(el);
+      }
+    });
+    function typeRank(el) {
+      return el.type === "text" ? 0 : el.type === "line" ? 1 :
+        el.type === "path" ? 2 : 3;
+    }
+    function orderedElements() {
+      var out = [], seen = {};
+      function visit(el) {
+        if (!el || !el.id || seen[el.id]) return;
+        seen[el.id] = true;
+        out.push(el);
+        var kids = (children[el.id] || []).slice().sort(function (a, b) {
+          return typeRank(a) - typeRank(b) || indexById[a.id] - indexById[b.id];
+        });
+        kids.forEach(visit);
+      }
+      roots.forEach(visit);
+      els.forEach(visit);
+      return out;
+    }
     var lines = ["| id | type | name | bbox_mm(x,y,w,h) | text/说明 |", "|---|---|---|---|---|"];
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i];
+    var ordered = orderedElements();
+    for (var i = 0; i < ordered.length; i++) {
+      var el = ordered[i];
       if (!el || !el.id) continue;
       var b = elementBbox(el, byId, {});
       var bbox = b ? round1(b.x) + "," + round1(b.y) + "," + round1(b.w) + "," + round1(b.h) : "-";
       var desc = el.type === "text" ? cell(el.text, 24) : cell(el.name || (el.chart && el.chart.chartType) || "", 24);
-      lines.push("| " + el.id + " | " + el.type + " | " + cell(el.name, 16) + " | " + bbox + " | " + desc + (el.style && el.style.strokeWidthPt != null ? " 描边 " + el.style.strokeWidthPt + "pt" : "") + (el.parent_id ? " 父组 " + el.parent_id : "") + " |");
+      var styleFacts = "";
+      if (el.type !== "chart" && el.style) {
+        var stroke = el.style.stroke == null ? "" : String(el.style.stroke).trim();
+        var fill = el.style.fill == null ? "" : String(el.style.fill).trim();
+        if (stroke && stroke.toLowerCase() !== "none") {
+          styleFacts += " 描边 " + cell(stroke, 24);
+        }
+        if (fill && fill.toLowerCase() !== "none" && fill.toLowerCase() !== "transparent") {
+          styleFacts += " 填充 " + cell(fill, 24);
+        }
+        if (el.type === "text" && el.style.fontSizePt != null) {
+          styleFacts += " 字号 " + cell(el.style.fontSizePt, 12) + "pt";
+        }
+        var weight = el.style.fontWeight;
+        var numericWeight = Number(weight);
+        if (el.type === "text" && (String(weight).toLowerCase() === "bold" ||
+            (weight != null && weight !== "" && isFinite(numericWeight) && numericWeight >= 600))) {
+          styleFacts += " 粗体";
+        }
+      }
+      var strokeWidthFact = el.style && el.style.strokeWidthPt != null
+        ? " 描边 " + el.style.strokeWidthPt + "pt" : "";
+      lines.push("| " + el.id + " | " + el.type + " | " + cell(el.name, 16) + " | " + bbox + " | " +
+        desc + styleFacts + strokeWidthFact + (el.parent_id ? " 父组 " + el.parent_id : "") + " |");
     }
     return lines.join("\n");
+  }
+
+  function textStyleTargetProblem(doc, ops) {
+    var props = {
+      fontSizePt: true, fontWeight: true, fontStyle: true, fontFamily: true,
+      textAlign: true, lineHeight: true
+    };
+    var byId = elementMap(doc);
+    for (var i = 0; Array.isArray(ops) && i < ops.length; i++) {
+      var op = ops[i], style = op && op.style;
+      if (!op || op.op !== "set_style" || !isObj(style)) continue;
+      var keys = Object.keys(style);
+      if (!keys.length || !keys.every(function (key) { return !!props[key]; })) continue;
+      var targets = Array.isArray(op.targets) ? op.targets : [op.targets];
+      for (var j = 0; j < targets.length; j++) {
+        var id = typeof targets[j] === "string" ? targets[j]
+          : (targets[j] && typeof targets[j].id === "string" ? targets[j].id : null);
+        var el = id && byId[id];
+        if (el && el.type !== "text") {
+          return id + " 是 " + el.type +
+            "，字号/字体属性只对文字元素有效；请改为对应的文字元素 id";
+        }
+      }
+    }
+    return null;
   }
 
   function renderAnchorTable(anchors) {
@@ -457,13 +553,13 @@
     var parts = [
       "你是科研绘图编辑器里的助手，和用户一起改进当前这张图。你有两种能力：用中文回答问题；提出可以直接执行的修改方案（EditOp）。",
       "工作方式：",
-      "1. 用户只是提问或讨论时，正常回答，ops 留空数组。",
+      "1. 用户只是提问或讨论时，正常回答，ops 留空数组。对“适不适合/够不够好/有没有问题/能不能投某刊”等判断或评价问题，先直接回答并列出具体建议，ops 留空，在末尾询问是否需要生成修改方案；只有用户要求修改，或问“怎么改/帮我优化/给点建议”时才给 ops。",
       "2. 用户要求修改，或者问“怎么改更好”“给点建议”“帮我优化”这类问题时，必须给出具体修改方案：reply 里用编号列表逐条说明改什么、改成多少、为什么；ops 里放能实现这些修改的 EditOp，与 reply 的条目一一对应。数值要具体（例如“坐标轴标题字号 7pt 改为 8pt”），不要只说“适当调大”。",
       "3. 现有操作做不到的建议，在 reply 里单独列为“需要你手动处理”并说明原因，不要为它编造 op。",
       "4. 你不能直接改图。所有修改都要等用户点“同意并修改”后才执行，所以不要说“已修改”“已完成”，要说“我建议”。",
       "5. 下面“当前实际渲染样式”一行给出的就是图上现在生效的字号、线宽、刻度方向、边框、颜色等（未单独设置的项已按默认值列出）。请据此分析，不要说看不到这些设置。",
       "6. 你看到的是结构化文档和样式数值，不是渲染后的像素，也没有原始数据行。不要编造数据、显著性、样本量；不要评价科学结论是否成立；不要宣称符合某期刊的投稿要求。确实涉及这些时用一句话说明边界即可，不要每次回答都重复。",
-      "7. 只修改用户提到的或与问题直接相关的对象；用户选中了对象或用 @锚点 指定了对象时，优先只改这些对象。不改图表类型，不改原始数据。",
+      "7. 只修改用户提到的或与问题直接相关的对象；用户选中了对象或用 @锚点 指定了对象时，优先只改这些对象。不改图表类型，不改原始数据。当描述可能对应多个对象（如不同面板中的两条红曲线、两个 x 轴）时，在 reply 中列出候选项（元素 id + 所属面板或可见文字），只修改最可能的一项并说明理由；若无法可靠判断，请用户用锚点标记。",
       opHelpLines(doc, selection),
       "当前文档元素清单：",
       renderElementTable(doc),
@@ -540,6 +636,8 @@
       var errs = [];
       var prob = opsProblem(ops);
       if (prob) { errs.push(prob); return errs; }
+      var textTargetProblem = textStyleTargetProblem(doc, ops);
+      if (textTargetProblem) errs.push(textTargetProblem);
       if (ops.length && global.FigOps && typeof global.FigOps.validateAll === "function") {
         try {
           var v = global.FigOps.validateAll(ops, doc);
@@ -557,7 +655,7 @@
       var parsed;
       try { parsed = extractJSON(text); } catch (e) {
         if (typeof text === "string" && text.trim()) {
-          return { reply: text.trim(), ops: [], parsedOk: false };
+          return { reply: text.trim(), ops: [], parsedOk: false, parseError: e.message };
         }
         throw e;
       }
@@ -568,13 +666,13 @@
         return { reply: "", ops: probArr ? null : arr, rawOps: arr, parsedOk: true, noReply: true };
       }
       if (!isObj(parsed)) {
-        throw new Error("模型返回结构异常：缺少 reply");
+        return { reply: "", ops: [], parsedOk: false, parseError: "模型返回结构异常：缺少 reply" };
       }
       var reply = parsed.reply;
       if (typeof reply !== "string" || !reply.trim()) reply = parsed.explanation;
       if (typeof reply !== "string" || !reply.trim()) reply = parsed.text;
       if (typeof reply !== "string" || !reply.trim()) {
-        throw new Error("模型返回结构异常：缺少 reply");
+        return { reply: "", ops: [], parsedOk: false, parseError: "模型返回结构异常：缺少 reply" };
       }
       var ops = Array.isArray(parsed.ops) ? parsed.ops : [];
       return { reply: reply, ops: ops, rawOps: parsed.ops, parsedOk: true };
@@ -582,17 +680,52 @@
 
     var res = await FigAI.chat(messages, { json: true });
     var first = parseAssist(res.text);
-    var ops = first.ops;
+    var repairedJson = false;
+    if (!first.parsedOk && looksLikeJSONAttempt(res.text)) {
+      var repairMsgs = messages.concat([
+        { role: "assistant", content: String(res.text).slice(0, 8000) },
+        { role: "user", content: "上一条输出不是有效 JSON（解析错误：" +
+          (first.parseError || "未知错误") + "）。请只输出修正后的 JSON 对象 " +
+          "{\"reply\":\"...\",\"ops\":[...]}，不要输出解释或 Markdown 代码围栏。" }
+      ]);
+      res = await FigAI.chat(repairMsgs, { json: true });
+      first = parseAssist(res.text);
+      if (!first.parsedOk) {
+        return {
+          reply: "模型返回的 JSON 格式无法修复，未生成修改方案。",
+          ops: [],
+          ops_error: first.parseError || "模型输出不是有效 JSON",
+          mode: "model",
+          repaired: true
+        };
+      }
+      repairedJson = true;
+    }
+    var ops = normalizeDashAliases(first.ops, doc);
     if (ops === null || ops === undefined) ops = [];
 
     // 纯文本 / 无 ops：直接返回
     if (!first.parsedOk || !ops.length) {
-      return { reply: first.reply, ops: [], mode: "model" };
+      var noOpsResult = { reply: first.reply, ops: [], mode: "model" };
+      if (repairedJson) noOpsResult.repaired = true;
+      return noOpsResult;
     }
 
     var errs = opsErrors(ops);
     if (!errs.length) {
-      return { reply: first.reply, ops: ops, mode: "model" };
+      var validResult = { reply: first.reply, ops: ops, mode: "model" };
+      if (repairedJson) validResult.repaired = true;
+      return validResult;
+    }
+
+    if (repairedJson) {
+      return {
+        reply: first.reply,
+        ops: [],
+        ops_error: errs.join("；"),
+        mode: "model",
+        repaired: true
+      };
     }
 
     // 校验失败 → 追加两条消息重试一次
@@ -610,7 +743,7 @@
     } catch (e2) {
       second = { reply: first.reply, ops: null, parsedOk: false };
     }
-    var ops2 = (second && second.ops) || [];
+    var ops2 = normalizeDashAliases((second && second.ops) || [], doc);
     if (second && second.parsedOk && ops2.length) {
       var errs2 = opsErrors(ops2);
       if (!errs2.length) {
@@ -810,7 +943,8 @@
       .replace(/^```(?:json)?\s*/i, "")
       .replace(/```\s*$/, "")
       .trim();
-    try { return JSON.parse(s); } catch (e) { /* fall through */ }
+    var parseError;
+    try { return JSON.parse(s); } catch (e) { parseError = e; }
     var o = s.indexOf("{");
     var p = s.lastIndexOf("}");
     var a = s.indexOf("[");
@@ -819,9 +953,187 @@
     if (a >= 0 && b > a && (o < 0 || a < o)) cand = s.slice(a, b + 1);
     else if (o >= 0 && p > o) cand = s.slice(o, p + 1);
     if (cand) {
-      try { return JSON.parse(cand); } catch (e2) { /* fall through */ }
+      try { return JSON.parse(cand); } catch (e2) { parseError = e2; }
     }
-    throw new Error("AI 返回内容不是有效 JSON");
+    var repairInput = cand || (o >= 0 ? s.slice(o) : a >= 0 ? s.slice(a) : s);
+    var repairedCandidate = repairJSONCandidate(repairInput);
+    try {
+      return JSON.parse(repairedCandidate);
+    } catch (e3) {
+      parseError = e3;
+    }
+    var deletionResult = parseAfterDeletingCloser(repairInput, parseError, 60);
+    if (deletionResult.found) return deletionResult.value;
+    deletionResult = parseAfterDeletingCloser(
+      repairedCandidate, parseError, 60 - deletionResult.attempts);
+    if (deletionResult.found) return deletionResult.value;
+    throw new Error("AI 返回内容不是有效 JSON" +
+      (parseError && parseError.message ? "：" + parseError.message : ""));
+  }
+
+  function parseAfterDeletingCloser(text, error, limit) {
+    var positions = [];
+    var inString = false, escaped = false;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === "\"") inString = false;
+      } else if (ch === "\"") inString = true;
+      else if (ch === "}" || ch === "]") positions.push(i);
+    }
+    var match = /position\s+(\d+)/i.exec(error && error.message || "");
+    var errorPosition = match ? Number(match[1]) : text.length;
+    positions.sort(function (a, b) {
+      var aBefore = a <= errorPosition, bBefore = b <= errorPosition;
+      if (aBefore !== bBefore) return aBefore ? -1 : 1;
+      return aBefore ? b - a : a - b;
+    });
+    var attempts = 0;
+    for (var n = 0; n < Math.min(limit, positions.length); n++) {
+      var candidate = text.slice(0, positions[n]) + text.slice(positions[n] + 1);
+      attempts++;
+      try { return { found: true, value: JSON.parse(candidate) }; } catch (e) {}
+      try { return { found: true, value: JSON.parse(repairJSONCandidate(candidate)) }; } catch (e2) {}
+    }
+    return { found: false, attempts: attempts };
+  }
+
+  function repairJSONCandidate(text) {
+    var out = "";
+    var stack = [];
+    var inString = false;
+    var escaped = false;
+    function appendCloser(ch) {
+      var end = out.length - 1;
+      while (end >= 0 && /\s/.test(out.charAt(end))) end--;
+      if (end >= 0 && out.charAt(end) === ",") {
+        out = out.slice(0, end) + out.slice(end + 1);
+      }
+      out += ch;
+    }
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (inString) {
+        out += ch;
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === "\"") inString = false;
+        continue;
+      }
+      if (ch === "\"") {
+        inString = true;
+        out += ch;
+      } else if (ch === "，") {
+        out += ",";
+      } else if (ch === "：") {
+        out += ":";
+      } else if (ch === "{" || ch === "[") {
+        stack.push(ch);
+        out += ch;
+      } else if (ch === "}" || ch === "]") {
+        var expected = ch === "}" ? "{" : "[";
+        if (stack[stack.length - 1] === expected) {
+          stack.pop();
+          appendCloser(ch);
+        }
+      } else {
+        out += ch;
+      }
+    }
+    while (stack.length) {
+      appendCloser(stack.pop() === "{" ? "}" : "]");
+    }
+    return out;
+  }
+
+  function looksLikeJSONAttempt(text) {
+    if (typeof text !== "string") return false;
+    var s = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+    return s.charAt(0) === "{" || /"ops"\s*:/.test(s);
+  }
+
+  function normalizeDashAliases(ops, doc) {
+    if (!Array.isArray(ops)) return ops;
+    var pattern = { dashed: "4 2", "--": "4 2", "- -": "4 2", 虚线: "4 2",
+      dotted: "1 2", ":": "1 2", "..": "1 2", "...": "1 2", 点线: "1 2",
+      dashdot: "4 2 1 2", "dash-dot": "4 2 1 2", "-.": "4 2 1 2",
+      "-.-": "4 2 1 2", 点划线: "4 2 1 2" };
+    var cycle = { dashed: "dash", "--": "dash", "- -": "dash", 虚线: "dash",
+      dotted: "dot", ":": "dot", "..": "dot", "...": "dot", 点线: "dot",
+      "dash-dot": "dashdot", "-.": "dashdot", "-.-": "dashdot", 点划线: "dashdot",
+      "4 2": "dash", "1 2": "dot", "4 2 1 2": "dashdot" };
+    function normalize(value, aliases, solid) {
+      if (typeof value !== "string") return value;
+      var key = value.trim().toLowerCase();
+      if (key === "solid") return solid;
+      return Object.prototype.hasOwnProperty.call(aliases, key) ? aliases[key] : value;
+    }
+    function cloneStyle(style) {
+      if (!isObj(style) || !Object.prototype.hasOwnProperty.call(style, "dash")) return style;
+      var copy = Object.assign({}, style);
+      copy.dash = normalize(copy.dash, pattern, null);
+      return copy;
+    }
+    var normalized = [];
+    ops.forEach(function (op) {
+      if (!isObj(op)) { normalized.push(op); return; }
+      var copy = Object.assign({}, op);
+      if (isObj(op.style)) copy.style = cloneStyle(op.style);
+      if (isObj(op.properties) && isObj(op.properties.presentation)) {
+        copy.properties = Object.assign({}, op.properties);
+        var pres = Object.assign({}, op.properties.presentation);
+        if (isObj(pres.series)) {
+          pres.series = Object.assign({}, pres.series);
+          Object.keys(pres.series).forEach(function (key) {
+            pres.series[key] = cloneStyle(pres.series[key]);
+          });
+        }
+        if (isObj(pres.plot) && Array.isArray(pres.plot.dashCycle)) {
+          pres.plot = Object.assign({}, pres.plot);
+          pres.plot.dashCycle = pres.plot.dashCycle.map(function (value) {
+            return normalize(value, cycle, "solid");
+          });
+        }
+        copy.properties.presentation = pres;
+      }
+      var colors = copy.properties && copy.properties.presentation &&
+        copy.properties.presentation.plot && copy.properties.presentation.plot.seriesColors;
+      if (Array.isArray(colors) && global.FigData &&
+          typeof global.FigData.seriesIdentity === "function" && doc &&
+          Array.isArray(doc.elements) && Array.isArray(copy.targets)) {
+        var targets = copy.targets.map(function (id) {
+          return doc.elements.find(function (el) {
+            return el && el.id === id && el.type === "chart" && isObj(el.chart);
+          });
+        }).filter(Boolean);
+        if (targets.length && targets.length === copy.targets.length) {
+          targets.forEach(function (chartElement) {
+            var identities;
+            try { identities = global.FigData.seriesIdentity(chartElement.chart); } catch (e) { identities = []; }
+            if (!Array.isArray(identities)) identities = [];
+            var props = Object.assign({}, copy.properties);
+            var nextPres = Object.assign({}, copy.properties.presentation);
+            var plot = Object.assign({}, nextPres.plot);
+            delete plot.seriesColors;
+            nextPres.plot = plot;
+            nextPres.series = Object.assign({}, nextPres.series || {});
+            (identities || []).slice(0, Math.min(identities.length, colors.length))
+              .forEach(function (identity, index) {
+              if (!identity || typeof identity.key !== "string") return;
+              nextPres.series[identity.key] = Object.assign(
+                {}, nextPres.series[identity.key] || {}, { stroke: colors[index] });
+            });
+            props.presentation = nextPres;
+            normalized.push(Object.assign({}, copy, { targets: [chartElement.id], properties: props }));
+          });
+          return;
+        }
+      }
+      normalized.push(copy);
+    });
+    return normalized;
   }
 
   function firstArrayValue(obj) {
@@ -908,7 +1220,10 @@
       return fallback(err && err.message ? err.message : String(err), "request");
     }
     var first = parseOpsOutput(res.text);
-    if (!first.problem) return { ops: first.ops, explanation: first.explanation, mode: "model" };
+    if (!first.problem) first.problem = textStyleTargetProblem(opts.doc, first.ops);
+    if (!first.problem) return {
+      ops: normalizeDashAliases(first.ops, opts.doc), explanation: first.explanation, mode: "model"
+    };
     try {
       var repairMessages = messages.concat([
         { role: "assistant", content: String(res.text).slice(0, 8000) },
@@ -917,8 +1232,9 @@
       ]);
       var repairRes = await FigAI.chat(repairMessages, { json: true });
       var second = parseOpsOutput(repairRes.text);
+      if (!second.problem) second.problem = textStyleTargetProblem(opts.doc, second.ops);
       if (!second.problem) {
-        return { ops: second.ops, explanation: second.explanation, mode: "model",
+        return { ops: normalizeDashAliases(second.ops, opts.doc), explanation: second.explanation, mode: "model",
           repaired: true, first_problem: first.problem };
       }
       return fallback("模型输出未通过操作格式校验（" + first.problem + "；自我修正一次后仍不合法：" + second.problem + "）", "validate");

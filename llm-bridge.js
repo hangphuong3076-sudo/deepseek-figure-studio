@@ -13,6 +13,7 @@
  * 只在 ctx.llm 存在且 startViewer 未关闭时启动；端口由 config.llmBridgePort 指定。
  */
 import http from 'node:http'
+import { log as hostLog } from './host-log.js'
 
 const LLM_PROGRESS_MAX = 64
 const llmProgress = new Map()
@@ -67,7 +68,7 @@ export function closeLlmBridge() {
 export function startLlmBridge(ctx, config, deps) {
   const llm = ctx && ctx.llm
   const callLlm = deps && deps.callLlm
-  if (!llm || typeof callLlm !== 'function') return
+  if (!llm || typeof callLlm !== 'function') return null
   const hasImage = deps.hasImage || (() => false)
   const imageErr = deps.imageErr || '图像消息不支持'
   const port = config.llmBridgePort || 8771
@@ -100,6 +101,23 @@ export function startLlmBridge(ctx, config, deps) {
       return
     }
     if (req.method === 'POST' && (req.url === '/chat' || req.url === '/chat/')) {
+      const chatStarted = Date.now()
+      let requestId = ''
+      let route = null
+      let chatLogged = false
+      const finishChat = (status, finishKind, error = null) => {
+        if (chatLogged) return
+        chatLogged = true
+        hostLog('bridge.chat', {
+          request_id: requestId || null,
+          provider: route && route.provider,
+          model: route && route.model,
+          latency_ms: Date.now() - chatStarted,
+          http_status: status,
+          finish_kind: finishKind,
+          error
+        })
+      }
       let raw = ''
       let size = 0
       let overflow = false
@@ -112,6 +130,7 @@ export function startLlmBridge(ctx, config, deps) {
           // 立即回 413；overflow 后 data 回调直接 return，停止累积（停止读取语义）。
           res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' })
           res.end(JSON.stringify({ error: '请求体超过 16 MiB 上限' }))
+          finishChat(413, 'oversized', '请求体超过 16 MiB 上限')
           return
         }
         raw += c
@@ -119,7 +138,6 @@ export function startLlmBridge(ctx, config, deps) {
       req.on('end', async () => {
         if (overflow) return
         let messages = []
-        let requestId = ''
         try {
           const body = raw ? JSON.parse(raw) : {}
           messages = Array.isArray(body.messages) ? body.messages : []
@@ -138,10 +156,12 @@ export function startLlmBridge(ctx, config, deps) {
           } catch { /* 连接已关闭 */ }
         }
         if (!messages.length) {
+          finishChat(400, 'invalid', 'messages 不能为空')
           send(400, { error: 'messages 不能为空' })
           return
         }
         if (hasImage(messages)) {
+          finishChat(415, 'unsupported', imageErr)
           send(415, { error: imageErr })
           return
         }
@@ -178,14 +198,19 @@ export function startLlmBridge(ctx, config, deps) {
           }
         }
         try {
-          const text = await callLlm(ctx, messages, config, progress)
+          const text = await callLlm(ctx, messages, config, progress, (selected) => {
+            route = selected
+          })
           if (text == null) {
             if (progress) progress.fail(new Error('ctx.llm 未命中或返回为空'))
+            finishChat(502, 'empty', 'ctx.llm 未命中或返回为空')
             send(502, { error: 'DSH 模型连接不可用（ctx.llm 未命中或返回为空）' })
             return
           }
+          finishChat(200, 'success')
           send(200, { choices: [{ message: { content: text } }] })
         } catch (err) {
+          finishChat(502, 'error', err && err.message ? err.message : String(err))
           send(502, { error: err && err.message ? err.message : String(err) })
         }
       })
@@ -196,13 +221,25 @@ export function startLlmBridge(ctx, config, deps) {
   })
   // 立即把 URL 暴露给 spawnServer（在 listen 完成前也可，真实 /chat 请求发生在桥就绪之后）。
   llmBridgeUrl = 'http://127.0.0.1:' + port
-  server.on('error', (err) => {
-    console.error('[dsh-figure-studio] llm 桥启动失败：', err && err.message)
-    if (llmBridgeServer === server) llmBridgeServer = null
-    llmBridgeUrl = ''
-  })
-  server.listen(port, '127.0.0.1', () => {
-    llmBridgeServer = server
-    ctx.logger?.info?.('[dsh-figure-studio] llm 桥已启动：%s（窗口 AI 面板零 key 复用 DSH DeepSeek）', llmBridgeUrl)
+  return new Promise((resolve) => {
+    let settled = false
+    const settle = (value) => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    server.on('error', (err) => {
+      hostLog('bridge.listen.failed', { port, error: err && err.message })
+      console.error('[dsh-figure-studio] llm 桥启动失败：', err && err.message)
+      if (llmBridgeServer === server) llmBridgeServer = null
+      llmBridgeUrl = ''
+      settle(false)
+    })
+    server.listen(port, '127.0.0.1', () => {
+      llmBridgeServer = server
+      hostLog('bridge.listen.ok', { port })
+      ctx.logger?.info?.('[dsh-figure-studio] llm 桥已启动：%s（窗口 AI 面板零 key 复用 DSH DeepSeek）', llmBridgeUrl)
+      settle(true)
+    })
   })
 }

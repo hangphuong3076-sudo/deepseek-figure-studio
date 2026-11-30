@@ -88,6 +88,19 @@
   var App = {
     doc: null,
     selectionSet: new Set(),
+    log: function (event, fields) {
+      try {
+        if (typeof event !== "string" || !/^[a-z0-9_.]{1,64}$/.test(event) ||
+            typeof global.fetch !== "function") return;
+        var request = global.fetch("/api/client-log", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ event: event, fields: fields || {} }),
+          keepalive: true
+        });
+        if (request && typeof request.catch === "function") request.catch(function () {});
+      } catch (e) {}
+    },
 
     ui: {
       tool: "select",
@@ -347,4 +360,25 @@
   };
 
   global.App = App;
+
+  function logReady() {
+    try {
+      var nav = global.performance &&
+        global.performance.getEntriesByType("navigation")[0];
+      App.log("app.ready", {
+        performance_ms: global.performance ? global.performance.now() : null,
+        navigation: nav ? {
+          duration_ms: nav.duration,
+          dom_interactive_ms: nav.domInteractive,
+          dom_content_loaded_ms: nav.domContentLoadedEventEnd,
+          load_event_ms: nav.loadEventEnd,
+          response_end_ms: nav.responseEnd
+        } : null
+      });
+    } catch (e) {}
+  }
+  if (global.document && global.addEventListener) {
+    if (global.document.readyState === "complete") logReady();
+    else global.addEventListener("load", logReady, { once: true });
+  }
 })(typeof globalThis !== "undefined" ? globalThis : this);

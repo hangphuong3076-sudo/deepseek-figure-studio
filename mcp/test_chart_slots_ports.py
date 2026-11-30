@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from xml.etree import ElementTree
 
-import fitz
+import pypdfium2 as pdfium
 from PIL import Image
 
 from py import svg_export
@@ -121,14 +121,17 @@ class ChartSlotAndLayoutTests(unittest.TestCase):
                                        math.ceil((t["y"] + t["h"]) * 96 / 25.4) - 5)).convert("RGB")
                     self.assertGreater(len(set(crop.getdata())), 10)
             else:
-                with fitz.open(path) as pdf:
-                    self.assertEqual(pdf.page_count, 1)
+                pdf = pdfium.PdfDocument(str(path))
+                try:
+                    self.assertEqual(len(pdf), 1)
                     page = pdf[0]
-                    self.assertEqual(page.get_images(full=True), [])
-                    text = " ".join(page.get_text().split())
+                    self.assertEqual(list(page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE])), [])
+                    text = "".join(page.get_textpage().get_text_range().split())
                     for value in ("Q", "DATA0", "A", "B"):
                         self.assertIn(value, text)
-                    self.assertGreater(len(page.get_drawings()), 8)
+                    self.assertGreater(len(list(page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_PATH]))), 8)
+                finally:
+                    pdf.close()
 
     def test_multiple_slots_require_scene_and_node_without_mutation(self):
         contract = slot_contract("multi-slot-regression", count=2)
@@ -306,15 +309,17 @@ console.log(JSON.stringify({doc,svg:FigRender.toSVG(doc),
                     with Image.open(path) as image:
                         image.verify()
                 else:
-                    with fitz.open(path) as pdf:
-                        self.assertEqual(pdf.page_count, 1)
-                        self.assertEqual(pdf[0].get_images(full=True), [])
-                        drawings = pdf[0].get_drawings()
-                        self.assertGreater(len(drawings), 10)
-                        numbers = [coordinate for drawing in drawings for item in drawing["items"]
-                                   for value in item[1:] if hasattr(value, "x")
-                                   for coordinate in (value.x, value.y)]
+                    pdf = pdfium.PdfDocument(str(path))
+                    try:
+                        self.assertEqual(len(pdf), 1)
+                        page = pdf[0]
+                        self.assertEqual(list(page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE])), [])
+                        paths = list(page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_PATH]))
+                        self.assertGreater(len(paths), 10)
+                        numbers = [value for path_obj in paths for value in path_obj.get_bounds()]
                         self.assertTrue(all(math.isfinite(value) for value in numbers))
+                    finally:
+                        pdf.close()
 
 
 class DiagramButtonCommitTests(unittest.TestCase):

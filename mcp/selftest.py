@@ -5,12 +5,12 @@
 initialize -> tools/list -> figure_create(nature-single) -> figure_open_data
 -> figure_create_chart(推荐模板 + npg) -> figure_add_anchor -> figure_apply_edits
 -> figure_check -> figure_render(svg) -> figure_export(tiff/png)，
-后用 PyMuPDF 复核 PDF 矢量几何和统一栅格链、Pillow 复核位图编码尺寸/DPI。
+后用 pypdfium2 复核 PDF 页数、MediaBox、文本与统一栅格链，Pillow 复核位图编码尺寸/DPI。
 覆盖科学合同、表征、模板、历史以及 XPS 的 PNG/JPEG/TIFF/PDF 导出。
 历史覆盖纯内存 origin、真实 DOM 分支缩略图代次与缓存隔离、服务端同 ID 文档分叉、
 201 条裁剪及序列化重放、save/open 幂等和 revert 有界性，以及新进程无 cache 的模板恢复。
 
-运行需要 Node.js 与 Python 的 PyMuPDF、Pillow、openpyxl；xlrd 供旧 xls 导入。
+运行需要 Node.js 与 Python 的 svg2pdf-py、pypdfium2、Pillow、openpyxl；xlrd 供旧 xls 导入。
 工作簿自测使用真实 openpyxl 字节、真实 MCP、随机端口 HTTP 和最小 DOM 级 UI 函数；
 UI 断言不是完整 WebView 像素级 GUI 自动化。
 scope/安全探针使用独立 MCP 进程与本机随机端口，不读取正式 current.figureproj.json。
@@ -31,6 +31,7 @@ import json
 import math
 import os
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -1657,7 +1658,7 @@ def stage5_mcp_regression_probe(client, out_dir):
 
 def export_scope_security_regression_probe(out_dir):
     """Real MCP and loopback HTTP exports; never opens the formal current project."""
-    import fitz
+    import pypdfium2 as pdfium
     from PIL import Image
 
     results = []
@@ -1707,13 +1708,14 @@ def export_scope_security_regression_probe(out_dir):
             return rgba.size == expected_size and reds == 0
 
     def scoped_pdf_ok(data):
-        pdf = fitz.open(stream=data, filetype="pdf")
+        pdf = pdfium.PdfDocument(data)
         try:
             page = pdf[0]
-            text = page.get_text()
-            return (pdf.page_count == 1
-                    and abs(page.rect.width - 40 * 72 / 25.4) < 0.1
-                    and abs(page.rect.height - 30 * 72 / 25.4) < 0.1
+            text = page.get_textpage().get_text_range()
+            box = page.get_mediabox()
+            return (len(pdf) == 1
+                    and abs(box[2] - box[0] - 40 * 72 / 25.4) < 0.1
+                    and abs(box[3] - box[1] - 30 * 72 / 25.4) < 0.1
                     and "MARK_MAIN" in text
                     and "MARK_OTHER" not in text and "MARK_OUT" not in text)
         finally:
@@ -1980,7 +1982,7 @@ def export_scope_security_regression_probe(out_dir):
 
 def xps_chart_scope_regression_probe(out_dir):
     """Export both real XPS chart ids through MCP and HTTP using only scoped frames."""
-    import fitz
+    import pypdfium2 as pdfium
     from PIL import Image, ImageChops, ImageFilter, ImageStat
 
     results = []
@@ -1997,9 +1999,13 @@ def xps_chart_scope_regression_probe(out_dir):
             return image.convert("RGBA")
 
     def pdf_facts(data):
-        with fitz.open(stream=data, filetype="pdf") as pdf:
+        pdf = pdfium.PdfDocument(data)
+        try:
             page = pdf[0]
-            return pdf.page_count, page.rect.width, page.rect.height, page.get_text()
+            box = page.get_mediabox()
+            return len(pdf), box[2] - box[0], box[3] - box[1], page.get_textpage().get_text_range()
+        finally:
+            pdf.close()
 
     def crop_pixel_similarity(scoped_png, full_png, transform, source_origin, dpi=96):
         scale = dpi / 25.4
@@ -2100,12 +2106,19 @@ def xps_chart_scope_regression_probe(out_dir):
             expected_box = [transform[key] for key in ("x", "y", "w", "h")]
             expected_name = "XPS-chart-scope_chart-%s_%gx%gmm_96dpi.svg" % (
                 chart_id, width_mm, height_mm)
-            with fitz.open(stream=data["pdf"], filetype="pdf") as pdf:
+            pdf = pdfium.PdfDocument(data["pdf"])
+            try:
                 page = pdf[0]
-                pdf_ok = (pdf.page_count == 1
-                          and abs(page.rect.width - width_mm * 72 / 25.4) < 0.1
-                          and abs(page.rect.height - height_mm * 72 / 25.4) < 0.1
-                          and label in page.get_text() and other_label not in page.get_text())
+                box = page.get_mediabox()
+                text = page.get_textpage().get_text_range()
+                compact_text = "".join(text.split())
+                pdf_ok = (len(pdf) == 1
+                          and abs(box[2] - box[0] - width_mm * 72 / 25.4) < 0.1
+                          and abs(box[3] - box[1] - height_mm * 72 / 25.4) < 0.1
+                          and "".join(label.split()) in compact_text
+                          and "".join(other_label.split()) not in compact_text)
+            finally:
+                pdf.close()
             with Image.open(io.BytesIO(data["png"])) as image:
                 rgba = image.convert("RGBA")
                 png_ok = rgba.size == (expected_px["width"], expected_px["height"])
@@ -2225,17 +2238,22 @@ def xps_chart_scope_regression_probe(out_dir):
             page_count, width_pt, height_pt, text = pdf_facts(http_data["pdf"])
             transform = state["transform"]
             disposition = headers["pdf"].get("Content-Disposition", "")
+            compact_text = "".join(text.split())
+            own_label = "".join(state["label"].split())
+            other_label = "".join(state["other_label"].split())
             capture("真实XPS单chart HTTP %s：透明PNG/PDF实际范围、文件名和另一chart文本隔离" % chart_id,
                     lambda size_ok=size_ok, corners=corners, page_count=page_count,
-                           width_pt=width_pt, height_pt=height_pt, text=text,
+                           width_pt=width_pt, height_pt=height_pt,
+                           compact_text=compact_text, own_label=own_label,
+                           other_label=other_label,
                            disposition=disposition, chart_id=chart_id, state=state: (
                         size_ok and all(alpha == 0 for alpha in corners) and page_count == 1
                         and abs(width_pt - transform["w"] * 72 / 25.4) < 0.1
                         and abs(height_pt - transform["h"] * 72 / 25.4) < 0.1
-                        and state["label"] in text and state["other_label"] not in text
+                        and own_label in compact_text and other_label not in compact_text
                         and "_chart-" + chart_id in disposition,
                         {"png_size": state["expected_px"], "pdf_pt": [width_pt, height_pt],
-                         "filename": disposition, "text_isolated": state["other_label"] not in text}))
+                         "filename": disposition, "text_isolated": other_label not in compact_text}))
 
             comparison_image = png_rgba(http_data["png"])
             try:
@@ -3240,51 +3258,88 @@ def main():
 
         def pdf_export_check(path):
             try:
-                import fitz
-                pdf = fitz.open(str(path))
+                import ctypes
+                import pypdfium2 as pdfium
+                pdf = pdfium.PdfDocument(str(path))
                 try:
                     page = pdf[0]
-                    drawings = page.get_drawings()
+                    raw = pdfium.raw
+
+                    def path_facts(obj):
+                        channels = [ctypes.c_ulong() for _ in range(4)]
+                        if not raw.FPDFPageObj_GetStrokeColor(obj, *(
+                                ctypes.byref(channel) for channel in channels)):
+                            return None
+                        color = tuple(channel.value for channel in channels[:3])
+                        matrix = obj.get_matrix()
+                        count = raw.FPDFPath_CountSegments(obj)
+                        segments = []
+                        for index in range(count):
+                            segment = raw.FPDFPath_GetPathSegment(obj, index)
+                            kind = raw.FPDFPathSegment_GetType(segment)
+                            x, y = ctypes.c_float(), ctypes.c_float()
+                            if raw.FPDFPathSegment_GetPoint(
+                                    segment, ctypes.byref(x), ctypes.byref(y)):
+                                segments.append((kind, *matrix.on_point(x.value, y.value)))
+                        return color, segments
+
+                    paths = list(page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH]))
+                    facts = [item for item in (path_facts(obj) for obj in paths) if item]
 
                     def with_color(rgb):
-                        return [d for d in drawings if d.get("type") == "s"
-                                and d.get("color") is not None and len(d["color"]) == 3
-                                and all(abs(d["color"][i] * 255 - rgb[i]) < 1
-                                        for i in range(3))
-                                and all(item[0] == "l" for item in d.get("items") or [])]
+                        return [segments for color, segments in facts if color == rgb
+                                and segments and all(
+                                    item[0] in (raw.FPDF_SEGMENT_MOVETO, raw.FPDF_SEGMENT_LINETO)
+                                    for item in segments)]
 
                     fit_drawings = with_color(fit_rgb)
                     baseline_drawings = with_color(baseline_rgb)
-                    fit_plots = [d for d in fit_drawings
-                                 if len(d.get("items") or []) == len(xps_rows) - 1]
-                    baseline_plots = [d for d in baseline_drawings
-                                      if len(d.get("items") or []) == len(xps_rows) - 1]
+                    fit_plots = [segments for segments in fit_drawings
+                                 if sum(item[0] == raw.FPDF_SEGMENT_LINETO
+                                        for item in segments) == len(xps_rows) - 1]
+                    baseline_plots = [segments for segments in baseline_drawings
+                                      if sum(item[0] == raw.FPDF_SEGMENT_LINETO
+                                             for item in segments) == len(xps_rows) - 1]
                     if len(fit_plots) == 1:
-                        items = fit_plots[0]["items"]
-                        points = [items[0][1]] + [item[2] for item in items]
+                        points = [(x, y) for kind, x, y in fit_plots[0]
+                                  if kind in (raw.FPDF_SEGMENT_MOVETO, raw.FPDF_SEGMENT_LINETO)]
+                        _, page_height = page.get_size()
                         export_fit_points_px[:] = [
-                            (point.x * export_dpi / 72, point.y * export_dpi / 72)
-                            for point in points]
-                    words = page.get_text("words")
-                    texts = page.get_text().splitlines()
-                    tick_values = {"1200", "1000", "800", "600", "400", "200"}
-                    x_ticks = sorted((w for w in words if w[4] in tick_values),
-                                     key=lambda w: w[0])
+                            (x * export_dpi / 72, (page_height - y) * export_dpi / 72)
+                            for x, y in points]
+                    text_page = page.get_textpage()
+                    text = text_page.get_text_range()
+                    texts = text.splitlines()
+                    compact_text = "".join(text.split())
+                    x_ticks = []
+                    for match in re.finditer(
+                            r"(?<![\d.,])(?:1[,.]?\s?200|1[,.]?\s?000|800|600|400|200)"
+                            r"(?:\.0+)?(?![\d.,])", text):
+                        char_indices = [index for index in range(match.start(), match.end())
+                                        if not text[index].isspace()]
+                        boxes = [text_page.get_charbox(index) for index in char_indices]
+                        x_ticks.append((sum((box[0] + box[2]) / 2 for box in boxes) / len(boxes),
+                                        float(re.sub(r"[\s,]", "", match.group(0)))))
+                    x_ticks.sort(key=lambda item: item[0])
                     reverse_axis = len(x_ticks) >= 3 and all(
-                        float(a[4]) > float(b[4]) for a, b in zip(x_ticks, x_ticks[1:]))
+                        a[1] > b[1] for a, b in zip(x_ticks, x_ticks[1:]))
                     expected_pt = (89 * 72 / 25.4, 170 * 72 / 25.4)
-                    size_ok = abs(page.rect.width - expected_pt[0]) < 0.1 \
-                        and abs(page.rect.height - expected_pt[1]) < 0.1
-                    return (pdf.page_count == 1 and size_ok and len(fit_plots) == 1
+                    box = page.get_mediabox()
+                    page_width, page_height = box[2] - box[0], box[3] - box[1]
+                    size_ok = abs(page_width - expected_pt[0]) < 0.1 \
+                        and abs(page_height - expected_pt[1]) < 0.1
+                    images = list(page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE]))
+                    return (len(pdf) == 1 and size_ok and len(fit_plots) == 1
                             and len(baseline_plots) == 1 and reverse_axis and fit_geometry_ok()
-                            and not page.get_images(full=True)
-                            and texts.count("fit") == 1 and texts.count("Intensity (cps)") == 1), {
-                                "pages": pdf.page_count, "pt": [page.rect.width, page.rect.height],
+                            and not images
+                            and compact_text.count("fit") == 1
+                            and "Intensity(cps)" in compact_text), {
+                                "pages": len(pdf), "pt": [page_width, page_height],
                                 "fit_vectors": len(fit_drawings), "fit_plots": len(fit_plots),
                                 "baseline_vectors": len(baseline_drawings),
                                 "baseline_plots": len(baseline_plots),
-                                "reverse_ticks": [w[4] for w in x_ticks],
-                                "images": len(page.get_images(full=True))}
+                                "reverse_ticks": [w[1] for w in x_ticks],
+                                "images": len(images)}
                 finally:
                     pdf.close()
             except Exception as exc:

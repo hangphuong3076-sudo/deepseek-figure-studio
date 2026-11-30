@@ -33,7 +33,7 @@
     var DPI_MAX = 2400;
     var TEST_TIMEOUT_MS = 20000;
 
-    var state = { apiKey: "", baseUrl: "", model: "", proxyUrl: "", defaultDpi: 300, timeoutSeconds: 60 };
+    var state = { apiKey: "", baseUrl: "", model: "", proxyUrl: "", defaultDpi: 300, timeoutSeconds: 120 };
     var statusEl = null;
     var testOutEl = null;
     // 由 DSH Host 插件启动时，viewer.py 会通过 /api/ai/health 暴露本机 llm 桥；
@@ -698,7 +698,7 @@
             textInput(state.model, defaultModel(), plainChange("model", "模型"), 128)));
         advanced.appendChild(row("代理地址（可选）",
             textInput(state.proxyUrl, "留空则直连官方地址", plainChange("proxyUrl", "代理地址"), 2048)));
-        advanced.appendChild(row("AI 请求超时（秒）", timeoutControl(), "聊天、改图和审阅共用，范围为 10–600 秒。"));
+        advanced.appendChild(row("AI 请求超时（秒）", timeoutControl(), "默认 120 秒；聊天、改图和审阅共用，范围为 10–600 秒。"));
         root.appendChild(advanced);
         return root;
     }

@@ -206,7 +206,7 @@
     var cp = JSON.parse(JSON.stringify(el));
     var inl = cp.chart && cp.chart.data && cp.chart.data.inline;
     if (inl && Array.isArray(inl.rows) && inl.rows.length > 500) {
-      inl.rows = inl.rows.slice(0, 500);
+      cp.chart.data.inline = Object.assign({}, inl, { rows: inl.rows.slice(0, 500) });
     }
     var d = g.FigDoc.create({ title: "预览", width_mm: 120, height_mm: 90 });
     d.elements = [cp];

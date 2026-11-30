@@ -14,6 +14,12 @@ CSV/Excel 导入后，用户先确认字段映射和统计含义，再创建图�
 
 工作台、DSH 插件与 MCP 共用 FigureDocument、EditOp 和 SVG 渲染核心，支持 SVG、PDF、PNG 等输出。项目重点是把可编辑性与可追溯性落实到交互流程中。
 
+## 安装与运行
+
+Windows 普通用户可解压 `DeepSeekFigureStudio-<版本>-win64-portable.zip` 后双击 `启动工作台.bat`；也可从源码目录运行联网安装器 `install.bat`。开发者可在 Python 3.13 + Node.js 22 环境中运行 `uv sync --locked --extra desktop`。详细步骤见 [INSTALL.md](INSTALL.md)。
+
+独立运行时，AI 功能需要在工作台“设置”中配置 API Key；DSH 用户通过宿主桥接使用 AI，无需单独配置 key。
+
 ## 已验证的效果
 
 本次审查抽查 **23 项测试，全部通过**，其中三组合成案例实际生成并解码了导出文件：
@@ -40,6 +46,6 @@ CSV/Excel 导入后，用户先确认字段映射和统计含义，再创建图�
 
 本项目的开发贡献是工作台、受控编辑操作、数据绑定展示覆盖及宿主接入的工程集成；不把通用科研绘图方法称为独创。
 
-图件合同、多面板证据架构与 QA 方法参考 Yuan1z0825/nature-skills。配色来源包括 [Nan Xiao 的 ggsci](https://nanx.me/ggsci/)、[Brewer/Harrower 的 ColorBrewer](https://colorbrewer2.org/)、Okabe–Ito、Paul Tol、Matplotlib，以及 xuhangc、lcpmgh、Winn1y 的整理。感谢 DeepSeek Harness 和 PyMuPDF、Pillow 等依赖维护者。[逐项来源及待核事项](docs/review-2026-11-12/next-improvement-plan.md#5-引用原创与资产出处)
+图件合同、多面板证据架构与 QA 方法参考 Yuan1z0825/nature-skills。配色来源包括 [Nan Xiao 的 ggsci](https://nanx.me/ggsci/)、[Brewer/Harrower 的 ColorBrewer](https://colorbrewer2.org/)、Okabe–Ito、Paul Tol、Matplotlib，以及 xuhangc、lcpmgh、Winn1y 的整理。感谢 DeepSeek Harness、svg2pdf-py、pypdfium2、Pillow 等项目维护者。[逐项来源及待核事项](docs/review-2026-11-12/next-improvement-plan.md#5-引用原创与资产出处)
 
-当前仍需修复期刊检查误报和峰标注 ID 保留，补验干净环境安装、原生窗口及真实模型流程；共享坐标和共享图例尚未自动化。项目不恢复图片中的原始数据、不自动做 XPS 峰分解，也不保证期刊合规。许可证与第三方资产声明仍待完善。
+当前仍需修复期刊检查误报和峰标注 ID 保留，补验干净环境安装、原生窗口及真实模型流程；共享坐标和共享图例尚未自动化。项目不恢复图片中的原始数据、不自动做 XPS 峰分解，也不保证期刊合规。项目代码采用 MIT 许可证；第三方依赖与资产来源见 `THIRD_PARTY_NOTICES.md`。

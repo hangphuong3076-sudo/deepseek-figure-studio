@@ -112,6 +112,14 @@ out.sniff4 = D.sniffNumberFormat(sampleText || 'a,b\n1,2\n');
 out.sniff5 = D.sniffNumberFormat('x;y\n1;3,14\n2;abc\n');
 out.sniffTrailingZero = ['1.230', '2.0'].map(value =>
   D.sniffNumberFormat('v;x\n" 1,5 ";a\n' + value + ';b\nNA;c').suggestion);
+out.sniffQuotedNewline = D.detectDelimiter('x;y\n1;"a,b\nc,d"\n2;3,14\n');
+const quotedAtLimit = 'x;y\n1;3,14\n2;"' + 'a'.repeat(1024 * 1024) +
+  '\ninside,1,5;more"\n3;2,5\n';
+out.sniffKeepsCompleteRows = D.sniffNumberFormat(quotedAtLimit).suggestion;
+const manyLines = 'x;y\n1;2\n'.repeat(2500) + 'x,' + 'v,'.repeat(8000) + '\n';
+out.sniffBoundedLines = D.detectDelimiter(manyLines);
+try { D.sniffNumberFormat('x;y\n1;2\n', {delimiter:'bogus'}); out.badSniffDelimiter = 'NO_THROW'; }
+catch (e) { out.badSniffDelimiter = e.message; }
 
 // 8：parseCell
 out.pc1 = D.parseCell('3,14', 'comma_decimal');
@@ -262,6 +270,12 @@ class ParseOptionsTest(unittest.TestCase):
 
     def test_sniff_uses_original_numeric_spelling(self):
         self.assertEqual(self.out["sniffTrailingZero"], ["comma_decimal", None])
+
+    def test_sniff_is_quote_aware_and_bounded(self):
+        self.assertEqual(self.out["sniffQuotedNewline"], ";")
+        self.assertEqual(self.out["sniffKeepsCompleteRows"], "comma_decimal")
+        self.assertEqual(self.out["sniffBoundedLines"], ";")
+        self.assertIn("delimiter", self.out["badSniffDelimiter"])
 
     def test_08_parseCell(self):
         self.assertAlmostEqual(self.out["pc1"], 3.14)

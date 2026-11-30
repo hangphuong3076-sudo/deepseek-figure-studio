@@ -27,6 +27,7 @@ import math
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,18 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PLUGIN_DIR = Path(__file__).resolve().parent
+
+
+def _resolve_node():
+    explicit = os.environ.get("FIGURE_NODE")
+    if explicit:
+        return explicit
+    root = PLUGIN_DIR.parent
+    for candidate in (root / "runtime" / "node" / "node.exe",
+                      root / ".tools" / "node" / "node.exe"):
+        if candidate.is_file():
+            return str(candidate)
+    return shutil.which("node") or "node"
 
 # 自包含预设目录解析（插件副本补丁，原版只有最后一级回退）：
 #   1) 本目录 presets/          —— MCP 独立安装形态（presets 与 server.py 同目录）
@@ -57,6 +70,7 @@ PY_DIR = PLUGIN_DIR / "py"
 sys.path.insert(0, str(PLUGIN_DIR))
 sys.path.insert(0, str(PY_DIR))
 
+import applog  # noqa: E402
 import tools_spec  # noqa: E402  (工具清单单一来源)
 
 # ---------------------------------------------------------------------------
@@ -305,7 +319,7 @@ class Bridge(object):
     def _spawn(self):
         try:
             self._proc = subprocess.Popen(
-                ["node", "bridge.js"],
+                [_resolve_node(), "bridge.js"],
                 cwd=self._dir,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -1761,6 +1775,84 @@ def _crop_chart_svg(svg, doc, chart_id):
     return ET.tostring(root, encoding="unicode", short_empty_elements=True)
 
 
+def _filter_scoped_svg_content(svg, doc, scope_id):
+    root = ET.fromstring(svg)
+    scope = _export_scope_element(doc, scope_id)
+    if scope.get("type") == "chart":
+        box = _chart_scope_box(doc, scope)
+    else:
+        try:
+            box = {key: float(scope["transform"][key]) for key in ("x", "y", "w", "h")}
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ToolError("panel 导出范围缺少有效 transform：%s" % scope_id) from exc
+    raw_view_box = root.get("viewBox")
+    if raw_view_box:
+        try:
+            view_box = [float(value) for value in re.split(r"[\s,]+", raw_view_box.strip())]
+        except ValueError as exc:
+            raise ToolError("scoped SVG viewBox 无效：%s" % scope_id) from exc
+        if len(view_box) != 4 or not all(math.isfinite(value) for value in view_box) \
+                or view_box[2] <= 0 or view_box[3] <= 0:
+            raise ToolError("scoped SVG viewBox 无效：%s" % scope_id)
+        box = dict(zip(("x", "y", "w", "h"), view_box))
+
+    elements = {el.get("id"): el for el in doc.get("elements") or []
+                if isinstance(el, dict) and isinstance(el.get("id"), str)}
+    keep = {scope_id}
+
+    def element_box(el):
+        if el.get("type") == "chart":
+            return _chart_scope_box(doc, el)
+        transform = el.get("transform")
+        if not isinstance(transform, dict):
+            return None
+        try:
+            x, y, w, h = (float(transform[key]) for key in ("x", "y", "w", "h"))
+        except (KeyError, TypeError, ValueError):
+            return None
+        style = el.get("style") if isinstance(el.get("style"), dict) else {}
+        parent = elements.get(el.get("parent_id"))
+        if style.get("panelRelative") is True and parent and parent.get("type") == "panel":
+            pt = parent.get("transform") or {}
+            layout = parent.get("panelLayout") or {}
+            try:
+                pad = float(layout.get("padding_mm", 0))
+                x0, y0 = float(pt["x"]) + pad, float(pt["y"]) + pad
+                w0, h0 = float(pt["w"]) - 2 * pad, float(pt["h"]) - 2 * pad
+            except (KeyError, TypeError, ValueError):
+                return None
+            x, y, w, h = x0 + x * w0, y0 + y * h0, w * w0, h * h0
+        rotation = float(transform.get("rotation", 0) or 0)
+        if rotation:
+            radians = math.radians(rotation)
+            cos_a, sin_a = abs(math.cos(radians)), abs(math.sin(radians))
+            w, h = cos_a * w + sin_a * h, sin_a * w + cos_a * h
+            x -= (w - float(transform["w"])) / 2
+            y -= (h - float(transform["h"])) / 2
+        return {"x": x, "y": y, "w": w, "h": h}
+
+    for el in elements.values():
+        other = element_box(el)
+        if other is None:
+            continue
+        if other["x"] <= box["x"] + box["w"] and box["x"] <= other["x"] + other["w"] \
+                and other["y"] <= box["y"] + box["h"] and box["y"] <= other["y"] + other["h"]:
+            current = el
+            seen = set()
+            while current and current.get("id") not in seen:
+                keep.add(current["id"])
+                seen.add(current["id"])
+                current = elements.get(current.get("parent_id"))
+
+    parents = {child: parent for parent in root.iter() for child in parent}
+    for node in list(root.iter()):
+        element_id = node.get("data-fig-id")
+        parent = parents.get(node)
+        if element_id and element_id not in keep and parent is not None:
+            parent.remove(node)
+    return ET.tostring(root, encoding="unicode", short_empty_elements=True)
+
+
 def _render_svg(doc, panel_id=None):
     try:
         panel_id = _validate_export_panel(doc, panel_id)
@@ -1893,6 +1985,8 @@ def tool_figure_export(a):
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
     svg = _render_svg(doc, panel_id=panel_id)
+    if fmt != "svg" and panel_id is not None:
+        svg = _filter_scoped_svg_content(svg, doc, panel_id)
     size_mm = _svg_physical_dimensions(svg)
     supplied_path = a.get("out_path")
     out_path = supplied_path or _suggest_out_path(
@@ -2603,14 +2697,16 @@ def _verify_bundle_artifact(path, format_name, dpi, size_mm):
                          "tiff": "image/tiff"}[actual_format]
             return {"decoded": True, "format": actual_format, "mime_type": mime_type,
                     "px": [image.width, image.height], "dpi": decoded_dpi, "mode": image.mode}
-    import fitz
+    import pypdfium2
     if format_name != "pdf":
         raise ToolError("没有 %s 格式的真实解码器，不能标记导出成功" % format_name)
-    with fitz.open(path) as pdf:
-        if pdf.page_count < 1:
+    pdf = pypdfium2.PdfDocument(os.fspath(path))
+    try:
+        if len(pdf) < 1:
             raise ToolError("PDF 没有页面")
-        boxes = [list(page.rect) for page in pdf]
-        texts = [page.get_text().strip() for page in pdf]
+        boxes = [list(pdf[index].get_mediabox()) for index in range(len(pdf))]
+        texts = [pdf[index].get_textpage().get_text_range().strip()
+                 for index in range(len(pdf))]
         if not any(texts):
             raise ToolError("PDF 没有可独立提取的文本")
         expected = [round(size_mm[0] * 72 / 25.4, 1), round(size_mm[1] * 72 / 25.4, 1)]
@@ -2618,7 +2714,9 @@ def _verify_bundle_artifact(path, format_name, dpi, size_mm):
         if any(abs(a - b) > 0.2 for a, b in zip(actual_page, expected)):
             raise ToolError("PDF 实际 MediaBox %r 与 SVG 尺寸 %r 不符" % (actual_page, expected))
         return {"decoded": True, "format": "pdf", "mime_type": "application/pdf",
-                "pages": pdf.page_count, "media_box": boxes[0], "text_available": True}
+                "pages": len(pdf), "media_box": boxes[0], "text_available": True}
+    finally:
+        pdf.close()
 
 
 def _verify_bundle_json_artifact(path, kind):
@@ -2831,6 +2929,8 @@ def _start_viewer_server(port):
             import viewer  # noqa: F401 — 查看器实现随包发布
         except Exception as e:
             _VIEWER_IMPORT_ERROR["msg"] = "%s: %s" % (type(e).__name__, e)
+            applog.log("viewer.import.failed", proc="viewer", port=port,
+                       error=_VIEWER_IMPORT_ERROR["msg"])
             _log("viewer.py 导入失败，未启动查看器服务（端口 %d）：%s"
                  % (port, _VIEWER_IMPORT_ERROR["msg"]))
             return
@@ -2842,6 +2942,8 @@ def _start_viewer_server(port):
                     fn(port)
                 except Exception as e:
                     _VIEWER_IMPORT_ERROR["msg"] = "%s: %s" % (type(e).__name__, e)
+                    applog.log("viewer.start.failed", proc="viewer", port=port,
+                               error=_VIEWER_IMPORT_ERROR["msg"])
                     _log("viewer.py %s(%d) 运行失败：%s" % (name, port, e))
                 return
         _VIEWER_IMPORT_ERROR["msg"] = "viewer.py 未暴露 serve/run/main 入口"
@@ -2928,7 +3030,16 @@ def _handle_tools_call(params):
     missing = [k for k in required if k not in arguments]
     if missing:
         raise JsonRpcError(-32602, "工具 %s 缺少必填参数：%s" % (name, "、".join(missing)))
+    started = time.perf_counter()
     payload = _run_tool(name, arguments)
+    duration_ms = round((time.perf_counter() - started) * 1000, 3)
+    ok = payload.get("ok") is not False
+    applog.log("tool.call", proc="server", tool=name, duration_ms=duration_ms,
+               ok=ok, error=None if ok else payload.get("error"))
+    if name == "figure_export":
+        applog.log("export.success" if ok else "export.failure", proc="server",
+                   format=arguments.get("format"), duration_ms=duration_ms,
+                   error=None if ok else payload.get("error"))
     return {
         "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
         "isError": payload.get("ok") is False,
@@ -2955,6 +3066,10 @@ def _handle(req):
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": SERVER_INFO,
             }
+            applog.log("mcp.initialize", proc="server",
+                       protocol_version=result["protocolVersion"],
+                       client=(p.get("clientInfo") or {}).get("name")
+                       if isinstance(p.get("clientInfo"), dict) else None)
         elif method == "tools/list":
             result = {"tools": tools_spec.mcp_tools()}
         elif method == "tools/call":
@@ -3003,6 +3118,9 @@ def main(argv=None):
     _VIEWER_PORT["value"] = args.port
     if args.key_file:
         _load_key_file(args.key_file)
+
+    applog.cleanup()
+    applog.log("server.start", proc="server", port=args.port, viewer=args.viewer)
 
     if DOCIO is None:
         _log("提示：py/docio.py 尚未就绪，工程文件读写将使用内置兜底实现")

@@ -41,6 +41,13 @@
 
   var g = globalThis;
   var AiPanel = {};
+  function logAi(event, requestId, fields) {
+    try {
+      if (g.App && typeof g.App.log === "function") {
+        g.App.log(event, Object.assign({ request_id: requestId || null }, fields || {}));
+      }
+    } catch (e) {}
+  }
   g.AiPanel = AiPanel;
 
   // ------------------------------------------------------------------
@@ -794,6 +801,7 @@
 
   function clearPending() {
     state.pendingOps = null;
+    state.pendingRequestId = null;
     state.pendingExplanation = "";
     state.pendingInstruction = "";
     state.pendingVersion = null;
@@ -1580,7 +1588,18 @@
     return out;
   }
 
-  function chartSummary(chart) {
+  function emptyChartSlot(chart) {
+    var inline = chart && chart.data && chart.data.inline;
+    var rows = Array.isArray(inline) ? inline
+      : (inline && Array.isArray(inline.rows) ? inline.rows : []);
+    return !chart || !chart.chartType || !rows.length;
+  }
+
+  function chartSummary(chart, id) {
+    if (emptyChartSlot(chart)) {
+      return "### " + id +
+        "（空图位：尚未放入图表，没有曲线、数据或系列；不要对它改系列样式）";
+    }
     if (!chart || typeof chart !== "object") return null;
     var out = {};
     Object.keys(chart).forEach(function (k) {
@@ -1603,16 +1622,17 @@
   }
 
   function elementSummary(el) {
+    var emptyChart = el.type === "chart" && emptyChartSlot(el.chart);
     var out = {
       id: el.id, type: el.type, name: el.name || "",
       transform: boundedValue(el.transform || null, 2),
-      style: boundedValue(el.style || null, 3),
+      style: emptyChart ? null : boundedValue(el.style || null, 3),
       parent_id: el.parent_id || null,
       children: Array.isArray(el.children) ? el.children.slice(0, 40) : []
     };
     if (el.type === "text") out.text = String(el.text || "").slice(0, 500);
-    if (el.type === "chart") out.chart = chartSummary(el.chart);
-    if (el.statistics) out.declared_statistics = boundedValue(el.statistics, 4);
+    if (el.type === "chart") out.chart = chartSummary(el.chart, el.id);
+    if (el.statistics && !emptyChart) out.declared_statistics = boundedValue(el.statistics, 4);
     return out;
   }
 
@@ -1726,9 +1746,11 @@
       return g.FigAI.chat(messages, { json: false });
     }).then(function (res) {
       if (!res || typeof res.text !== "string" || !res.text.trim()) {
+        logAi("ai.reply.parse_fail", rid, { mode: "chat", error: "模型返回结构异常" });
         throw new Error("模型返回结构异常：自然语言问答要求非空 {text}，未生成评价");
       }
       var answer = { text: res.text.trim() };
+      logAi("ai.reply.parse_ok", rid, { mode: "chat" });
       active.role = "assistant";
       active.status = "done";
       active.text = answer.text;
@@ -1748,6 +1770,11 @@
       active.text = msg + "。本次没有获得 AI 回复；可检查连接后重试。";
       state.lastChatError = active;
       var chatCause = classifyChatError(err, msg);
+      if (chatCause.kind === "bridge-down" || /bridge/i.test(chatCause.kind)) {
+        logAi("ai.request.bridge_error", rid, { error: chatCause.detail || msg });
+      } else if (/timeout|timed.?out/i.test((chatCause.kind || "") + " " + msg)) {
+        logAi("ai.request.timeout", rid, { error: chatCause.detail || msg });
+      }
       setBadge(chatCause.kind, chatCause.detail, "chat");
       setProgressPhase(chatCause.kind === "bridge-down" ? "bridge_error" : "model_error",
         chatCause.detail, { rid: rid });
@@ -1924,6 +1951,7 @@
     var t0 = Date.now();
     var results = [];
     var segments = [];
+    var requestIds = [];
     var chain = Promise.resolve();
     reqs.forEach(function (rq) {
       chain = chain.then(function () {
@@ -1934,6 +1962,7 @@
             typeof g.Settings.reserveRequestId === "function") {
           rid = g.Settings.reserveRequestId("ask");
         }
+        if (rid) requestIds.push(rid);
         setProgressPhase(rid ? "model_pending" : (configKind() === "off" ? "offline" : "model_pending"),
           rid ? "已提交模型请求，等待响应" : (configKind() === "direct" ? "直连模型请求中" : "离线规则生成操作"),
           { gi: rq.groupIndex, gt: rq.groupTotal, rid: rid });
@@ -1945,6 +1974,18 @@
             g.Settings.releaseRequestId(rid);
           }
           results.push(res);
+          if (res && res.fallback_stage === "validate") {
+            logAi("ai.reply.parse_fail", rid, { error: res.fallback_reason || "" });
+            logAi("ai.op.validation_fail", rid, { errors: res.fallback_reason || "" });
+          } else if (res && res.mode === "model") {
+            logAi("ai.reply.parse_ok", rid, { mode: "ops" });
+          }
+          if (res && (res.repaired || res.fallback_stage === "validate")) {
+            logAi("ai.self_correction.attempted", rid, { first_error: res.first_problem || res.fallback_reason || "" });
+            logAi("ai.self_correction.result", rid, {
+              ok: !!res.repaired, error: res.repaired ? null : (res.fallback_reason || "")
+            });
+          }
           var segment = {
             groupIndex: rq.groupIndex, groupTotal: rq.groupTotal,
             mode: res && res.mode === "model" ? "model" : "fallback", error: "", errorKind: ""
@@ -1961,6 +2002,11 @@
             if (failed) {
               var segCause = classifyChatFailure(failed.errKind || "other",
                 failed.message || "", failed.timeoutMs || 0);
+              if (segCause.kind === "bridge-down") {
+                logAi("ai.request.bridge_error", rid, { error: segCause.detail || "" });
+              } else if (/timeout|timed.?out/i.test((segCause.kind || "") + " " + (segCause.detail || ""))) {
+                logAi("ai.request.timeout", rid, { error: segCause.detail || "" });
+              }
               segment.errorKind = segCause.kind;
               segment.error = segCause.detail;
             } else {
@@ -2017,6 +2063,7 @@
         }
       }
       state.pendingOps = Array.isArray(res.ops) ? res.ops : [];
+      state.pendingRequestId = requestIds.length ? requestIds[requestIds.length - 1] : null;
       state.pendingExplanation = res.explanation || "";
       state.pendingInstruction = text;
       state.pendingVersion = requestVersion;
@@ -2030,6 +2077,11 @@
         ? AiPanel.buildVisualPreview(requestVersion.doc, state.pendingOps)
         : null;
       renderPending();
+      if (state.pendingOps.length) {
+        logAi("ai.plan.shown", state.pendingRequestId, {
+          request_ids: requestIds, operation_count: state.pendingOps.length
+        });
+      }
       if (state.pendingOps.length) {
         // intents 预览：绝不在「应用」前显示已完成/已写入。
         if (state.pendingStale) {
@@ -2102,7 +2154,7 @@
     };
   }
 
-  function showAssistPlan(res, requestVersion, instructionText, mode, anchorIds) {
+  function showAssistPlan(res, requestVersion, instructionText, mode, anchorIds, requestId) {
     var ops = Array.isArray(res && res.ops) ? res.ops : [];
     if (!ops.length) return false;
     var pv = AiPanel.buildVisualPreview(requestVersion.doc, ops);
@@ -2117,6 +2169,7 @@
       return false;
     }
     state.pendingOps = ops;
+    state.pendingRequestId = requestId || null;
     state.pendingExplanation = "";
     state.pendingInstruction = instructionText;
     state.pendingVersion = requestVersion;
@@ -2126,6 +2179,7 @@
     state.pendingAnchorIds = anchorIds ? anchorIds.slice() : null;
     state.pendingPreview = pv;
     renderPending();
+    logAi("ai.plan.shown", requestId, { operation_count: ops.length });
     return true;
   }
 
@@ -2253,6 +2307,17 @@
         g.Settings.releaseRequestId(rid);
       }
       var reply = (res && typeof res.reply === "string") ? res.reply : "";
+      logAi("ai.reply.parse_ok", rid, { mode: "assist" });
+      if (res && res.ops_error) {
+        logAi("ai.op.validation_fail", rid, { errors: res.ops_error });
+        logAi("ai.self_correction.attempted", rid, { error: res.ops_error });
+        logAi("ai.self_correction.result", rid, { ok: false, error: res.ops_error });
+      } else {
+        if (res && res.repaired) {
+          logAi("ai.self_correction.attempted", rid, { first_error: res.first_problem || "" });
+          logAi("ai.self_correction.result", rid, { ok: true });
+        }
+      }
       if (res && res.ops_error) {
         reply += "\n\n（这次的修改方案没有通过检查，已省略。可以换个说法再试一次。）";
       }
@@ -2261,7 +2326,7 @@
       setBadge("model", "", "chat");
       var ops = Array.isArray(res && res.ops) ? res.ops : [];
       if (ops.length) {
-        var shown = showAssistPlan(res, requestVersion, text, "model", anchorIdsAtSend);
+        var shown = showAssistPlan(res, requestVersion, text, "model", anchorIdsAtSend, rid);
         if (shown) {
           setProgressPhase("review_wait", "已给出修改方案，等你确认；图还没有改动");
         } else {
@@ -2281,6 +2346,11 @@
         active.retryVia = "send";
         state.lastChatError = active;
         var sendCause = classifyChatError(err, msg);
+        if (sendCause.kind === "bridge-down" || /bridge/i.test(sendCause.kind)) {
+          logAi("ai.request.bridge_error", rid, { error: sendCause.detail || msg });
+        } else if (/timeout|timed.?out/i.test((sendCause.kind || "") + " " + msg)) {
+          logAi("ai.request.timeout", rid, { error: sendCause.detail || msg });
+        }
         setBadge(sendCause.kind, sendCause.detail, "chat");
         setProgressPhase(sendCause.kind === "bridge-down" ? "bridge_error" : "model_error",
           sendCause.detail, { rid: rid });
@@ -2355,6 +2425,7 @@
       return doCommit(commitOps, { label: label, source: "ai" }).then(function (r) {
         if (r && r.applied > 0) {
           var n = r.applied;
+          logAi("ai.applied", state.pendingRequestId, { operation_count: n });
           if (state.pendingOps === ops) clearPending();
           setProgressPhase("applied_done", "已写入文档（" + n + " 条操作）");
           var anchorNote = removedAnchorLabels.length
@@ -2376,6 +2447,9 @@
 
   /** AiPanel.discardPending(text?) — text 可选自定义本地说明 */
   AiPanel.discardPending = function (text) {
+    logAi("ai.discarded", state.pendingRequestId, {
+      operation_count: state.pendingOps ? state.pendingOps.length : 0
+    });
     clearPending();
     clearProgress();
     appendMessage({ role: "local", kind: "edit", status: "done",
@@ -2426,6 +2500,7 @@
 
     var dpi = (g.App.canvas && g.App.canvas() && g.App.canvas().dpi) || 300;
     var t0 = Date.now();
+    var reviewRequestId = null;
     return Promise.resolve()
       .then(function () {
         if (!withImage) return null;
@@ -2450,6 +2525,7 @@
             typeof g.Settings.reserveRequestId === "function") {
           rid = g.Settings.reserveRequestId("review");
         }
+        reviewRequestId = rid;
         setProgressPhase(rid || kind === "direct" ? "model_pending" : "offline",
           rid ? "已提交审阅请求，等待模型响应" : (kind === "direct" ? "直连模型请求中" : "离线规则审阅"),
           { rid: rid });
@@ -2462,6 +2538,17 @@
           if (generation === reviewSeq) {
             setProgressBusy("");
             setProgressPhase("parse", "解析审阅意见");
+          }
+          if (res && res.fallback_stage === "validate") {
+            logAi("ai.reply.parse_fail", rid, { mode: "review", error: res.fallback_reason || "" });
+          } else if (res && res.mode === "model") {
+            logAi("ai.reply.parse_ok", rid, { mode: "review" });
+          }
+          if (res && (res.repaired || res.fallback_stage === "validate")) {
+            logAi("ai.self_correction.attempted", rid, { first_error: res.first_problem || res.fallback_reason || "" });
+            logAi("ai.self_correction.result", rid, {
+              ok: !!res.repaired, error: res.repaired ? null : (res.fallback_reason || "")
+            });
           }
           return res;
         }, function (err) {
@@ -2498,6 +2585,13 @@
                   res.fallback_reason) {
                 cause = { kind: "model-error", detail: res.fallback_reason };
               }
+            }
+          }
+          if (res.fallback_stage === "request") {
+            if (cause.kind === "bridge-down") {
+              logAi("ai.request.bridge_error", reviewRequestId, { error: cause.detail || "" });
+            } else if (/timeout|timed.?out/i.test((cause.kind || "") + " " + (cause.detail || ""))) {
+              logAi("ai.request.timeout", reviewRequestId, { error: cause.detail || "" });
             }
           }
           setBadge(cause.kind, cause.detail, "ask");
@@ -2539,6 +2633,8 @@
         if (generation === reviewSeq) {
           var msg = (g.FigAI && g.FigAI.explainError) ? g.FigAI.explainError(err)
             : (err && err.message ? err.message : String(err));
+          if (/timeout|timed.?out/i.test(msg)) logAi("ai.request.timeout", reviewRequestId, { error: msg });
+          else if (/bridge/i.test(msg)) logAi("ai.request.bridge_error", reviewRequestId, { error: msg });
           setProgressPhase("model_error", msg);
           toast("审阅失败：" + msg, { type: "error" });
         }

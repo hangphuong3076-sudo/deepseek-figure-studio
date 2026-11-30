@@ -7,7 +7,7 @@ description: 科研绘图与改图技能（figure-drawing 完整插件包：skil
 
 ## 定位
 
-本技能驱动本插件包内的 MCP 服务器（`mcp/server.py`，stdio JSON-RPC 2.0）。图形语义由 `mcp/bridge.js`（Node 桥）调用 `mcp/lib/` 内核完成。所有格式先生成同一内核 SVG；PDF 与栅格化由 `mcp/py/figraster.py` 调用 PyMuPDF，Pillow 只负责文件编码和尺寸/DPI 校验。整个插件文件夹自包含：拷到任何机器、任何目录都能独立运行，运行期不依赖框架仓库的任何路径。
+本技能驱动本插件包内的 MCP 服务器（`mcp/server.py`，stdio JSON-RPC 2.0）。图形语义由 `mcp/bridge.js`（Node 桥）调用 `mcp/lib/` 内核完成。所有格式先生成同一内核 SVG；svg2pdf-py 生成 PDF，pypdfium2 负责栅格化与 PDF 验证，Pillow 负责文件编码和尺寸/DPI 校验。整个插件文件夹自包含：拷到任何机器、任何目录都能独立运行，运行期不依赖框架仓库的任何路径。
 
 - 工具清单唯一来源：`mcp/tools_spec.py`（`tools/list` 返回与之一致）
 - 文档模型：figure-document（画布 mm、字号/线宽 pt；像素只在导出时按 `px = mm × dpi / 25.4` 计算）
@@ -54,7 +54,7 @@ connector 在同节点同侧按稳定 connector id 分散：1 条取 50%，2 条
 | 依赖 | 要求 | 检查命令 |
 |---|---|---|
 | Python | 3.13（标准库即可启动 MCP 服务） | `python --version` |
-| PyMuPDF | 必需（服务端 PDF/栅格化，本机实测 1.27.2.2） | `python -c "import fitz; print(fitz.VersionBind)"` |
+| svg2pdf-py / pypdfium2 | 必需（矢量 PDF、栅格化与 PDF 验证） | `python -c "import svg2pdf_py,pypdfium2; print('ok')"` |
 | Pillow | 11.x（PNG/JPEG/TIFF 编码与尺寸/DPI 校验，不承担科学映射） | `python -c "import PIL; print(PIL.__version__)"` |
 | openpyxl | 3.1.x，本机实测 3.1.5（.xlsx/.xlsm 只读导入） | `python -c "import openpyxl; print(openpyxl.__version__)"` |
 | xlrd | 2.x，本机实测 2.0.2（旧 .xls BIFF 存储值读取） | `python -c "import xlrd; print(xlrd.__version__)"` |
@@ -91,7 +91,7 @@ ROC/PCA、火山图、生存曲线等未实现模板不表示会从原始数据�
 
 EIS Nyquist 只使用用户提供的 Z′ 和已经取负的 −Z″ 数值列，单位标签真实，横纵轴保持同一个 px/Ω 比例，非等比拉伸禁止；不擅自取负、改写原始行或做等效电路拟合。Bode 频率轴为 log10，非正值排除并明确报告数量。
 
-服务端 MCP/HTTP 的所有格式都从 canonical `FigRender` SVG 生成：SVG 直出，PyMuPDF 生成矢量 PDF 并负责栅格化，Pillow 只编码/校验位图。`panel_id` 可参照一个 `type=panel` 或 `type=chart`：panel 仅包含目标及后代，范围含 transform/padding，top-left/top-right 标签向上扩 0.6mm + 一字号，below 标签扩 1.2 字号；chart 仅把完整 canonical SVG 的根 `width/height/viewBox` 裁成该 chart 的实际 mm 范围，不改源 doc/canvas/data/映射或图元坐标。其他 chart 的画幅外矢量可保留在 SVG，但最终 PNG/PDF 不得混入。未知 id、rect/group、重复 id 或不可见元素精确拒绝，不回退整图。默认文件名区分 `_panel-id` 与 `_chart-id`，MCP `px`、位图尺寸与 PDF 物理范围一致。透明 **only PNG**，只移除默认画布底色，不删除显式白色图元。浏览器本地 PDF 仍为栅格单页；旧 Pillow-only renderer 仅是旧 API 兼容，不是正式回退。
+服务端 MCP/HTTP 的所有格式都从 canonical `FigRender` SVG 生成：SVG 直出，svg2pdf-py 生成矢量 PDF，pypdfium2 负责栅格化与 PDF 验证，Pillow 只编码/校验位图。`panel_id` 可参照一个 `type=panel` 或 `type=chart`：panel 仅包含目标及后代，范围含 transform/padding，top-left/top-right 标签向上扩 0.6mm + 一字号，below 标签扩 1.2 字号；chart 仅把完整 canonical SVG 的根 `width/height/viewBox` 裁成该 chart 的实际 mm 范围，不改源 doc/canvas/data/映射或图元坐标。其他 chart 的画幅外矢量可保留在 SVG，但最终 PNG/PDF 不得混入。未知 id、rect/group、重复 id 或不可见元素精确拒绝，不回退整图。默认文件名区分 `_panel-id` 与 `_chart-id`，MCP `px`、位图尺寸与 PDF 物理范围一致。透明 **only PNG**，只移除默认画布底色，不删除显式白色图元。浏览器本地 PDF 仍为栅格单页；旧 Pillow-only renderer 仅是旧 API 兼容，不是正式回退。
 
 ## Excel 工作簿导入
 

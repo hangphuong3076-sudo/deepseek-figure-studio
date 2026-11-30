@@ -80,6 +80,27 @@ def run(script):
     return node_json(PRELUDE + script)
 
 
+class RecolorStylelessChartTest(unittest.TestCase):
+    def test_recolor_changes_effective_series_colors_without_element_style(self):
+        out = run(r"""
+          const el = FigData.makeChartElement(
+            {columns:['x','A','B'],rows:[[0,1,3],[1,2,5]]},
+            {chart_type:'line_multi',mapping:{x:'x',ys:['A','B']}});
+          const before = FigData.describeChartStyle(el.chart, {}).series.map(s => s.color);
+          const doc = FigDoc.create({title:'t',width_mm:120,height_mm:90});
+          doc.elements.push(el);
+          const result = FigOps.applyAll(doc,[{op:'recolor',palette_id:'okabe-ito',
+            recolor_strategy:'byOrder'}],{label:'recolor'});
+          const chart = result.doc.elements[0].chart;
+          const after = FigData.describeChartStyle(chart, {}).series.map(s => s.color);
+          console.log(JSON.stringify({hasStyle:!!el.style,paletteId:chart.paletteId,
+            before:before,after:after}));
+        """)
+        self.assertFalse(out["hasStyle"])
+        self.assertEqual(out["paletteId"], "okabe-ito")
+        self.assertNotEqual(out["before"], out["after"])
+
+
 class RendererTokenTest(unittest.TestCase):
     """渲染器 token 级验证。"""
 

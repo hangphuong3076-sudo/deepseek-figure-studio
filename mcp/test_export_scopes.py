@@ -1,14 +1,65 @@
 # -*- coding: utf-8 -*-
 import json
 import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
+
+import pypdfium2 as pdfium
+from PIL import Image
+from py import svg_export
 
 
 MCP_DIR = Path(__file__).resolve().parent
 
 
 class ExportScopeTests(unittest.TestCase):
+    def test_pdfium_export_keeps_straight_alpha_exact_pixels_and_physical_pdf_size(self):
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" '
+            'viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" '
+            'fill="#ff0000" fill-opacity="0.5"/></svg>')
+        with tempfile.TemporaryDirectory(prefix="figure-pdfium-alpha-") as temporary:
+            png = Path(temporary) / "alpha.png"
+            svg_export.export_svg(svg, {}, png, "png", dpi=96, transparent=True)
+            with Image.open(png) as image:
+                self.assertEqual(image.size, (38, 38))
+                self.assertAlmostEqual(image.info["dpi"][0], 96, delta=0.05)
+                red = image.convert("RGBA").getpixel((19, 19))
+                self.assertEqual(red[:3], (255, 0, 0))
+                self.assertIn(red[3], (127, 128))
+                self.assertEqual(image.convert("RGBA").getpixel((0, 0))[3], 0)
+
+            pdf_path = Path(temporary) / "page.pdf"
+            svg_export.export_svg(svg, {}, pdf_path, "pdf", dpi=96)
+            pdf = pdfium.PdfDocument(str(pdf_path))
+            try:
+                self.assertEqual(len(pdf), 1)
+                box = pdf[0].get_mediabox()
+                self.assertAlmostEqual(box[2] - box[0], 10 * 72 / 25.4, delta=0.01)
+                self.assertAlmostEqual(box[3] - box[1], 10 * 72 / 25.4, delta=0.01)
+            finally:
+                pdf.close()
+
+    def test_svg2pdf_media_box_mismatch_is_rejected_without_page_repair(self):
+        svg2pdf_py, _, font_db = svg_export._load_pdf_engine()
+        wrong_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" '
+            'viewBox="0 0 20 10"><rect width="20" height="10"/></svg>')
+        wrong_pdf = svg2pdf_py.svg_to_pdf(
+            svg_export._svg2pdf_input(wrong_svg, 20, 10), font_db)
+
+        class Converter:
+            @staticmethod
+            def svg_to_pdf(_svg, _font_db):
+                return wrong_pdf
+
+        with patch.object(svg_export, "_load_pdf_engine",
+                          return_value=(Converter, pdfium, font_db)):
+            with self.assertRaisesRegex(ValueError, "超过 0.01pt"):
+                svg_export._open_pdf(wrong_svg, 10, 10)
+
     def test_workbench_validator_accepts_chart_and_keeps_panel_scope(self):
         script = r"""
 const assert = require('assert');

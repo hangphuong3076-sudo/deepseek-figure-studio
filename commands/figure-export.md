@@ -7,7 +7,7 @@ argument-hint: "<格式 png|jpeg|tiff|pdf|svg> [输出路径] [dpi]"
 
 ## 用途
 
-把当前 FigureDocument 导出为成品文件。所有格式先经同一内核生成 SVG：SVG 直接写盘，PDF 与栅格化由 PyMuPDF 完成，PNG/JPEG/TIFF 再由 Pillow 编码并写尺寸/DPI 元数据。Pillow 不承担科学映射；位图/PDF 导出需要安装 PyMuPDF 与 Pillow（本机实测 PyMuPDF 1.27.2.2），不能只装 Pillow。
+把当前 FigureDocument 导出为成品文件。所有格式先经同一内核生成 SVG：SVG 直接写盘，svg2pdf-py 生成矢量 PDF，pypdfium2 负责栅格化，PNG/JPEG/TIFF 再由 Pillow 编码并写尺寸/DPI 元数据。Pillow 不承担科学映射；位图/PDF 导出需要 svg2pdf-py、pypdfium2 与 Pillow。
 
 ## 入参（来自 $ARGUMENTS）
 

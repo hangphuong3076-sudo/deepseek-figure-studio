@@ -342,13 +342,18 @@ class Round3PerfTest(unittest.TestCase):
                     { style: { panelRelative: true, fill: '#fff', stroke: '#000' } }),
                   mk('r1', 20, 20, 10, 10),
                   mk('g1', 50, 50, 20, 20, null, { type: 'group' }),
-                  mk('gk1', 1, 1, 2, 2, 'g1')
+                  mk('gk1', 1, 1, 2, 2, 'g1'),
+                  mk('chart1', 80, 90, 30, 20, null, { type: 'chart',
+                    chart: { data: { inline: {
+                      columns: ['x', 'y'], rows: [[1, 2], [3, 4]]
+                    } } } })
                 ],
                 history: []
               };
               const docBefore = JSON.stringify(base);
               const cmp = (label, ops) => {
                 const fast = Editor.previewApplyFast(base, ops);
+                if (!fast) return { label, same: false, reason: 'no fast path' };
                 const slow = O.applyAll(F.clone(base), ops, { label: 'x' }).doc;
                 const grab = (d) => d.elements.map(e =>
                   [e.id, e.transform && e.transform.x, e.transform && e.transform.y,
@@ -364,6 +369,26 @@ class Round3PerfTest(unittest.TestCase):
               out.push(cmp('plain-move', [{ op: 'move', targets: ['r1'], dx: 5, dy: -3 }]));
               out.push(cmp('group-move', [{ op: 'move', targets: ['g1'], dx: 4, dy: 6 }]));
               out.push(cmp('panelRelative', [{ op: 'move', targets: ['c1'], dx: 10, dy: 10 }]));
+              out.push(cmp('plain-resize', [
+                { op: 'resize', targets: ['r1'], w: 18, h: 12 },
+                { op: 'move', targets: ['r1'], x: 22, y: 23 }
+              ]));
+              out.push(cmp('panel-resize', [
+                { op: 'resize', targets: ['p1'], w: 120, h: 90 },
+                { op: 'move', targets: ['p1'], x: 12, y: 14 },
+                { op: 'resize', targets: ['c1'], w: 0.5, h: 0.6 },
+                { op: 'move', targets: ['c1'], x: 0.1, y: 0.2 }
+              ]));
+              out.push(cmp('chart-resize', [
+                { op: 'resize', targets: ['chart1'], w: 35, h: 25 },
+                { op: 'move', targets: ['chart1'], x: 75, y: 85 }
+              ]));
+              const sourceChart = base.elements.find(e => e.id === 'chart1');
+              const fastChart = Editor.previewApplyFast(base, [
+                { op: 'resize', targets: ['chart1'], w: 40, h: 30 }
+              ]).elements.find(e => e.id === 'chart1');
+              out.push({ label: 'resize-shares-inline-rows',
+                same: fastChart.chart.data.inline.rows === sourceChart.chart.data.inline.rows });
               out.push(cmp('alt-dup', [{ op: 'add_element', element: mk('r2', 30, 30, 10, 10) }]));
               out.push({ label: 'doc-unmutated',
                          same: JSON.stringify(base) === docBefore });
@@ -372,6 +397,53 @@ class Round3PerfTest(unittest.TestCase):
         for r in res:
             self.assertTrue(r["same"], "%s: fast=%s slow=%s" % (
                 r["label"], r.get("fast"), r.get("slow")))
+
+    def test_inline_data_immutable_across_edit_history_and_preview(self):
+        ctx, page = self.open_page()
+        res = page.evaluate(
+            """() => {
+              const doc = FigDoc.create({ width_mm: 120, height_mm: 90, title: 'frozen' });
+              const el = FigData.makeChartElement(
+                { columns: ['x', 'y'], rows: [[1, 2], [3, 4]] },
+                { chart_type: 'line', mapping: { x: 'x', y: 'y' } });
+              doc.elements.push(el);
+              const inline = el.chart.data.inline;
+              const freeze = v => {
+                if (!v || typeof v !== 'object' || Object.isFrozen(v)) return v;
+                Object.keys(v).forEach(k => freeze(v[k]));
+                return Object.freeze(v);
+              };
+              freeze(inline);
+              const moved = FigOps.applyAll(doc, [
+                { op: 'move', targets: [el.id], dx: 1, dy: 2 }
+              ], { label: 'frozen move', source: 'user' }).doc;
+              const undone = FigOps.undo(moved);
+              const redone = FigOps.redo(undone);
+              const reverted = FigOps.revertTo(moved, 0);
+              const preview = Editor.previewApplyFast(doc, [
+                { op: 'resize', targets: [el.id], w: 80, h: 60 },
+                { op: 'move', targets: [el.id], x: 10, y: 12 }
+              ]);
+              const replaced = FigOps.applyAll(doc, [{
+                op: 'set_chart_data', targets: [el.id], approved: true,
+                source_ref: 'frozen-test.csv', version: '2',
+                data: { columns: ['x', 'y'], rows: [[5, 6]] }
+              }], { label: 'replace data', source: 'user' }).doc;
+              const getInline = d => d.elements.find(e => e.id === el.id).chart.data.inline;
+              return {
+                historySharesInline: [moved, undone, redone, reverted].every(d => getInline(d) === inline),
+                previewSharesInline: getInline(preview) === inline,
+                replaceIsCopyOnWrite: getInline(replaced) !== inline &&
+                  JSON.stringify(inline.rows) === '[[1,2],[3,4]]',
+                frozen: Object.isFrozen(inline) && Object.isFrozen(inline.rows) &&
+                  Object.isFrozen(inline.rows[0])
+              };
+            }""")
+        self.assertTrue(res["historySharesInline"])
+        self.assertTrue(res["previewSharesInline"])
+        self.assertTrue(res["replaceIsCopyOnWrite"])
+        self.assertTrue(res["frozen"])
+        ctx.close()
 
 
 if __name__ == "__main__":
