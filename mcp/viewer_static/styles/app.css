@@ -1545,6 +1545,18 @@ body[data-variant="c"] #variant-badge { background: #7c4dff; }
 .dw-edit-item { margin: 2px 0; }
 .dw-reuse-note { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 6px 8px; }
 
+/* ---------------- XPS 元素核验（data-wizard.js） ---------------- */
+.dw-xps-element-review { font-size: 12px; }
+.dw-xps-element-chip { color: #334155; max-width: 100%; flex-wrap: wrap; }
+.dw-xps-element-metal { font-weight: 600; }
+.dw-xps-element-confidence {
+  border-radius: 8px; background: #f1f5f9; color: #475569;
+  font-size: 10px; padding: 1px 5px; white-space: nowrap;
+}
+.dw-xps-element-evidence { flex-basis: 100%; color: #64748b; font-size: 10px; }
+.dw-xps-element-evidence summary { cursor: pointer; }
+.dw-xps-element-evidence > div { margin-top: 3px; overflow-wrap: anywhere; }
+
 /* ---------------- 定位到原始数据（data-table.js） ---------------- */
 .dt-modal { width: min(980px, 96vw); max-width: min(980px, 96vw); }
 .dt-body { display: flex; flex-direction: column; min-height: 0; height: 70vh; }

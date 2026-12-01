@@ -56,7 +56,10 @@ def app_files():
         parts = rel.parts
         if not (ROOT / rel).is_file():
             continue
-        if parts[0] in (".git", ".venv", ".tools", "dist", "runtime", "tests"):
+        if parts[0] in (".git", ".archify", ".venv", ".tools", "dist", "runtime",
+                        "tests", "示例数据"):
+            continue
+        if name == "docs/changes-2026-11-12-to-v1.2.0.md":
             continue
         if parts[0] == "docs" and (len(parts) > 1 and
                                   (parts[1] == "optimization" or parts[1].startswith("review-"))):
