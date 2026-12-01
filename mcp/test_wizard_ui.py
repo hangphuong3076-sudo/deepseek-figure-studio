@@ -1125,7 +1125,7 @@ class WizardUITest(unittest.TestCase):
                         "CSV 检测应允许识别电池仪器导出")
         self.assertEqual(page.locator('[data-step="instrument"]').count(), 0,
                          "普通 CSV 未命中 reader 时仍走原导入流程")
-        page.locator(".peak-fit-modal .ui-modal-close").click()
+        page.locator(".ui-modal-overlay").last.locator(".ui-modal-close").click()
         self.wait_overlays(page, 0)
 
         if self.xlsx_path:
