@@ -2508,6 +2508,15 @@ class WizardUITest(unittest.TestCase):
               await App.commit([{op:'set_doc_title',title:'Synthetic K/Ca template fixture'}],{source:'user'});
               return charts.map(e=>e.id);
             }""")
+            # A deterministic API response covers the zero-height satellite's three UI renderers.
+            def zero_satellite(route):
+                response = route.fetch()
+                payload = response.json()
+                satellite = next((c for c in payload['result']['components'] if c['label'] == 'π–π* 卫星峰'), None)
+                if satellite is not None:
+                    satellite.update(height=0, area=0, area_percent=0, bounds_hit=['height'])
+                route.fulfill(response=response, json=payload)
+            page.route('**/api/fit/peaks', zero_satellite)
             for chart_id, aliases, template_id in (
                     (ids[1], ('K 2p', 'K2p', 'K'), 'xps-k2p'),
                     (ids[2], ('Ca 2p', 'Ca2p', 'Ca'), 'xps-ca2p')):
@@ -2526,6 +2535,24 @@ class WizardUITest(unittest.TestCase):
                 self.assertEqual(fit['spec']['template_id'], template_id)
                 self.assertGreater(fit['result']['r_squared'], .98)
             self.assertEqual(summary.get_by_test_id('xps-report-unfitted').count(), 0)
+            # A zero-height result needs both boundary and S/N explanations.
+            carbon_fit = page.evaluate('id=>App.doc.elements.find(e=>e.id===id).chart.fit', ids[0])
+            satellite = next(c for c in carbon_fit['components'] if 'π–π*' in c['label'])
+            self.assertLess(satellite['area_percent'], .1)
+            self.assertIn('height', satellite['bounds_hit'])
+            row = summary.locator('tbody tr').filter(has_text='π–π*').first
+            for text in ('低信噪比', '顶界', '高度'):
+                self.assertIn(text, row.inner_text())
+            page.locator('.ui-modal-overlay').last.locator('.ui-modal-close').click()
+            page.evaluate('id=>{PeakFitting.open(id);}', ids[0])
+            row = page.locator('.peak-fit-results tbody tr').filter(has_text='π–π*')
+            for text in ('低于 3', '顶界', '高度'):
+                self.assertIn(text, row.inner_text())
+            page.get_by_role('button', name='重新拟合', exact=True).click()
+            page.wait_for_function("""() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR') &&
+                !document.querySelector('.peak-fit-status').textContent.includes('正在拟合')""")
+            for text in ('低于 3', '顶界', '高度'):
+                self.assertIn(text, row.inner_text())
         finally:
             page.context.close()
 

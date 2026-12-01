@@ -2,6 +2,14 @@
   "use strict";
   var BIC_EVIDENCE_LIMITS = [2, 6, 10]; // 经验分级。
 
+  function boundsText(flags) {
+    var names = { center: "中心", fwhm: "FWHM", fwhm_low: "低侧 FWHM",
+      fwhm_high: "高侧 FWHM", height: "高度", eta: "η" };
+    return flags.length ? "顶界：" + flags.map(function (flag) {
+      return names[flag] || flag;
+    }).join("、") : "—";
+  }
+
   function node(tag, attrs, children) {
     var svgTags = /^(svg|path|circle|line|text)$/i;
     var el = svgTags.test(tag)
@@ -2098,8 +2106,6 @@
       tableEl.appendChild(node("thead", {}, [head]));
       var rows = node("tbody");
       fitResult.components.forEach(function (c) {
-        var flagNames = { center: "中心", fwhm: "FWHM", fwhm_low: "低侧 FWHM",
-          fwhm_high: "高侧 FWHM", height: "高度", eta: "η" };
         rows.appendChild(node("tr", {}, [
           node("td", { text: c.label }),
           node("td", { text: c.center.toFixed(2) }),
@@ -2110,9 +2116,7 @@
           node("td", { text: c.area_pct_sd != null ?
             "中心 ±" + Number(c.center_sd).toFixed(3) + " / FWHM ±" + Number(c.fwhm_sd).toFixed(3) +
             " / 面积 ±" + Number(c.area_pct_sd).toFixed(2) + "%" : "±" + Number(c.standard_errors.center || 0).toFixed(2) }),
-          node("td", { text: reportedBounds(c).map(function (flag) {
-            return flagNames[flag] || flag;
-          }).join("、") || "—" })
+          node("td", { text: boundsText(reportedBounds(c)) })
         ]));
       });
       tableEl.appendChild(rows);
@@ -3023,8 +3027,8 @@
             node("td", { text: Number(item.fwhm).toFixed(2) }),
             node("td", { text: Number(item.area_percent).toFixed(2) }),
             node("td", { text: item.signal_to_noise == null ? "—" :
-              Number(item.signal_to_noise).toFixed(2) }),
-            node("td", { text: reportedBounds(item).join("、") || "—" })
+              Number(item.signal_to_noise).toFixed(2) + (item.signal_to_noise < 3 ? " · 低于 3：可能无法与噪声区分（经验阈值）" : "") }),
+            node("td", { text: boundsText(reportedBounds(item)) })
           ]));
         });
         storedTable.appendChild(storedBody);
@@ -3182,7 +3186,7 @@
           var row = node("tr");
           [c.label, c.shape, c.center.toFixed(3), c.fwhm.toFixed(3), c.area_percent.toFixed(2),
             snr == null ? "—" : snr.toFixed(2), (snr != null && snr < 3 ? "低信噪比；" : "") +
-            ((c.bounds_hit || []).join("、") || "—")].forEach(function (text) { row.appendChild(node("td", { text: text })); });
+            boundsText(c.bounds_hit || [])].forEach(function (text) { row.appendChild(node("td", { text: text })); });
           rows.appendChild(row);
         });
         table.appendChild(rows); body.appendChild(table);
