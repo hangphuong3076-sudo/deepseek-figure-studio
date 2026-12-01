@@ -2205,6 +2205,17 @@
           catch (err) { contextFailure('打开分峰拟合失败：', err); }
         });
         menu.appendChild(fit);
+        if (fitTechnique === 'xps') {
+          var report = makeContextButton(4, '一键 XPS 报告', '一键 XPS 报告', false);
+          report.setAttribute('data-action', 'xps-report');
+          report.addEventListener('click', function (clickEvt) {
+            clickEvt.preventDefault(); clickEvt.stopPropagation();
+            closeContextMenu();
+            try { global.PeakFitting.report(fitEl.id).catch(function (err) { contextFailure('一键报告失败：', err); }); }
+            catch (err) { contextFailure('一键报告失败：', err); }
+          });
+          menu.appendChild(report);
+        }
       }
     }
     document.body.appendChild(menu);

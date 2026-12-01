@@ -107,6 +107,11 @@ class LATests(unittest.TestCase):
                 request("DELETE", {"id": created["id"]})
                 self.assertEqual(request("GET")["calibrations"], [])
                 self.assertTrue((Path(tmp) / "xps_shape_calibrations.json").exists())
+                for label, canonical in [("C", "C1s"), ("Pt 4f7/2", "Pt4f")]:
+                    record = request("POST", dict(region=label, component="reference", shape="la",
+                        params={k: v for k,v in self.params.items() if k not in ("center", "height")}))["calibration"]
+                    self.assertEqual(record["region"], canonical)
+                    request("DELETE", {"id": record["id"]})
             finally:
                 httpd.shutdown(); httpd.server_close(); thread.join(3)
 

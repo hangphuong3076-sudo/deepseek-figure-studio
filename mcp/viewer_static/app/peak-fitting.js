@@ -126,16 +126,148 @@
     } };
   }
 
-  function open(chartId) {
+  var RESULT_COLUMNS = ["sample/chart", "region", "component", "shape", "center", "center_err",
+    "fwhm", "fwhm_err", "area", "area_pct", "area_pct_sd", "snr", "constraints", "charge_shift",
+    "background", "r2", "reduced_chi2", "converged", "fit_mode", "calibration"];
+  function constraintDescription(spec, component) {
+    var cfg = (spec.components || []).find(function (c) { return c.id === component.id; }) || {};
+    var fixed = Object.keys(cfg).filter(function (key) { return cfg[key] && cfg[key].fixed === true; });
+    return JSON.stringify({ fixed: fixed, relations: (spec.constraints || []).filter(function (r) {
+      return r.component === component.id || (r.components || []).indexOf(component.id) >= 0;
+    }) });
+  }
+  function resultsCsv(entries) {
+    var rows = [RESULT_COLUMNS];
+    entries.forEach(function (entry) {
+      var spec = entry.spec, result = entry.result, correction = spec.charge_correction || {};
+      result.components.forEach(function (c) {
+        var errors = c.standard_errors || {};
+        var cfg = (spec.components || []).find(function (item) { return item.id === c.id; }) || {};
+        rows.push([entry.chartEl.name || entry.chartEl.id, entry.region, c.label, c.shape || cfg.shape,
+          c.center, c.center_sd == null ? errors.center : c.center_sd, c.fwhm,
+          c.fwhm_sd == null ? errors.fwhm : c.fwhm_sd, c.area, c.area_percent, c.area_pct_sd,
+          c.signal_to_noise == null && result.quality && result.quality.sigma
+            ? c.height / result.quality.sigma : c.signal_to_noise,
+          constraintDescription(spec, c), correction.shift || 0,
+          typeof spec.background === "object" ? spec.background.type : spec.background,
+          result.r_squared, result.reduced_chi2, result.converged, spec.fit_mode || "independent",
+          c.calibration || cfg.calibration || ""]);
+      });
+    });
+    return "\ufeff" + rows.map(function (row) {
+      return row.map(function (v) { return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"'; }).join(",");
+    }).join("\r\n");
+  }
+  function methodsText(entries) {
+    return entries.map(function (entry) {
+      var spec = entry.spec, result = entry.result, correction = spec.charge_correction || {};
+      var software = spec.software || { name: "科研绘图工作台", version: "unknown" };
+      var background = typeof spec.background === "object" ? spec.background.type : spec.background;
+      var shapes = result.components.map(function (c) {
+        var cfg = (spec.components || []).find(function (item) { return item.id === c.id; }) || {};
+        var shape = c.shape || cfg.shape;
+        return c.label + ": " + shape + " (fwhm=" + Number(c.fwhm).toFixed(4) + " eV" +
+          (shape === "la" ? ", alpha=" + Number(c.alpha).toFixed(4) + ", beta=" + Number(c.beta).toFixed(4) +
+            ", gauss_fwhm=" + Number(c.gauss_fwhm).toFixed(4) + " eV; area integrated within fit window" :
+            ", eta=" + Number(c.eta).toFixed(4)) +
+          "; calibration=" + (c.calibration || cfg.calibration || "none / 未标定") + ")";
+      }).join("; ");
+      var constraints = result.components.map(function (c) { return c.label + " " + constraintDescription(spec, c); }).join("; ");
+      var uncertainty = result.uncertainty;
+      var errorMethod = uncertainty ? "Monte Carlo " + uncertainty.completed + "/" + uncertainty.requested +
+        " (Gaussian noise with residual SD; seed=" + (uncertainty.seed == null ? "unspecified" : uncertainty.seed) + ")" :
+        "covariance approximation / 协方差近似标准误";
+      var reference = correction.reference_component || (correction.shift ? "manual / 手动" : "none / 未校正");
+      var delta = Number(correction.shift || 0).toFixed(4);
+      var target = correction.target_eV == null ? "—" : Number(correction.target_eV).toFixed(4) + " eV";
+      var shared = spec.fit_mode === "global" ? JSON.stringify(spec.shared) : "off / 关闭";
+      return (entry.chartEl.name || entry.chartEl.id) + " · " + entry.region + "\n" +
+        "中文方法：使用 " + software.name + " " + software.version + "（peak engine " + result.engine_version +
+        "）分析 XPS；荷电校正基准 " + reference + "，目标 " + target + "，Δ=" + delta +
+        " eV。背景为 " + background + "（端点平均 " + (spec.endpoint_points || 5) +
+        " 点）；峰形及标定：" + shapes + "。约束：" + constraints + "。联合拟合设置：" + shared +
+        "。误差方法：" + errorMethod + "。\n" +
+        "English methods: XPS spectra were analyzed with " + software.name + " " + software.version +
+        " (peak engine " + result.engine_version + "). Charge reference: " + reference + ", target " + target +
+        ", Δ=" + delta + " eV. Background: " + background + " (" + (spec.endpoint_points || 5) +
+        " endpoint points). Line shapes and calibration: " + shapes + ". Constraints: " + constraints +
+        ". Global fitting settings: " + shared + ". Uncertainty: " + errorMethod + ".";
+    }).join("\n\n");
+  }
+  function downloadText(content, name, type) {
+    var blob = new Blob([content], { type: type || "text/plain;charset=utf-8" });
+    var link = node("a", { href: URL.createObjectURL(blob), download: name });
+    link.click();
+    setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+  }
+  function sourceHash(el) {
+    var data = el.chart && el.chart.data || {}, info = data.source_info || {};
+    return String(info.sha256 || data.raw_source_sha256 || "").replace(/^sha256:/i, "").toLowerCase();
+  }
+  function chartRegion(el) {
+    var info = el.chart.data.source_info || {};
+    return info.block_label || info.block && info.block.label || el.name || "";
+  }
+  function chargeChartOperations(el, correction) {
+    var chart = el.chart, data = JSON.parse(JSON.stringify(chart.data.inline));
+    var info = JSON.parse(JSON.stringify(chart.data.source_info || {}));
+    var xi = data.columns.indexOf(chart.mapping.x);
+    var original = data.columns.length;
+    data.columns.push("Original " + chart.mapping.x);
+    data.rows.forEach(function (row) {
+      var rawX = Number(row[xi]);
+      row[original] = rawX; row[xi] = rawX + Number(correction.shift || 0);
+    });
+    info.instrument = info.instrument || {};
+    info.instrument.charge_correction = Object.assign({}, correction, { apply_to_siblings: false });
+    delete info.instrument.charge_correction.already_applied;
+    if (info.value_fingerprint && global.FigDiagram) info.value_fingerprint = {
+      algorithm: "canonical_columns_rows_json_sha256", sha256: global.FigDiagram.hash(data),
+      columns: data.columns, row_count: data.rows.length
+    };
+    return [{ op: "set_chart_data", targets: [el.id], data: data, approved: true,
+      source_ref: info.locator || info.uri || info.path || info.ref || info.file_name || ("xps-report:" + el.id),
+      version: "peak-fit/1", source_info: info, raw_source_sha256: sourceHash(el) },
+    { op: "set_chart_properties", targets: [el.id], properties: { axes: {
+      xLabel: ((chart.axes || {}).xLabel || chart.mapping.x) + " (荷电校正 Δ=" + Number(correction.shift).toFixed(2) + " eV)"
+    } } }];
+  }
+  function open(chartId, options) {
+    options = options || {};
     var app = global.App, doc = app && app.doc;
     var chartEl = global.FigDoc && global.FigDoc.get(doc, chartId);
     if (!chartEl || chartEl.type !== "chart") throw new Error("未找到拟合图表");
+    if (options.prepareOnly) {
+      chartEl = JSON.parse(JSON.stringify(chartEl));
+      var raw = chartEl.chart.data.inline, mapping = chartEl.chart.mapping;
+      var originalIndex = raw.columns.indexOf("Original " + mapping.x), xIndex = raw.columns.indexOf(mapping.x);
+      var previous = ((chartEl.chart.data.source_info || {}).instrument || {}).charge_correction;
+      if (previous) raw.rows.forEach(function (row) {
+        row[xIndex] = originalIndex >= 0 ? row[originalIndex] : Number(row[xIndex]) - Number(previous.shift || 0);
+      });
+      var keep = raw.columns.map(function (name, index) { return index; }).filter(function (index) {
+        var name = raw.columns[index];
+        return name !== "Background" && name !== "Envelope" && name !== "Residual" &&
+          name.indexOf("Component: ") !== 0 && index !== originalIndex;
+      });
+      raw.columns = keep.map(function (index) { return raw.columns[index]; });
+      raw.rows = raw.rows.map(function (row) { return keep.map(function (index) { return row[index]; }); });
+      if (previous) delete chartEl.chart.data.source_info.instrument.charge_correction;
+      if (chartEl.chart.axes && chartEl.chart.axes.xLabel) {
+        chartEl.chart.axes.xLabel = chartEl.chart.axes.xLabel.replace(/\s*\(荷电校正 Δ=[^)]*\)/g, "");
+      }
+      delete chartEl.chart.fit;
+    }
     var chart = chartEl.chart || {};
     var technique = String((chart.characterization || {}).technique || "").toLowerCase();
     if (technique !== "xps" && technique !== "raman") {
       throw new Error("仅支持 XPS/Raman 图表");
     }
     var table = chartData(chart);
+    var software = { name: "科研绘图工作台", version: "unknown" };
+    var metadataReady = fetch("/api/health").then(function (r) { return r.json(); }).then(function (payload) {
+      if (payload.ok) software.version = payload.version;
+    }).catch(function () {});
     var refs = global.FigPresets.peakReferences();
     var xReverse = chart.characterization.x_reverse === true;
     var templates = refs.templates.filter(function (item) { return item.technique === technique; });
@@ -277,7 +409,7 @@
       return value && typeof value === "object" && value.value !== undefined ? value.value : value;
     }
     function calibrationMatches(item) {
-      return normalizeRegion(item.region) === normalizeRegion(region) &&
+      return xpsRegionMatch({ region: item.region }, region) &&
         ["instrument", "pass_energy"].every(function (key) {
           var current = key === "instrument" ? acquisitionValue("model") || acquisitionValue("instrument") : acquisitionValue(key);
           return current == null || item[key] == null || JSON.stringify(current) === JSON.stringify(item[key]);
@@ -1570,15 +1702,22 @@
       if (invalid) throw new Error(invalid.error);
       return {
         window: win, background: bg.value, endpoint_points: Number(nPoints.value),
+        software: Object.assign({}, software),
         uncertainty: uncertaintySpec, fit_mode: "independent",
         components: components.map(function (c, i) {
           var cb = c.center_bounds || [c.center - Math.max(0.3, (win[1] - win[0]) * 0.03),
             c.center + Math.max(0.3, (win[1] - win[0]) * 0.03)];
           var fb = c.fwhm_bounds || [Math.max(0.05, c.fwhm * 0.5), c.fwhm * 2];
+          function initial(parameter, value, bounds) {
+            var dependent = parsedConstraints.some(function (rule) {
+              return rule.component === c.id && rule.parameter === parameter && rule.type === "relation";
+            });
+            return dependent ? Math.max(bounds[0], Math.min(bounds[1], Number(value))) : Number(value);
+          }
           return {
             id: c.id || "peak-" + (i + 1), label: c.label, shape: c.shape,
-            center: { value: Number(c.center), bounds: cb, fixed: c.center_fixed === true },
-            fwhm: { value: Number(c.fwhm), bounds: fb, fixed: c.fwhm_fixed === true },
+            center: { value: initial("center", c.center, cb), bounds: cb, fixed: c.center_fixed === true },
+            fwhm: { value: initial("fwhm", c.fwhm, fb), bounds: fb, fixed: c.fwhm_fixed === true },
             height: { value: Number(c.height || maxY / Math.max(components.length, 1)),
               bounds: c.height_bounds || [0, Math.max(1, maxY * 2)],
               fixed: c.height_fixed === true },
@@ -1617,6 +1756,9 @@
       };
     }
     function performFit(uncertainty) {
+      return metadataReady.then(function () { return runFit(uncertainty); });
+    }
+    function runFit(uncertainty) {
       uncertaintySpec = uncertainty || null;
       var spec;
       try { spec = fitSpec(); }
@@ -2388,17 +2530,32 @@
       });
     }
     function downloadCsv() {
-      if (!result) return;
-      var lines = [["label", "center", "fwhm", "height", "area", "area_percent",
-        "eta", "center_se", "fwhm_se"].join(",")];
-      result.components.forEach(function (c) {
-        lines.push([c.label, c.center, c.fwhm, c.height, c.area, c.area_percent,
-          c.eta, c.standard_errors.center, c.standard_errors.fwhm].join(","));
-      });
-      var blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
-      var link = node("a", { href: URL.createObjectURL(blob), download: chartEl.name || "peak-fit" });
-      link.click(); URL.revokeObjectURL(link.href);
+      var entries = exportEntries();
+      if (entries.length) downloadText(resultsCsv(entries), (chartEl.name || "peak-fit") + ".csv", "text/csv;charset=utf-8");
+      else status.textContent = "请先完成拟合";
     }
+    function exportEntries() {
+      if (result) return [{ chartEl: chartEl, region: region, spec: fitSpec(), result: result }];
+      var saved = chart.fit;
+      return saved ? [{ chartEl: chartEl, region: region, spec: saved.spec,
+        result: Object.assign({ engine_version: saved.engine_version }, saved.result, { components: saved.components }) }] : [];
+    }
+    var copyMethods = node("button", { type: "button", className: "ui-btn", text: "复制方法段落",
+      "data-testid": "peak-fit-copy-methods" });
+    copyMethods.addEventListener("click", function () {
+      var text = methodsText(exportEntries());
+      if (!text) { status.textContent = "请先完成拟合"; return; }
+      navigator.clipboard.writeText(text).then(function () { status.textContent = "已复制中英文方法段落"; })
+        .catch(function (err) { status.textContent = "复制失败：" + err.message; });
+    });
+    var downloadMethods = node("button", { type: "button", className: "ui-btn", text: "下载方法段落 .txt",
+      "data-testid": "peak-fit-download-methods" });
+    downloadMethods.addEventListener("click", function () {
+      var entries = exportEntries();
+      if (entries.length) downloadText(methodsText(entries), (chartEl.name || "peak-fit") + "-methods.txt");
+      else status.textContent = "请先完成拟合";
+    });
+    resultSection.append(copyMethods, downloadMethods);
     autoFit.addEventListener("click", function () { applyTemplate(); performFit(); });
     batchButton.addEventListener("click", openBatchDialog);
     templateSelect.addEventListener("change", function () {
@@ -2545,6 +2702,13 @@
         if (!component) return;
         if (saved.shape) component.shape = saved.shape;
         component.calibration = saved.calibration;
+        var storedConfig = (savedFitSpec.components || []).find(function (item) { return item.id === saved.id; }) || {};
+        ["center", "fwhm", "height", "eta", "alpha", "beta", "gauss_fwhm"].forEach(function (key) {
+          if (storedConfig[key] && typeof storedConfig[key] === "object") {
+            component[key + "_fixed"] = storedConfig[key].fixed === true;
+            if (storedConfig[key].bounds) component[key + "_bounds"] = storedConfig[key].bounds.slice();
+          }
+        });
         ["center", "fwhm", "height", "eta", "alpha", "beta", "gauss_fwhm"].forEach(function (key) {
           if (isFinite(Number(saved[key]))) component[key] = Number(saved[key]);
         });
@@ -2590,6 +2754,30 @@
           title: "σ = 1.4826 × MAD(原始 y 的二阶差分) / √6" }), storedTableWrap);
       }
     }
+    if (options.prepareOnly) return {
+      prepare: function (correction) {
+        if (!suggested || suggested.guidance_only || !components.length) {
+          return Promise.reject(new Error("没有可自动拟合的参考模板"));
+        }
+        if (correction && !isC1s) {
+          reusedCorrection = Object.assign({}, correction, { apply_to_siblings: false });
+          chargeSource.querySelector('option[value="c1s"]').disabled = false;
+          chargeSource.value = "c1s";
+          updateCorrection(true);
+          applyTemplate();
+        }
+        return performFit().then(function (fitted) {
+          if (!fitted) throw new Error(status.textContent || "拟合失败");
+          if (fitted.quality.regionSNR < 3) throw new Error("信号不足（区域 SNR < 3，经验阈值）");
+          var spec = fitSpec();
+          if (spec.charge_correction) spec.charge_correction.apply_to_siblings = false;
+          fitted.charge_correction = spec.charge_correction;
+          return { chartEl: chartEl, table: table, region: region, spec: spec,
+            result: fitted, components: components };
+        });
+      }, operations: batchWriteOperations,
+      correctionOperations: function (correction) { return chargeChartOperations(chartEl, correction); }
+    };
     if (technique === "xps") loadCalibrations();
     if (!global.Ui || typeof global.Ui.modal !== "function") throw new Error("Ui.modal 不可用");
     var modalResult = global.Ui.modal({
@@ -2598,7 +2786,7 @@
       body: body,
       actions: [
         { label: "保存为峰形标定", onClick: function () { saveCalibration(); return false; } },
-        { label: "导出拟合参数 CSV", onClick: function () { downloadCsv(); return false; } },
+        { label: "导出结果表", onClick: function () { downloadCsv(); return false; } },
         { label: "重新拟合", onClick: function () { return performFit().then(function () { return false; }); } },
         { label: "确认并写入图表", primary: true, onClick: function () { return writeFit(); } }
       ]
@@ -2607,8 +2795,103 @@
     return modalResult;
   }
 
+  function report(chartId) {
+    var app = global.App, selected = global.FigDoc.get(app.doc, chartId);
+    var hash = selected && sourceHash(selected);
+    if (!hash) throw new Error("一键 XPS 报告需要同一导入文件的来源 SHA-256");
+    var charts = app.doc.elements.filter(function (el) {
+      if (!el || el.type !== "chart" || !el.chart || sourceHash(el) !== hash ||
+          String((el.chart.characterization || {}).technique).toLowerCase() !== "xps") return false;
+      var region = chartRegion(el);
+      if (/wide|survey|全谱|宽谱|^su1s$/i.test(region)) return false;
+      var data = chartData(el.chart);
+      // Match the importer's survey classification.
+      return Math.max.apply(null, data.x) - Math.min.apply(null, data.x) < 500;
+    });
+    var body = node("div", { "data-testid": "xps-report-summary" });
+    var progress = node("div", { text: "正在准备同源窄谱…", "aria-live": "polite" });
+    body.appendChild(progress);
+    var entries = [], unfitted = [], correction = null, controls = [];
+    global.Ui.modal({ title: "一键 XPS 报告", className: "ui-modal-wide peak-fit-modal", body: body,
+      actions: [{ label: "关闭", onClick: function () { return true; } }] });
+    var c1s = charts.find(function (el) { return /^c(?:1s)?$/i.test(chartRegion(el).replace(/\s+/g, "")); });
+    var ordered = c1s ? [c1s].concat(charts.filter(function (el) { return el !== c1s; })) : charts;
+    return ordered.reduce(function (chain, el) {
+      return chain.then(function () {
+        progress.textContent = "正在拟合 " + chartRegion(el) + "…";
+        if (!c1s || (el !== c1s && !correction)) {
+          unfitted.push({ region: chartRegion(el), reason: "缺少可用的同源 C 1s 荷电校正" });
+          return;
+        }
+        var controller;
+        try { controller = open(el.id, { prepareOnly: true }); }
+        catch (err) { unfitted.push({ region: chartRegion(el), reason: err.message }); return; }
+        return controller.prepare(el === c1s ? null : correction).then(function (item) {
+          if (el === c1s) {
+            correction = item.spec.charge_correction;
+            if (!correction) throw new Error("C 1s 未提供荷电校正基准");
+          }
+          entries.push(item); controls.push(controller);
+        }).catch(function (err) { unfitted.push({ region: chartRegion(el), reason: err.message, controller: controller }); });
+      });
+    }, Promise.resolve()).then(function () {
+      var operations = [];
+      entries.forEach(function (item, i) { operations = operations.concat(controls[i].operations(item)); });
+      if (correction) unfitted.forEach(function (item) {
+        if (item.controller) operations = operations.concat(item.controller.correctionOperations(correction));
+      });
+      if (!operations.length) return;
+      var validation = global.FigOps.validateAll(operations, app.doc);
+      if (!validation.ok) throw new Error(validation.errors.join("；"));
+      return Promise.resolve(app.commit(operations, { label: "一键 XPS 报告", source: "user" })).then(function (saved) {
+        if (!saved || !saved.applied) throw new Error("报告拟合结果未写入");
+      });
+    }).then(function () {
+      progress.textContent = "已拟合 " + entries.length + " 个区域；Δ=" +
+        (correction ? Number(correction.shift).toFixed(4) : "未确定") + " eV；一次撤销可还原全部写入。";
+      var info = selected.chart.data.source_info || {}, elements = info.elements || {};
+      var automatic = elements.auto || elements.detected || [];
+      body.appendChild(node("div", { text: "元素（自动）：" + automatic.map(function (item) {
+        return typeof item === "string" ? item : item.symbol || item.element;
+      }).join("、") + "；元素（确认）：" + (elements.confirmed || []).join("、") }));
+      entries.forEach(function (item) {
+        var table = node("table", { className: "peak-fit-results" });
+        table.appendChild(node("caption", { text: item.region + " · R²=" + item.result.r_squared.toFixed(5) +
+          " · " + (item.result.converged ? "已收敛" : "未收敛") + " · 区域 SNR=" + item.result.quality.regionSNR.toFixed(2) }));
+        var head = node("tr");
+        ["组分", "峰形", "中心 eV", "FWHM", "面积 %", "S/N", "质量提示"].forEach(function (text) {
+          head.appendChild(node("th", { text: text }));
+        });
+        table.appendChild(node("thead", {}, [head]));
+        var rows = node("tbody");
+        item.result.components.forEach(function (c) {
+          var snr = item.result.quality.sigma ? c.height / item.result.quality.sigma : null;
+          var row = node("tr");
+          [c.label, c.shape, c.center.toFixed(3), c.fwhm.toFixed(3), c.area_percent.toFixed(2),
+            snr == null ? "—" : snr.toFixed(2), (snr != null && snr < 3 ? "低信噪比；" : "") +
+            ((c.bounds_hit || []).join("、") || "—")].forEach(function (text) { row.appendChild(node("td", { text: text })); });
+          rows.appendChild(row);
+        });
+        table.appendChild(rows); body.appendChild(table);
+        (item.result.correlations || []).forEach(function (pair) {
+          body.appendChild(node("div", { text: "无法独立确定：" + pair.a + " ↔ " + pair.b + " (r=" + pair.r.toFixed(2) + ")" }));
+        });
+      });
+      unfitted.forEach(function (item) { body.appendChild(node("div", {
+        "data-testid": "xps-report-unfitted", text: item.region + "：未拟合（" + item.reason + "）" })); });
+      var csv = node("button", { className: "ui-btn", type: "button", text: "导出合并 CSV", "data-testid": "xps-report-csv" });
+      csv.addEventListener("click", function () { downloadText(resultsCsv(entries), "xps-report.csv", "text/csv;charset=utf-8"); });
+      var txt = node("button", { className: "ui-btn", type: "button", text: "下载方法段落 .txt", "data-testid": "xps-report-methods" });
+      txt.addEventListener("click", function () { downloadText(methodsText(entries), "xps-report-methods.txt"); });
+      body.append(csv, txt);
+      body.setAttribute("data-complete", "true");
+      return { entries: entries, unfitted: unfitted, correction: correction };
+    }).catch(function (err) { progress.textContent = "报告失败：" + err.message; body.setAttribute("data-error", "true"); throw err; });
+  }
+
   global.PeakFitting = {
-    open: open, parseConstraintExpression: parseConstraintExpression,
+    open: open, report: report, resultsCsv: resultsCsv, methodsText: methodsText,
+    parseConstraintExpression: parseConstraintExpression,
     componentLetter: componentLetter
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

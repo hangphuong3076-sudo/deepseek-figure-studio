@@ -21,7 +21,9 @@ def shape_calibrations(path, method="GET", body=None):
         result = {"id": body["id"]}
     else:
         region = re.sub(r"\s+", "", str(body.get("region", "")))
-        match = re.fullmatch(r"([A-Za-z]{1,2})(\d[spdf])", region, re.I)
+        if region.lower() == "c":
+            region = "C1s"
+        match = re.fullmatch(r"([A-Za-z]{1,2})(\d[spdf])(?:\d(?:/\d)?)?", region, re.I)
         if not match or not body.get("component"):
             raise ValueError("标定需要区域（如 Pt4f）和组分")
         region = match[1].capitalize() + match[2].lower()

@@ -2339,6 +2339,140 @@ class WizardUITest(unittest.TestCase):
             self.assertTrue(fit['components'][0]['calibration'])
             for key in ('fwhm','alpha','beta','gauss_fwhm'):
                 self.assertEqual(fit['components'][0][key],locked[key]['value'])
+            page.evaluate("id => { PeakFitting.open(id); }",chart_id)
+            page.wait_for_selector('[data-testid="peak-fit-calibration-peak-1"]')
+            self.assertTrue(page.locator('[data-testid="peak-fit-calibration-peak-1"]').is_checked())
+            page.get_by_role('button',name='重新拟合',exact=True).click()
+            page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR') && !document.querySelector('.peak-fit-status').textContent.includes('正在拟合')")
+            for key in ('fwhm','alpha','beta','gauss_fwhm'):
+                self.assertTrue(requests[-1]['spec']['components'][0][key]['fixed'])
+        finally:
+            page.context.close()
+
+    def test_42_xps_csv_bom_all_rows_and_bilingual_methods(self):
+        path = INSTRUMENT_FIXTURES / 'vamas_4899130_3rd.vms'
+        if not path.is_file(): self.skipTest('缺少公开多区域 VAMAS 样例')
+        page = self.open_page(1280, 900)
+        try:
+            self._open_instrument(page,path)
+            self._finish_instrument(page)
+            chart_id=page.evaluate(r"() => App.doc.elements.find(e => e.type === 'chart' && /C\s*1s/i.test(e.name)).id")
+            page.evaluate("id => { PeakFitting.open(id); }",chart_id)
+            page.locator('[data-testid="peak-fit-auto"]').click()
+            page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR')",timeout=30000)
+            count=page.locator('.peak-fit-results tbody tr').count()
+            with page.expect_download() as download:
+                page.get_by_role('button',name='导出结果表',exact=True).click()
+            raw=Path(download.value.path()).read_bytes()
+            self.assertTrue(raw.startswith(b'\xef\xbb\xbf'))
+            import csv,io
+            rows=list(csv.reader(io.StringIO(raw.decode('utf-8-sig'))))
+            self.assertEqual(rows[0],['sample/chart','region','component','shape','center','center_err',
+                'fwhm','fwhm_err','area','area_pct','area_pct_sd','snr','constraints','charge_shift',
+                'background','r2','reduced_chi2','converged','fit_mode','calibration'])
+            self.assertEqual(len(rows),count+1)
+            self.assertTrue(all(len(row)==20 for row in rows))
+            with page.expect_download() as download:
+                page.locator('[data-testid="peak-fit-download-methods"]').click()
+            text=Path(download.value.path()).read_text(encoding='utf-8')
+            delta=float(rows[1][13])
+            self.assertIn('Δ=%.4f'%delta,text)
+            self.assertIn('shirley',text)
+            self.assertIn('中文方法',text)
+            self.assertIn('English methods',text)
+            self.assertIn('alpha=',text)
+            page.context.grant_permissions(['clipboard-read','clipboard-write'])
+            page.locator('[data-testid="peak-fit-copy-methods"]').click()
+            page.wait_for_function("() => document.querySelector('.peak-fit-status').textContent.includes('已复制')")
+            self.assertEqual(page.evaluate('navigator.clipboard.readText()').replace('\r\n','\n'),text)
+            page.get_by_role('button',name='确认并写入图表',exact=True).click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',state='detached')
+            page.evaluate("id => { PeakFitting.open(id); }",chart_id)
+            with page.expect_download() as download:
+                page.get_by_role('button',name='导出结果表',exact=True).click()
+            self.assertEqual(Path(download.value.path()).read_bytes(),raw)
+            with page.expect_download() as download:
+                page.locator('[data-testid="peak-fit-download-methods"]').click()
+            self.assertEqual(Path(download.value.path()).read_text(encoding='utf-8'),text)
+        finally:
+            page.context.close()
+
+    def test_43_xps_multiregion_report_is_one_transaction_and_undo(self):
+        path = INSTRUMENT_FIXTURES / 'vamas_4899130_3rd.vms'
+        if not path.is_file(): self.skipTest('缺少公开多区域 VAMAS 样例')
+        page=self.open_page(1280,900)
+        try:
+            self._open_instrument(page,path)
+            self._finish_instrument(page)
+            page.evaluate("""async () => {
+              const chart=App.doc.elements.find(e => e.type === 'chart');
+              const unknown=JSON.parse(JSON.stringify(chart));
+              unknown.id=chart.id+'-untemplated'; unknown.name='Ar2p';
+              unknown.chart.data.source_info.block_label='Ar2p';
+              App.doc.elements.push(unknown);
+              const low=JSON.parse(JSON.stringify(chart));
+              low.id=chart.id+'-low-signal'; low.name='N1s low signal';
+              low.chart.data.source_info.block_label='N1s';
+              const data=low.chart.data.inline;
+              const yi=data.columns.indexOf(low.chart.mapping.y);
+              const xi=data.columns.indexOf(low.chart.mapping.x);
+              data.rows.forEach((row,i) => { row[xi]=394+14*i/(data.rows.length-1); row[yi]=5; });
+              App.doc.elements.push(low);
+              await App.commit([{op:'set_doc_title',title:'Report fixture with untemplated region'}],
+                {label:'Prepare report fixture',source:'user'});
+            }""")
+            charts=page.evaluate("() => App.doc.elements.filter(e => e.type === 'chart')")
+            chart_id=next(e['id'] for e in charts if 'C1s' in e['name'].replace(' ',''))
+            page.locator('#tab-layers').click()
+            page.locator('.layer-row[data-id="%s"]'%chart_id).click()
+            page.locator('#tab-props').click()
+            history_before=page.evaluate('App.doc.history.length')
+            report=page.get_by_role('button',name='一键 XPS 报告',exact=True)
+            report.click()
+            summary=page.locator('[data-testid="xps-report-summary"]')
+            page.wait_for_function("() => { const e=document.querySelector('[data-testid=\"xps-report-summary\"]'); return e && (e.dataset.complete || e.dataset.error); }",timeout=90000)
+            self.assertEqual(summary.get_attribute('data-complete'),'true',summary.inner_text())
+            fitted=page.evaluate("() => App.doc.elements.filter(e => e.chart && e.chart.fit)")
+            self.assertTrue(fitted,summary.inner_text())
+            self.assertEqual(page.evaluate('App.doc.history.length'),history_before+1)
+            self.assertIn('元素（自动）',summary.inner_text())
+            self.assertIn('元素（确认）',summary.inner_text())
+            self.assertIn('Δ=',summary.inner_text())
+            unfit=summary.locator('[data-testid="xps-report-unfitted"]').all_inner_texts()
+            self.assertTrue(any('Ar2p：未拟合' in value and '模板' in value for value in unfit))
+            self.assertTrue(any('N1s：未拟合' in value and '信号不足' in value for value in unfit))
+            # Check every narrow spectrum with an automatic template: it must be fitted or have an explicit signal reason.
+            refs=json.loads((ROOT/'presets'/'peak_references.json').read_text(encoding='utf-8'))
+            templates=[t for t in refs['templates'] if t['technique']=='xps' and not t.get('guidance_only')]
+            for chart in charts:
+                if chart['id'].endswith('-low-signal'): continue
+                region=chart['chart']['data']['source_info'].get('block_label') or chart['name']
+                region_key=region.replace(' ','').lower()
+                if any(t['region'].replace(' ','').lower()==region_key for t in templates):
+                    self.assertTrue(any(e['id']==chart['id'] for e in fitted),region+' should have a fitted result: '+summary.inner_text())
+            narrow_untemplated=[c for c in charts if not any(t['region'].replace(' ','').lower()==
+                (c['chart']['data']['source_info'].get('block_label') or c['name']).replace(' ','').lower() for t in templates)
+                and not any(w in c['name'].lower() for w in ('wide','survey'))]
+            if narrow_untemplated: self.assertTrue(unfit)
+            deltas={e['chart']['fit']['spec']['charge_correction']['shift'] for e in fitted}
+            self.assertEqual(len(deltas),1)
+            unfitted_correction=page.evaluate("() => App.doc.elements.find(e => e.name==='Ar2p').chart.data.source_info.instrument.charge_correction.shift")
+            self.assertEqual(unfitted_correction,next(iter(deltas)))
+            with page.expect_download() as download: summary.locator('[data-testid="xps-report-csv"]').click()
+            import csv,io
+            raw=Path(download.value.path()).read_bytes()
+            self.assertTrue(raw.startswith(b'\xef\xbb\xbf'))
+            rows=list(csv.reader(io.StringIO(raw.decode('utf-8-sig'))))
+            self.assertEqual(len(rows)-1,sum(len(c['chart']['fit']['components']) for c in fitted))
+            with page.expect_download() as download: summary.locator('[data-testid="xps-report-methods"]').click()
+            text=Path(download.value.path()).read_text(encoding='utf-8')
+            self.assertIn('Δ=%.4f'%next(iter(deltas)),text)
+            self.assertIn('shirley',text)
+            page.locator('.ui-modal-overlay').last.get_by_role('button',name='关闭',exact=True).click()
+            page.locator('#btn-undo').click()
+            page.wait_for_function("() => App.doc.elements.filter(e => e.chart && e.chart.fit).length===0")
+            restored=page.evaluate("() => App.doc.elements.filter(e => e.type === 'chart')")
+            self.assertEqual(restored,charts)
         finally:
             page.context.close()
 

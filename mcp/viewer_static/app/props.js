@@ -1982,6 +1982,21 @@
     } else if (fitButton) {
       fitButton.style.display = "none";
     }
+    var reportButton = refs.charWrap.querySelector(".xps-report-open");
+    if (fitTechnique === "xps") {
+      if (!reportButton) {
+        reportButton = document.createElement("button");
+        reportButton.type = "button";
+        reportButton.className = "ui-btn xps-report-open";
+        reportButton.textContent = "一键 XPS 报告";
+        refs.charWrap.appendChild(reportButton);
+      }
+      reportButton.onclick = function () {
+        try { global.PeakFitting.report(el.id).catch(function (err) { global.Ui.toast(err.message, { type: "error" }); }); }
+        catch (err) { if (global.Ui) global.Ui.toast(err.message, { type: "error" }); }
+      };
+      reportButton.style.display = "";
+    } else if (reportButton) reportButton.style.display = "none";
     var analysisKind = global.AnalysisDialogs ? global.AnalysisDialogs.techniqueOf(chart) : null;
     var analysisButton = refs.charWrap.querySelector(".analysis-open");
     if (analysisKind) {
