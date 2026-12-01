@@ -18,6 +18,26 @@ const fs = require('fs');
 const vm = require('vm');
 const path = require('path');
 vm.runInThisContext(fs.readFileSync(path.join(process.cwd(), 'mcp/lib/ai.js'), 'utf8'));
+vm.runInThisContext(fs.readFileSync(path.join(process.cwd(),
+  'mcp/viewer_static/app/peak-fitting.js'), 'utf8'));
+const parseExpr = PeakFitting.parseConstraintExpression;
+const relation = parseExpr('A+2.8#0.1', 'center', ['first', 'second'], 'second');
+if (relation.kind !== 'relation' || relation.relation.reference !== 'first' ||
+    relation.relation.value !== 2.8 || relation.relation.tolerance !== 0.1) {
+  throw Error('center relation expression');
+}
+if (parseExpr('A-1.5', 'center', ['first', 'second'], 'second').relation.value !== -1.5 ||
+    parseExpr('A*1.2#0.2', 'fwhm', ['first', 'second'], 'second').relation.tolerance !== 0.2 ||
+    parseExpr('A*0.5', 'area', ['first', 'second'], 'second').relation.value !== 0.5 ||
+    parseExpr('A', 'fwhm', ['first', 'second'], 'second').relation.value !== 1 ||
+    parseExpr('284.6,285.2', 'center', ['first', 'second'], 'second').bounds[0] !== 284.6 ||
+    parseExpr('fix', 'fwhm', ['first', 'second'], 'second').kind !== 'fixed' ||
+    parseExpr('', 'area', ['first', 'second'], 'second').kind !== 'free') {
+  throw Error('constraint expression variants');
+}
+let badExpression = false;
+try { parseExpr('Z*1', 'fwhm', ['first', 'second'], 'second'); } catch (_) { badExpression = true; }
+if (!badExpression) throw Error('invalid reference accepted');
 const refs = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
 const opts = {references: refs, data_summary: {window: [280, 296]}};
 const valid = {
@@ -50,9 +70,13 @@ refs.templates.filter(item => !item.guidance_only).forEach(template => {
   const proposal = FigAI.templatePeakProposal(
     template, template.window_eV || template.window_cm1,
     {includeOptional: (template.components || [])
-      .filter(item => item.optional).map(item => item.label)});
+      .filter(item => item.optional).map(item => item.label),
+     confirmedElements: Array.from(new Set((template.components || []).flatMap(item =>
+       item.include_when && item.include_when.elements_any || [])))});
   let cursor = 0;
   (template.components || []).forEach(source => {
+    if ((proposal.element_decisions || []).some(decision =>
+        decision.included && decision.replaces.includes(source.label))) return;
     const first = proposal.components[cursor++];
     if (!first) throw Error('missing component from ' + template.id);
     const expectedSources = source.sources || template.sources;
@@ -69,7 +93,8 @@ refs.templates.filter(item => !item.guidance_only).forEach(template => {
       if (!partner || !rule ||
           Math.abs(partner.center - first.center - doublet.splitting_eV) > 1e-9 ||
           rule.splitting_eV !== doublet.splitting_eV ||
-          Math.abs(rule.area_ratio - ratio[1] / ratio[0]) > 1e-9) {
+          Math.abs(rule.area_ratio - ratio[1] / ratio[0]) > 1e-9 ||
+          rule.shared_fwhm !== (doublet.shared_fwhm !== false)) {
         throw Error('doublet constraint mismatch: ' + template.id + '/' + source.label);
       }
     }
@@ -80,20 +105,36 @@ refs.templates.filter(item => !item.guidance_only).forEach(template => {
 if (checkedTemplates !== refs.templates.filter(item => !item.guidance_only).length) {
   throw Error('not all non-guidance templates were tested');
 }
-const metalTemplate = refs.templates.find(item => item.id === 'xps-c1s-carbon-metal');
-if (FigAI.templatePeakProposal(metalTemplate, metalTemplate.window_eV)
-    .components.some(item => item.label.startsWith('K 2p'))) {
-  throw Error('optional K 2p component enabled without confirmation');
+if (FigAI.templatePeakProposal(
+  refs.templates.find(item => item.id === 'xps-ti2p-supported'),
+  [450, 475]).constraints.some(item => item.shared_fwhm !== false)) {
+  throw Error('Coster–Kronig doublet widths must remain independent');
 }
-const kComponent = metalTemplate.components.find(item =>
-  item.optional && item.label.startsWith('K 2p'));
+const metalTemplate = refs.templates.find(item => item.id === 'xps-c1s-carbon-metal');
+const n1s = FigAI.templatePeakProposal(
+  refs.templates.find(item => item.id === 'xps-n1s-ndoped-carbon'), [394, 408]);
+if (!n1s.components.some(item =>
+    item.label === '金属–氮 (M–Nx)' && item.evidence === 'single_paper')) {
+  throw Error('legacy optional components retain evidence badges');
+}
+const noElements = FigAI.templatePeakProposal(metalTemplate, metalTemplate.window_eV);
+if (noElements.components.some(item =>
+    item.label.startsWith('K 2p') || item.label === '金属碳化物 M–C' ||
+    item.label === '碳酸盐 CO₃²⁻')) throw Error('optional component without confirmation');
 const k = FigAI.templatePeakProposal(metalTemplate, metalTemplate.window_eV,
-  {includeOptional: [kComponent.label]});
+  {confirmedElements: ['K']});
 const kMain = k.components.find(item => item.label.includes('K 2p') && item.label.includes('3/2'));
 const kPartner = k.components.find(item => item.label.includes('K 2p') && item.label.includes('1/2'));
 const kRule = k.constraints.find(item => item.reference === kMain.id);
 if (!kPartner || !kRule || Math.abs(kPartner.center - kMain.center - 2.8) > 1e-9 ||
     Math.abs(kRule.area_ratio - 0.5) > 1e-9) throw Error('component-level K doublet');
+const alkali = FigAI.templatePeakProposal(metalTemplate, metalTemplate.window_eV,
+  {confirmedElements: ['K', 'Ca']});
+if (alkali.components.some(item => item.label === '金属碳化物 M–C' || item.label === 'O–C=O') ||
+    !alkali.components.some(item => item.label === '碳酸盐 CO₃²⁻') ||
+    !alkali.element_decisions.find(item => item.label === '碳酸盐 CO₃²⁻').replaces.includes('O–C=O')) {
+  throw Error('element-gated carbonate replacement');
+}
 const c1s = FigAI.templatePeakProposal(
   refs.templates.find(item => item.id === 'xps-c1s-carbon'), [282, 294]);
 if (c1s.components[0].shape !== 'split_pseudo_voigt') throw Error('split PV approximation');

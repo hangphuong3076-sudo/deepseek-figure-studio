@@ -1614,6 +1614,13 @@ body[data-variant="c"] #variant-badge { background: #7c4dff; }
   border-radius: 9px; background: #edf2f8; padding: 2px 5px; cursor: help; }
 .peak-fit-evidence-badge { display: inline-block; border-radius: 9px; background: #fff1d6;
   color: #7a4b00; padding: 2px 5px; font-size: 10px; }
+.peak-fit-rules { display: grid; gap: 4px; margin: 6px 0; }
+.peak-fit-rule-card { display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  padding: 5px 8px; border: 1px solid #d8e0e9; border-radius: 5px; background: #f8fafc; }
+.peak-fit-rule-origin { color: #52677f; font-size: 10px; }
+.peak-fit-rule-note { cursor: help; color: #52708c; }
+.peak-fit-constraint-invalid { border-color: #c53030 !important; background: #fff5f5 !important; }
+.peak-fit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 5px 0; }
 .peak-fit-guidance-table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .peak-fit-guidance-table th, .peak-fit-guidance-table td {
   border-bottom: 1px solid #e1e6ed; padding: 3px 5px; text-align: left;
@@ -1626,8 +1633,23 @@ body[data-variant="c"] #variant-badge { background: #7c4dff; }
 .peak-fit-advanced-grid .peak-fit-field > span { min-width: auto; }
 .peak-fit-charge-line { display: flex; align-items: center; gap: 10px; }
 .peak-fit-charge-delta { font-weight: 700; color: #26384a; }
-.peak-fit-results { margin-top: 6px; width: 100%; }
+.peak-fit-results-wrap { max-width: 100%; overflow-x: auto; }
+.peak-fit-results { margin-top: 6px; width: max-content; min-width: 100%; }
 .peak-fit-results td:last-child { white-space: normal; max-width: 150px; overflow-wrap: anywhere; }
+.peak-fit-batch-select { display: grid; gap: 6px; }
+.peak-fit-batch-target { display: flex; align-items: center; gap: 8px; }
+.peak-fit-batch-comparison .peak-fit-results thead th {
+  vertical-align: top; white-space: normal;
+}
+.peak-fit-batch-comparison .peak-fit-results td { min-width: 72px; }
+.peak-fit-batch-comparison .peak-fit-results th[scope="row"] {
+  min-width: 160px; position: sticky; left: 0; background: #fff; z-index: 1;
+}
+.peak-fit-batch-metrics { margin-top: 4px; font-weight: 400; white-space: normal; }
+.peak-fit-flag {
+  display: inline-block; margin-left: 3px; padding: 1px 4px; border-radius: 8px;
+  background: #fff1d6; color: #7a4b00; font-size: 9px; white-space: nowrap;
+}
 .peak-fit-data-point { fill: #fff; stroke: #26384a; stroke-width: .8; }
 .peak-fit-axis { stroke: #374151; stroke-width: 1; }
 .peak-fit-tick { fill: #344054; font-size: 11px; }

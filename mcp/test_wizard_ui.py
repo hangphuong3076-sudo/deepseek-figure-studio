@@ -1125,7 +1125,7 @@ class WizardUITest(unittest.TestCase):
                         "CSV 检测应允许识别电池仪器导出")
         self.assertEqual(page.locator('[data-step="instrument"]').count(), 0,
                          "普通 CSV 未命中 reader 时仍走原导入流程")
-        page.locator(".ui-modal-footer button").filter(has_text="取消").click()
+        page.locator(".peak-fit-modal .ui-modal-close").click()
         self.wait_overlays(page, 0)
 
         if self.xlsx_path:
@@ -1181,7 +1181,7 @@ class WizardUITest(unittest.TestCase):
         self.assertIsNotNone(preview_box, "SVG preview is visible")
         self.assertGreater(preview_box["width"], 500)
         self.assertGreater(preview_box["height"], 400)
-        self.assertEqual(page.locator(".peak-fit-table thead th").count(), 11)
+        self.assertEqual(page.locator(".peak-fit-table thead th").count(), 14)
         component_box = page.locator('[data-testid="peak-fit-components"]').bounding_box()
         self.assertIsNotNone(component_box, "component table section is visible")
         self.assertGreater(component_box["width"], 900)
@@ -1189,7 +1189,7 @@ class WizardUITest(unittest.TestCase):
           const heads = [...document.querySelectorAll('.peak-fit-table thead th')];
           const cells = [...document.querySelector(
             '.peak-fit-table tbody .peak-fit-component-row').children];
-          return heads.length === 11 && cells.length === 11 &&
+          return heads.length === 14 && cells.length === 14 &&
             heads.every((head, index) =>
               Math.abs(head.getBoundingClientRect().left -
                 cells[index].getBoundingClientRect().left) < 8);
@@ -1211,7 +1211,7 @@ class WizardUITest(unittest.TestCase):
         page.mouse.down()
         page.mouse.move(start_x + 3, start_y, steps=2)
         page.mouse.up()
-        page.get_by_role("button", name="拟合", exact=True).click()
+        page.get_by_role("button", name="重新拟合", exact=True).click()
         try:
             page.wait_for_function(
                 "() => document.querySelector('.peak-fit-stats').textContent.includes('R²')",
@@ -1242,6 +1242,9 @@ class WizardUITest(unittest.TestCase):
           return el && el.chart;
         }""", chart_id)
         self.assertEqual(result["fit"]["schema"], "peak-fit/1")
+        self.assertTrue(result["fit"]["spec"]["expressions"])
+        self.assertTrue(result["fit"]["spec"]["rule_cards"])
+        self.assertIn("regionSNR", result["fit"]["result"]["quality"])
         self.assertAlmostEqual(result["fit"]["spec"]["charge_correction"]["shift"], -6.7, places=1)
         self.assertAlmostEqual(
             result["fit"]["spec"]["charge_correction"]["measured_position_eV"], 291.5, places=1)
@@ -1270,6 +1273,16 @@ class WizardUITest(unittest.TestCase):
         self.assertTrue(result["presentation"]["plot"]["componentFill"])
         self.assertEqual(result["characterization"]["fit_source"], "fitted_in_app")
         self.assertEqual(result["data"]["source_info"]["instrument"]["format_id"], "vamas")
+
+        page.locator("#tab-layers").click()
+        page.locator('.layer-row[data-id="%s"]' % chart_id).click()
+        page.locator("#tab-props").click()
+        page.get_by_role("button", name="分峰拟合", exact=True).click()
+        page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
+        self.assertIn("区域 SNR", page.locator(".peak-fit-stats").inner_text())
+        self.assertTrue(page.locator('[data-testid="peak-fit-rules"]').inner_text())
+        page.locator(".peak-fit-modal .ui-modal-close").click()
+        page.wait_for_selector('[data-testid="peak-fit-dialog"]', state="detached", timeout=5000)
 
         png_url = page.evaluate("""async () => {
           const blob = await FigExport.toRasterBlob(App.doc, {format: 'png', dpi: 96});
@@ -1595,7 +1608,7 @@ class WizardUITest(unittest.TestCase):
                       if (panel) panel.scrollTop = 0;
                     }""")
                     page.screenshot(path=str(shots / "xps_n1s_fit_dialog.png"), full_page=True)
-                    page.get_by_role("button", name="拟合", exact=True).click()
+                    page.get_by_role("button", name="重新拟合", exact=True).click()
                     page.wait_for_function(
                         "() => document.querySelector('.peak-fit-stats').textContent.includes('R²')",
                         timeout=15000)
@@ -1867,8 +1880,13 @@ class WizardUITest(unittest.TestCase):
                     const x = args.lo + (args.hi - args.lo) * i / (points - 1);
                     const peak = (center, width, height) =>
                       height * Math.exp(-4 * Math.LN2 * ((x - center) / width) ** 2);
-                    return [x, 5 + 0.02 * (x - args.lo) +
-                      peak((args.lo + args.hi) / 2, 1.2, 40)];
+                    const peaks = /C\\s*1s/i.test(args.region)
+                      ? [[284.3, 0.8, 25], [285.0, 0.9, 70], [286.5, 1.0, 30],
+                        [287.9, 1.1, 16], [289.3, 1.1, 12], [291.2, 1.8, 5],
+                        [292.6, 1.2, 15], [295.4, 1.2, 7.5]]
+                      : [[(args.lo + args.hi) / 2, 1.2, 40]];
+                    return [x, 5 + 0.02 * (x - args.lo) + peaks.reduce(
+                      (sum, item) => sum + peak(item[0], item[1], item[2]), 0)];
                   });
                   chart.name = args.region;
                   chart.chart.data = {
@@ -1948,8 +1966,8 @@ class WizardUITest(unittest.TestCase):
                                    state="detached", timeout=5000)
 
             template = open_fit("C 1s", 280, 300, {
-                "schema": "xps-elements/1", "confirmed": ["K"],
-                "categories": {"K": "metal"}
+                "schema": "xps-elements/1", "confirmed": ["K", "Ca"],
+                "categories": {"K": "metal", "Ca": "metal"}
             })
             state = page.evaluate("""id => {
               const chart = App.doc.elements.find(el => el && el.id === id).chart;
@@ -1959,23 +1977,117 @@ class WizardUITest(unittest.TestCase):
             }""", chart_id)
             self.assertEqual(state["elements"]["categories"]["K"], "metal")
             self.assertEqual(template.input_value(), "xps-c1s-carbon-metal", state)
-            self.assertIn("按人工确认的元素（K）推荐",
+            self.assertIn("按人工确认的元素（K、Ca）推荐",
                           page.locator(".peak-fit-element-recommendation").inner_text())
             component_labels = page.locator(
                 '.peak-fit-component-row input[aria-label="组分名称"]'
             ).evaluate_all("(inputs) => inputs.map(input => input.value)")
             self.assertTrue(any("K 2p" in label for label in component_labels),
                             component_labels)
+            self.assertTrue(any(label == "碳酸盐 CO₃²⁻" for label in component_labels))
+            self.assertFalse(any(label in ("金属碳化物 M–C", "O–C=O")
+                                 for label in component_labels), component_labels)
             overlap = page.locator(
                 '[data-testid="peak-fit-overlap-notice"]').inner_text()
             self.assertIn("K 2p3/2", overlap)
             self.assertIn("元素态参考 294.6 eV", overlap)
             self.assertIn("化合物中会有几 eV 化学位移", overlap)
+            rules_text = page.locator('[data-testid="peak-fit-rules"]').inner_text()
+            self.assertIn("K 2p₁/₂", rules_text)
+            self.assertIn("元素规则", rules_text)
+            self.assertIn("2.80 eV", rules_text)
+            self.assertIn("0.50", rules_text)
+            self.assertIn("1.50 eV ± 0.30 eV", rules_text)
+            self.assertIn("确认含 K/Ca 加入", rules_text)
+            self.assertIn("O–C=O 与其位置重叠，已合并", rules_text)
+            co_index = next(i for i, label in enumerate(component_labels)
+                            if label.startswith("C–O"))
+            width_cell = page.locator('[data-testid="peak-fit-width-rule-%d"]' % co_index)
+            original_width_rule = width_cell.input_value()
+            width_cell.fill("fix")
+            self.assertIn("半峰宽 = 固定",
+                          page.locator('[data-testid="peak-fit-rules"]').inner_text())
+            width_cell.fill(original_width_rule)
+            carbonate_card = page.locator(
+                '[data-testid="peak-fit-element-rule"][data-element="碳酸盐 CO₃²⁻"]')
+            carbonate_toggle = carbonate_card.locator('input[type="checkbox"]')
+            carbonate_toggle.uncheck()
+            toggled_labels = page.locator(
+                '.peak-fit-component-row input[aria-label="组分名称"]'
+            ).evaluate_all("(inputs) => inputs.map(input => input.value)")
+            self.assertIn("O–C=O", toggled_labels)
+            self.assertNotIn("碳酸盐 CO₃²⁻", toggled_labels)
+            carbonate_toggle.check()
+            restored_labels = page.locator(
+                '.peak-fit-component-row input[aria-label="组分名称"]'
+            ).evaluate_all("(inputs) => inputs.map(input => input.value)")
+            self.assertIn("碳酸盐 CO₃²⁻", restored_labels)
+            self.assertNotIn("O–C=O", restored_labels)
+            page.locator('[data-testid="peak-fit-auto"]').click()
+            page.wait_for_function("""() => {
+              const stats = document.querySelector('.peak-fit-stats');
+              const status = document.querySelector('.peak-fit-status').textContent;
+              return stats.textContent.includes('区域 SNR') ||
+                (status && !status.includes('正在拟合'));
+            }""", timeout=90000)
+            self.assertIn("区域 SNR", page.locator(".peak-fit-stats").inner_text(),
+                          page.locator(".peak-fit-status").inner_text())
+            self.assertIn("S/N", page.locator(".peak-fit-results thead").inner_text())
+            self.assertTrue(page.locator(".peak-fit-results-wrap").count() >= 1)
+            page.screenshot(path=str(shots / "peak_fit_rules_snr.png"), full_page=True)
+            area_cell = page.locator('[data-testid="peak-fit-area-rule-%d"]' % co_index)
+            area_cell.fill("Z*0.5")
+            self.assertTrue(page.locator('[data-testid="peak-fit-auto"]').is_disabled())
+            area_cell.fill("A*0.5#0.05")
+            self.assertFalse(page.locator('[data-testid="peak-fit-auto"]').is_disabled())
+            self.assertIn("± 0.05", page.locator('[data-testid="peak-fit-rules"]').inner_text())
+            page.evaluate("""() => {
+              const nativeFetch = window.fetch.bind(window);
+              window.__peakFitSpec = null;
+              window.fetch = (url, options) => {
+                if (String(url).includes('/api/fit/peaks')) {
+                  window.__peakFitSpec = JSON.parse(options.body).spec;
+                }
+                return nativeFetch(url, options);
+              };
+            }""")
+            page.get_by_role("button", name="重新拟合", exact=True).click()
+            page.wait_for_function("window.__peakFitSpec", timeout=30000)
+            fit_spec = page.evaluate("window.__peakFitSpec")
+            area_rule = next(item for item in fit_spec["constraints"]
+                             if item["component"] == "peak-%d" % (co_index + 1)
+                             and item["parameter"] == "area")
+            self.assertEqual(area_rule["reference"], "peak-1")
+            self.assertEqual(area_rule["value"], 0.5)
+            self.assertEqual(area_rule["tolerance"], 0.05)
+            main_index = next(i for i, label in enumerate(component_labels)
+                              if "K 2p" in label and "3/2" in label)
+            partner_index = next(i for i, label in enumerate(component_labels)
+                                 if "K 2p" in label and "1/2" in label)
+            main_marker = page.locator('[data-testid="peak-fit-center-%d"]' % main_index)
+            partner_marker = page.locator('[data-testid="peak-fit-center-%d"]' % partner_index)
+            before_gap = float(partner_marker.get_attribute("cx")) - float(main_marker.get_attribute("cx"))
+            box = main_marker.bounding_box()
+            page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.mouse.down()
+            page.mouse.move(box["x"] + box["width"] / 2 + 6,
+                            box["y"] + box["height"] / 2, steps=2)
+            page.mouse.up()
+            after_gap = float(partner_marker.get_attribute("cx")) - float(main_marker.get_attribute("cx"))
+            self.assertAlmostEqual(after_gap, before_gap, delta=1.5)
+            page.screenshot(path=str(shots / "peak_fit_dependent_drag.png"), full_page=True)
             page.evaluate("""() => {
               FigAI.requestPeakProposal = options => {
                 window.__peakProposalRequest = options;
                 return Promise.resolve({background: 'shirley',
-                  window: options.data_summary.window, components: [],
+                  window: options.data_summary.window, components: [
+                    {label: 'AI anchor', center: 284.8, center_bounds: [284, 285],
+                      fwhm: 1, fwhm_bounds: [0.5, 1.5], shape: 'pseudo_voigt'},
+                    {label: 'AI relation', center: 286, center_bounds: [285, 287],
+                      fwhm: 1, fwhm_bounds: [0.5, 1.5], shape: 'pseudo_voigt',
+                      constraints: [{type: 'relation', reference: 'A',
+                        parameter: 'center', op: '+', value: 1.2}]}
+                  ],
                   constraints: [], cautions: []});
               };
             }""")
@@ -1984,6 +2096,21 @@ class WizardUITest(unittest.TestCase):
             ai_request = page.evaluate("window.__peakProposalRequest")
             self.assertTrue(ai_request["material_description"].startswith(
                 "样品元素（人工确认）：K"))
+            self.assertIn("AI 建议", page.locator('[data-testid="peak-fit-rules"]').inner_text())
+            self.assertIn("1.20 eV", page.locator('[data-testid="peak-fit-rules"]').inner_text())
+            mouse_click(".peak-fit-modal .ui-modal-close")
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                   state="detached", timeout=5000)
+            template = open_fit("C1s", 280, 300, {
+                "schema": "xps-elements/1", "confirmed": [], "categories": {}
+            })
+            template.select_option("xps-c1s-carbon-metal")
+            no_element_labels = page.locator(
+                '.peak-fit-component-row input[aria-label="组分名称"]'
+            ).evaluate_all("(inputs) => inputs.map(input => input.value)")
+            self.assertFalse(any(label in ("金属碳化物 M–C", "碳酸盐 CO₃²⁻") or
+                                 "K 2p" in label for label in no_element_labels),
+                             no_element_labels)
             mouse_click(".peak-fit-modal .ui-modal-close")
             page.wait_for_selector('[data-testid="peak-fit-dialog"]',
                                    state="detached", timeout=5000)
@@ -2034,6 +2161,114 @@ class WizardUITest(unittest.TestCase):
                 self.assertNotIn("Ti", elements["confirmed"])
                 self.assertIn("K", elements["added"])
                 self.assertIn("Ti", elements["removed"])
+        finally:
+            page.context.close()
+
+    def test_39_peak_fit_batch_write_is_one_undoable_commit(self):
+        page = self.open_page(1100, 800)
+        try:
+            self.open_wizard(page)
+            page.locator("[data-wizard-quick]").click()
+            self.wait_overlays(page, 0, timeout=20000)
+            chart_id = page.evaluate("""async () => {
+              const chart = App.doc.elements.find(el => el && el.type === 'chart');
+              const rows = Array.from({length: 241}, (_, i) => {
+                const x = 280 + 16 * i / 240;
+                const peak = (center, width, height) =>
+                  height * Math.exp(-4 * Math.LN2 * ((x - center) / width) ** 2);
+                const noise = 3 * Math.sin(i * 1.73) + 2 * Math.cos(i * 0.71);
+                return [x, 20 + noise + peak(284.8, 0.9, 80) + peak(286.3, 1.2, 35)];
+              });
+              chart.name = 'Sample 02';
+              chart.chart.data = {inline: {
+                columns: ['Binding energy (eV)', 'Intensity (counts)'], rows
+              }, source_info: {block_label: 'C',
+                instrument: {technique: 'xps'}}};
+              chart.chart.mapping = {x: 'Binding energy (eV)',
+                y: 'Intensity (counts)'};
+              chart.chart.characterization = {technique: 'XPS', x_reverse: true};
+              const sibling = JSON.parse(JSON.stringify(chart));
+              sibling.id = chart.id + '-batch-target';
+              sibling.name = 'Sample 03';
+              App.doc.elements.push(sibling);
+              const setup = await App.commit([{op: 'set_doc_title',
+                title: 'Batch fit undo fixture'}], {label: 'Prepare batch fit fixture',
+                source: 'user'});
+              if (!setup || !setup.applied) throw new Error('fixture setup commit failed');
+              return chart.id;
+            }""")
+            page.locator("#tab-layers").click()
+            page.locator('.layer-row[data-id="%s"]' % chart_id).click()
+            page.locator("#tab-props").click()
+            page.locator('button:has-text("分峰拟合")').click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
+            page.locator('[data-testid="peak-fit-auto"]').click()
+            page.wait_for_function("""() => document.querySelector('.peak-fit-stats')
+              .textContent.includes('区域 SNR')""", timeout=30000)
+            remove_low = page.locator('[data-testid="peak-fit-remove-low-snr"]')
+            self.assertTrue(remove_low.is_visible())
+            component_count = page.locator(".peak-fit-component-row").count()
+            remove_low.click()
+            page.wait_for_function("""() => document.querySelector('.peak-fit-status')
+              .textContent.includes('已移除') &&
+              document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR')""",
+                                   timeout=30000)
+            self.assertLess(page.locator(".peak-fit-component-row").count(), component_count)
+            batch = page.locator('[data-testid="peak-fit-batch"]')
+            self.assertFalse(batch.is_disabled())
+            batch.click()
+            page.locator('[data-testid="peak-fit-batch-preview"]').click()
+            page.wait_for_selector('[data-testid="peak-fit-batch-comparison"]',
+                                   timeout=30000)
+            comparison = page.locator('[data-testid="peak-fit-batch-comparison"]')
+            self.assertEqual(comparison.locator("thead tr:first-child th[data-chart-id]").count(), 2)
+            self.assertIn("Sample 02", comparison.inner_text())
+            self.assertIn("Sample 03", comparison.inner_text())
+            self.assertIn("区域 SNR", comparison.inner_text())
+            self.assertIn("中心 eV", comparison.inner_text())
+            component_rows = comparison.locator("tbody tr[data-component-id]")
+            self.assertGreater(component_rows.count(), 0)
+            for row in component_rows.all():
+                self.assertEqual(row.locator("td").count(), 8)
+            history_before = page.evaluate("App.doc.history.length")
+            page.locator('[data-testid="peak-fit-batch-write"]').click()
+            try:
+                page.wait_for_selector('[data-testid="peak-fit-batch-comparison"]',
+                                       state="detached", timeout=10000)
+            except Exception:
+                self.fail("batch write did not close: " +
+                          page.locator(".peak-fit-batch-comparison .peak-fit-status").inner_text())
+            fits = page.evaluate("""() => App.doc.elements.filter(el =>
+              el && el.type === 'chart' && el.chart.fit).map(el => el.id)""")
+            self.assertEqual(set(fits), {chart_id, chart_id + "-batch-target"})
+            self.assertEqual(page.evaluate("App.doc.history.length"), history_before + 1)
+            page.locator(".peak-fit-modal .ui-modal-close").click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                   state="detached", timeout=5000)
+            undo = page.locator("#btn-undo")
+            self.assertFalse(undo.is_disabled())
+            undo.click()
+            try:
+                page.wait_for_function("""ids => ids.every(id => {
+                  const chart = App.doc.elements.find(el => el && el.id === id);
+                  return chart && !chart.chart.fit;
+                })""", arg=[chart_id, chart_id + "-batch-target"], timeout=10000)
+            except Exception as exc:
+                state = page.evaluate("""ids => ({
+                  history: App.doc.history.map(item => ({
+                    rev: item.rev, base_rev: item.base_rev, label: item.label,
+                    kind: item.kind
+                  })),
+                  playhead: App.doc.meta && App.doc.meta.history_playhead,
+                  fits: ids.map(id => {
+                    const chart = App.doc.elements.find(el => el && el.id === id);
+                    return {id, fit: !!(chart && chart.chart.fit)};
+                  }),
+                  undoDisabled: document.querySelector('#btn-undo').disabled,
+                  toast: document.querySelector('#toast-root').innerText
+                })""", [chart_id, chart_id + "-batch-target"])
+                self.fail("one batch undo did not restore both charts: %r; %s" %
+                          (exc, state))
         finally:
             page.context.close()
 

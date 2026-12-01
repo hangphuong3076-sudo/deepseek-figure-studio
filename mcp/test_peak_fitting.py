@@ -114,6 +114,85 @@ class PeakFitTests(unittest.TestCase):
             tied["components"][1]["fwhm"] / tied["components"][0]["fwhm"],
             1.5, places=12)
 
+    def test_relation_exact_and_bounded_center_width_area(self):
+        x = np.linspace(0, 10, 501)
+        y = 2 + _pv(x, 5, 0.8, 100, 0.3) + _pv(x, 6.2, 0.8, 50, 0.3)
+        first, second = _component("A", 5, 0.9, 90, 0.4), _component("B", 6.2, 1.1, 40, 0.6)
+        exact = fit_peaks(x, y, {"window": [0, 10], "background": "none",
+            "components": [first, second], "constraints": [
+                {"type": "relation", "component": "B", "reference": "A",
+                 "parameter": "center", "op": "+", "value": 1.2},
+                {"type": "relation", "component": "B", "reference": "A",
+                 "parameter": "fwhm", "op": "*", "value": 1},
+                {"type": "relation", "component": "B", "reference": "A",
+                 "parameter": "area", "op": "*", "value": 0.5},
+            ]})
+        a, b = exact["components"]
+        self.assertAlmostEqual(b["center"] - a["center"], 1.2, places=10)
+        self.assertAlmostEqual(b["fwhm"] / a["fwhm"], 1, places=10)
+        self.assertAlmostEqual(b["area"] / a["area"], 0.5, places=8)
+        self.assertAlmostEqual(b["effective_relations"][1]["effective_value"], 1, places=10)
+
+        bounded = fit_peaks(x, y, {"window": [0, 10], "background": "none",
+            "components": [first, second], "constraints": [
+                {"type": "relation", "component": "B", "reference": "A",
+                 "parameter": "center", "op": "+", "value": 1.2, "tolerance": 0.1},
+                {"type": "relation", "component": "B", "reference": "A",
+                 "parameter": "fwhm", "op": "*", "value": 1, "tolerance": 0.2},
+                {"type": "relation", "component": "B", "reference": "A",
+                 "parameter": "area", "op": "*", "value": 0.5, "tolerance": 0.1},
+            ]})
+        a, b = bounded["components"]
+        self.assertLessEqual(abs((b["center"] - a["center"]) - 1.2), 0.1 + 1e-8)
+        self.assertLessEqual(abs(b["fwhm"] / a["fwhm"] - 1), 0.2 + 1e-8)
+        self.assertLessEqual(abs(b["area"] / a["area"] - 0.5), 0.1 + 1e-8)
+
+    def test_relation_rejects_cycles_and_repeated_parameter(self):
+        x = np.linspace(0, 10, 101)
+        y = 1 + _pv(x, 4, 1, 20, 0.4) + _pv(x, 6, 1, 10, 0.4)
+        components = [_component("A", 4, 1, 20, 0.4), _component("B", 6, 1, 10, 0.4)]
+        base = {"window": [0, 10], "background": "none", "components": components}
+        cycle = [dict(type="relation", component="A", reference="B", parameter="fwhm", op="*", value=1),
+                 dict(type="relation", component="B", reference="A", parameter="fwhm", op="*", value=1)]
+        with self.assertRaisesRegex(ValueError, "循环依赖"):
+            fit_peaks(x, y, dict(base, constraints=cycle))
+        with self.assertRaisesRegex(ValueError, "自引用"):
+            fit_peaks(x, y, dict(base, constraints=[dict(
+                type="relation", component="A", reference="A",
+                parameter="center", op="+", value=0)]))
+        duplicate = [dict(type="relation", component="B", reference="A", parameter="center", op="+", value=2),
+                     dict(type="relation", component="B", reference="A", parameter="center", op="+", value=2)]
+        with self.assertRaisesRegex(ValueError, "重复约束"):
+            fit_peaks(x, y, dict(base, constraints=duplicate))
+
+    def test_many_relation_tied_components_converge_with_expanded_budget(self):
+        x = np.linspace(0, 12, 1201)
+        y = np.full_like(x, 3.0)
+        components, constraints = [], []
+        for index, center in enumerate(np.linspace(1, 11, 6)):
+            first_id, second_id = "a%d" % index, "b%d" % index
+            height = 70 - index * 4
+            y += _pv(x, center, 0.42, height, 0.25)
+            y += _pv(x, center + 0.13, 0.42, height * 0.45, 0.25)
+            components.extend([
+                _component(first_id, center + 0.02, 0.48, height * 0.9, 0.35, 0.2),
+                _component(second_id, center + 0.15, 0.52, height * 0.4, 0.45, 0.2),
+            ])
+            constraints.extend([
+                {"type": "relation", "component": second_id, "reference": first_id,
+                 "parameter": "center", "op": "+", "value": 0.13},
+                {"type": "relation", "component": second_id, "reference": first_id,
+                 "parameter": "fwhm", "op": "*", "value": 1},
+                {"type": "relation", "component": second_id, "reference": first_id,
+                 "parameter": "area", "op": "*", "value": 0.45},
+            ])
+        result = fit_peaks(x, y, {"window": [0, 12], "background": "none",
+            "components": components, "constraints": constraints})
+        self.assertEqual(len(result["components"]), 12)
+        self.assertTrue(result["converged"], result["message"])
+        self.assertLessEqual(result["nfev"], 20000)
+        self.assertEqual(result["nfev"], result["iterations"])
+
     def test_raman_d_g_height_and_area_ratios(self):
         x = np.linspace(1000, 1900, 901)
         y = 5 + 0.003 * x + _pv(x, 1345, 95, 110, 1) + _pv(x, 1592, 75, 80, 1)
@@ -133,6 +212,8 @@ class PeakFitTests(unittest.TestCase):
             ],
         })
         d, g = result["components"]
+        self.assertNotIn("eta", d["bounds_hit"])
+        self.assertNotIn("eta", g["bounds_hit"])
         self.assertLessEqual(abs(d["height"] / g["height"] - 110 / 80) / (110 / 80), 0.03)
         self.assertLessEqual(abs(d["area"] / g["area"] - (110 * 95) / (80 * 75)) /
                              ((110 * 95) / (80 * 75)), 0.03)

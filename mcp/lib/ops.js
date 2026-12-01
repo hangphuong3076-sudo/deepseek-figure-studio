@@ -2771,7 +2771,7 @@
     op.data = { columns: deepCopy(nextData.columns), rows: deepCopy(nextData.rows) };
     if (suppliedSource !== undefined) op.source_ref = suppliedSource;
     if (suppliedVersion !== undefined) op.version = suppliedVersion;
-    if (identity.explicit) op.raw_source_sha256 = identity.sha256 || "unknown";
+    if (identity.sha256) op.raw_source_sha256 = identity.sha256;
     if (identity.source_info) op.source_info = deepCopy(identity.source_info);
     var ids = resolveTargets(doc, op.targets), any = false, notices = [];
     op.originals = op.originals || {};
@@ -2932,7 +2932,7 @@
       if (v.ok) {
         if (!simulated) simulated = cloneDoc(doc);
         try {
-          simulated = apply(simulated, ops[i], { validation: true }).doc;
+          simulated = apply(simulated, deepCopy(ops[i]), { validation: true }).doc;
         } catch (e) {
           errors.push("ops[" + i + "] 应用失败: " + e.message);
           break;

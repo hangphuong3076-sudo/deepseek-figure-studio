@@ -69,6 +69,62 @@
     }
     return peaks.sort(function (a, b) { return b.height - a.height; }).slice(0, 12);
   }
+  function componentLetter(index) {
+    var value = index + 1, label = "";
+    while (value > 0) {
+      value--;
+      label = String.fromCharCode(65 + value % 26) + label;
+      value = Math.floor(value / 26);
+    }
+    return label;
+  }
+  function parseConstraintExpression(expression, parameter, ids, componentId) {
+    var input = String(expression == null ? "" : expression).trim();
+    if (!input) return { kind: "free" };
+    if (/^fix$/i.test(input)) {
+      if (parameter === "area") throw new Error("面积不支持 fix");
+      return { kind: "fixed" };
+    }
+    var number = "[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?";
+    if (parameter !== "area") {
+      var bounds = input.match(new RegExp("^(" + number + ")\\s*,\\s*(" + number + ")$"));
+      if (bounds) {
+        var lo = Number(bounds[1]), hi = Number(bounds[2]);
+        if (!isFinite(lo) || !isFinite(hi) || lo >= hi) {
+          throw new Error("范围必须是递增的两个有限数值");
+        }
+        return { kind: "bounds", bounds: [lo, hi] };
+      }
+    }
+    if (parameter === "fwhm" && /^[A-Za-z]$/.test(input)) input += "*1";
+    var match;
+    if (parameter === "center") {
+      match = input.match(new RegExp("^([A-Za-z])([+-])(" + number + ")(?:#(" + number + "))?$"));
+    } else if (parameter === "fwhm" || parameter === "area") {
+      match = input.match(new RegExp("^([A-Za-z])\\*(" + number + ")(?:#(" + number + "))?$"));
+    }
+    if (!match) throw new Error("约束表达式格式无效");
+    var letter = match[1].toUpperCase();
+    var index = letter.charCodeAt(0) - 65;
+    var reference = Array.isArray(ids) ? ids[index] : ids && ids[letter];
+    if (!reference) throw new Error("引用字母 " + letter + " 不存在");
+    if (reference === componentId) throw new Error("不能引用自身");
+    var value = Number(match[parameter === "center" ? 3 : 2]);
+    var tolerance = Number(match[parameter === "center" ? 4 : 3] || 0);
+    if (parameter === "center" && value < 0) throw new Error("峰位偏移请使用单独的 + 或 - 号");
+    if (!isFinite(value) || !isFinite(tolerance) || tolerance < 0) {
+      throw new Error("约束值必须有限且容差不能小于 0");
+    }
+    if (parameter !== "center" && value - tolerance <= 0) {
+      throw new Error("比例及其容差范围必须大于 0");
+    }
+    return { kind: "relation", relation: {
+      type: "relation", component: componentId, reference: reference,
+      parameter: parameter, op: parameter === "center" ? "+" : "*",
+      value: parameter === "center" && match[2] === "-" ? -value : value,
+      tolerance: tolerance
+    } };
+  }
 
   function open(chartId) {
     var app = global.App, doc = app && app.doc;
@@ -83,9 +139,9 @@
     var refs = global.FigPresets.peakReferences();
     var xReverse = chart.characterization.x_reverse === true;
     var templates = refs.templates.filter(function (item) { return item.technique === technique; });
-    var region = (chart.data.source_info && chart.data.source_info.block &&
-      chart.data.source_info.block.label) || chartEl.name || "";
     var sourceInfo = chart.data.source_info || {};
+    var region = sourceInfo.block_label ||
+      (sourceInfo.block && sourceInfo.block.label) || chartEl.name || "";
     var confirmedElements = sourceInfo.elements &&
       Array.isArray(sourceInfo.elements.confirmed) ? sourceInfo.elements.confirmed : [];
     var confirmedCategories = sourceInfo.elements && sourceInfo.elements.categories || {};
@@ -95,8 +151,9 @@
     var lineElements = elementLineTable && elementLineTable.elements || {};
     var MANUAL_TEMPLATE = "__manual__";
     function normalizeRegion(value) {
-      return String(value || "").toLowerCase().replace(/\s+/g, "")
+      var normalized = String(value || "").toLowerCase().replace(/\s+/g, "")
         .replace(/[‐‑‒–—−]/g, "-");
+      return normalized === "c" ? "c1s" : normalized;
     }
     function xpsRegionMatch(template, value) {
       var target = normalizeRegion(template.region);
@@ -186,11 +243,24 @@
       "data-testid": "peak-fit-charge-siblings" });
     var peakList = node("div", { className: "peak-fit-components" });
     var stats = node("div", { className: "peak-fit-stats" });
+    var rulesPanel = node("div", { className: "peak-fit-rules",
+      "data-testid": "peak-fit-rules" });
+    var autoFit = node("button", { type: "button", className: "ui-btn",
+      text: "自动分峰", "data-testid": "peak-fit-auto" });
+    var removeLowSnrButton = node("button", { type: "button", className: "ui-btn",
+      text: "移除低信噪比组分并重新拟合", hidden: true,
+      "data-testid": "peak-fit-remove-low-snr" });
+    var batchButton = node("button", { type: "button", className: "ui-btn",
+      text: "套用到其他图表…", disabled: true, "data-testid": "peak-fit-batch" });
     var status = node("div", { className: "peak-fit-status", "aria-live": "polite" });
     var showResidual = node("input", { type: "checkbox", "data-testid": "peak-fit-residual" });
     var components = [];
     var constraintRules = [];
+    var ruleCards = [];
+    var elementRuleOverrides = Object.create(null);
+    var expressionErrors = [];
     var result = null;
+    var writeSpecOverride = null;
     var activeDelta = 0;
     var manualChargeMeasured = false;
     var pickingChargePosition = false;
@@ -209,7 +279,8 @@
         var siblingInfo = siblingData.source_info || {};
         var siblingSha = String(siblingInfo.sha256 || siblingData.raw_source_sha256 || "")
           .replace(/^sha256:/i, "").toLowerCase();
-        var siblingRegion = (siblingInfo.block && siblingInfo.block.label) || el.name || "";
+        var siblingRegion = siblingInfo.block_label ||
+          (siblingInfo.block && siblingInfo.block.label) || el.name || "";
         if (siblingSha !== sourceSha || !xpsRegionMatch({ region: "C 1s" }, siblingRegion)) {
           return false;
         }
@@ -335,10 +406,13 @@
     });
     componentSection.open = true;
     componentSection.appendChild(node("summary", { text: "组分表" }));
+    componentSection.appendChild(rulesPanel);
     componentSection.appendChild(peakList);
     var resultSection = node("details", { className: "peak-fit-section" });
     resultSection.open = true;
     resultSection.appendChild(node("summary", { text: "结果" }));
+    resultSection.appendChild(node("div", { className: "peak-fit-actions" },
+      [autoFit, batchButton, removeLowSnrButton]));
     resultSection.appendChild(field("显示残差小图", showResidual));
     resultSection.appendChild(stats);
     resultSection.appendChild(status);
@@ -412,6 +486,301 @@
         templateNote.appendChild(node("div", { className: "peak-fit-template-notes",
           text: template.notes }));
       }
+    }
+    function findComponent(value) {
+      return components.find(function (item) {
+        return item.id === value || item.label === value;
+      });
+    }
+    function findRuleComponent(value) {
+      var match = findComponent(value);
+      if (match || !/^[A-Z]$/i.test(String(value || ""))) return match;
+      return components[value.toUpperCase().charCodeAt(0) - 65];
+    }
+    function proposalConstraints(proposal) {
+      var constraints = Array.isArray(proposal.constraints) ? proposal.constraints.slice() : [];
+      (proposal.components || []).forEach(function (component, index) {
+        (Array.isArray(component.constraints) ? component.constraints : []).forEach(function (rule) {
+          constraints.push(Object.assign({ component: component.id || "peak-" + (index + 1) }, rule));
+        });
+      });
+      return constraints;
+    }
+    function expressionFor(reference, parameter, value, tolerance) {
+      var index = components.indexOf(reference), letter = componentLetter(index);
+      var expr = parameter === "center"
+        ? letter + (Number(value) < 0 ? "-" : "+") + Math.abs(Number(value))
+        : letter + "*" + Number(value);
+      return tolerance ? expr + "#" + Number(tolerance) : expr;
+    }
+    function addRuleCard(target, reference, parameter, value, tolerance, origin, sources, note, active) {
+      if (!target || !reference || !["center", "fwhm", "area"].includes(parameter)) return;
+      var card = ruleCards.find(function (item) {
+        return item.targetId === target.id && item.origin === origin &&
+          JSON.stringify(item.sources) === JSON.stringify(sources || []);
+      });
+      if (!card) {
+        card = { targetId: target.id, origin: origin, sources: (sources || []).slice(),
+          note: note || "", expressions: {}, active: active === true };
+        ruleCards.push(card);
+      }
+      card.expressions[parameter] = expressionFor(reference, parameter, value, tolerance);
+      if (card.active) target.expressions[parameter] = card.expressions[parameter];
+    }
+    function initializeRuleCards(template, constraints, origin) {
+      ruleCards = [];
+      components.forEach(function (item) {
+        item.expressions = { center: "", fwhm: "", area: "" };
+        item.center_fixed = false;
+        item.fwhm_fixed = false;
+      });
+      (template && template.relations || []).forEach(function (relation) {
+        var target = findRuleComponent(relation.target), reference = findRuleComponent(relation.ref);
+        if (!target || !reference) return;
+        addRuleCard(target, reference, relation.parameter, relation.value,
+          relation.tolerance || 0, "模板", relation.sources, relation.note,
+          relation.default_on === true);
+      });
+      (constraints || []).forEach(function (rule) {
+        var target = findRuleComponent(rule.component), reference = findRuleComponent(rule.reference);
+        if (!target || !reference) return;
+        var ruleOrigin = origin || "AI 建议";
+        if (ruleOrigin === "模板" && /^K\s+2p/i.test(target.label || "")) {
+          ruleOrigin = "元素规则";
+        }
+        if (rule.type === "doublet") {
+          addRuleCard(target, reference, "center", Number(rule.splitting_eV),
+            Number(rule.tolerance_eV || 0), ruleOrigin, target.source_ids, target.reason, true);
+          addRuleCard(target, reference, "area", Number(rule.area_ratio || 1),
+            0, ruleOrigin, target.source_ids, target.reason, true);
+          if (rule.shared_fwhm !== false) {
+            addRuleCard(target, reference, "fwhm", 1, 0, ruleOrigin,
+              target.source_ids, target.reason, true);
+          }
+        } else if (rule.type === "center_offset") {
+          addRuleCard(target, reference, "center", Number(rule.offset_eV),
+            0, ruleOrigin, target.source_ids, target.reason, true);
+        } else if (rule.type === "tie") {
+          addRuleCard(target, reference, rule.parameter,
+            Number(rule.ratio == null ? 1 : rule.ratio), 0,
+            ruleOrigin, target.source_ids, target.reason, true);
+        } else if (rule.type === "relation") {
+          addRuleCard(target, reference, rule.parameter, Number(rule.value),
+            Number(rule.tolerance || 0), ruleOrigin, target.source_ids, target.reason, true);
+        }
+      });
+      renderRuleCards();
+    }
+    function addElementDecisionCards(proposal, template) {
+      (proposal.element_decisions || []).forEach(function (decision) {
+        var target = components.find(function (item) {
+          return item.label === decision.label || item.label.indexOf(decision.label + " ") === 0;
+        });
+        var templateComponent = (template.components || []).find(function (item) {
+          return item.label === decision.label;
+        }) || {};
+        var condition = templateComponent.include_when || {};
+        var text = decision.included
+          ? decision.label + "：因确认含 " + decision.matched_elements.join("/") + " 加入"
+          : decision.label + "：未确认 " +
+            (condition.elements_any || []).join("/") +
+            "，自动分峰不加入";
+        if (decision.included && decision.replaces.length) {
+          text += "；" + decision.replaces.join("、") + " 与其位置重叠，已合并";
+        }
+        ruleCards.push({
+          targetId: target && target.id || null, origin: "元素规则",
+          sources: decision.sources || [], note: decision.note || "",
+          expressions: {}, active: decision.included,
+          decision: { label: decision.label, eligible: decision.eligible,
+            included: decision.included, matched_elements: decision.matched_elements,
+            replaces: decision.replaces, text: text }
+        });
+      });
+      renderRuleCards();
+    }
+    function ruleText(card) {
+      var target = findComponent(card.targetId);
+      if (!target) return "";
+      var index = components.indexOf(target);
+      var parts = [];
+      ["center", "fwhm", "area"].forEach(function (parameter) {
+        var expression = target.expressions[parameter] ||
+          (card.active ? "" : card.expressions[parameter]);
+        if (!expression) return;
+        var parsed;
+        try {
+          parsed = global.PeakFitting.parseConstraintExpression(expression,
+            parameter, components.map(function (item) { return item.id; }), target.id);
+        } catch (_) {
+          parts.push((parameter === "center" ? "峰位" : parameter === "fwhm" ? "半峰宽" : "面积") +
+            " = " + expression);
+          return;
+        }
+        if (parsed.kind !== "relation") {
+          parts.push((parameter === "center" ? "峰位" : parameter === "fwhm" ? "半峰宽" : "面积") +
+            " = " + (parsed.kind === "fixed" ? "固定" : expression));
+          return;
+        }
+        var relation = parsed.relation, refIndex = components.findIndex(function (item) {
+          return item.id === relation.reference;
+        }), refLetter = componentLetter(refIndex);
+        var label = parameter === "center" ? "峰位" : parameter === "fwhm" ? "半峰宽" : "面积";
+        if (parameter === "center") {
+          parts.push(label + " = " + refLetter + (relation.value < 0 ? " − " : " + ") +
+            Math.abs(relation.value).toFixed(2) + " eV" +
+            (relation.tolerance ? " ± " + relation.tolerance.toFixed(2) + " eV" : ""));
+        } else {
+          parts.push(label + " = " + refLetter +
+            (relation.value === 1 ? "" : " × " + relation.value.toFixed(2)) +
+            (relation.tolerance ? " ± " + relation.tolerance.toFixed(2) : ""));
+        }
+      });
+      var label = String(target.label).replace(/K\s*2p.*?(3\/2|1\/2)/i,
+        function (_, subshell) { return "K 2p" + (subshell === "3/2" ? "₃/₂" : "₁/₂"); });
+      return label + "（" + componentLetter(index) + "）：" + parts.join("，");
+    }
+    function renderRuleCards() {
+      if (!rulesPanel) return;
+      rulesPanel.replaceChildren();
+      ruleCards.forEach(function (card) {
+        var target = findComponent(card.targetId);
+        if (!target && !card.decision) return;
+        var toggle = node("input", { type: "checkbox" });
+        toggle.checked = card.active;
+        toggle.disabled = !!(card.decision && !card.decision.eligible);
+        toggle.addEventListener("change", function () {
+          if (card.decision) {
+            elementRuleOverrides[card.decision.label] = toggle.checked;
+            applyTemplate();
+            return;
+          }
+          card.active = toggle.checked;
+          Object.keys(card.expressions).forEach(function (parameter) {
+            target.expressions[parameter] = card.active ? card.expressions[parameter] : "";
+          });
+          draw();
+        });
+        var sources = node("span", { className: "peak-fit-citations" });
+        (card.sources.length ? card.sources : ["model_inference"]).forEach(function (id) {
+          var source = refs.sources[id];
+          var reference = typeof source === "string" ? source :
+            (source && (source.title || source.reference || source.url) || "");
+          sources.appendChild(node("span", { className: "peak-fit-citation", title: reference || id,
+            text: id }));
+        });
+        var cardAttributes = { className: "peak-fit-rule-card" };
+        if (card.decision) {
+          cardAttributes["data-testid"] = "peak-fit-element-rule";
+          cardAttributes["data-element"] = card.decision.label;
+        }
+        rulesPanel.appendChild(node("div", cardAttributes, [
+          toggle, node("span", { className: "peak-fit-rule-origin", text: card.origin }),
+          node("span", { text: card.decision ? card.decision.text : ruleText(card) }),
+          card.note ? node("span", { className: "peak-fit-rule-note", title: card.note, text: "ⓘ" }) : node("span"),
+          sources
+        ]));
+      });
+    }
+    function syncDependentValues(sourceIndex, parameter) {
+      for (var pass = 0; pass < components.length; pass++) {
+        components.forEach(function (target, targetIndex) {
+          ["center", "fwhm"].forEach(function (fieldName) {
+            if (fieldName !== parameter) return;
+            var expression = target.expressions && target.expressions[fieldName];
+            if (!expression) return;
+            var parsed;
+            try {
+              parsed = global.PeakFitting.parseConstraintExpression(expression, fieldName,
+                components.map(function (item) { return item.id; }), target.id);
+            } catch (_) { return; }
+            if (parsed.kind !== "relation") return;
+            var referenceIndex = components.findIndex(function (item) {
+              return item.id === parsed.relation.reference;
+            });
+            if (referenceIndex < 0 || referenceIndex === targetIndex) return;
+            var reference = components[referenceIndex];
+            target[fieldName] = fieldName === "center"
+              ? reference.center + parsed.relation.value
+              : reference.fwhm * parsed.relation.value;
+          });
+        });
+      }
+    }
+    function syncExpressionValidity() {
+      expressionErrors = [];
+      var ids = components.map(function (item) { return item.id; });
+      components.forEach(function (component, index) {
+        [["center", "position"], ["fwhm", "width-rule"], ["area", "area-rule"]]
+          .forEach(function (pair) {
+            var input = body.querySelector('[data-testid="peak-fit-' + pair[1] + '-' + index + '"]');
+            if (!input) return;
+            input.classList.remove("peak-fit-constraint-invalid");
+            input.removeAttribute("title");
+            var value = component.expressions && component.expressions[pair[0]] || "";
+            try {
+              var parsed = global.PeakFitting.parseConstraintExpression(value, pair[0], ids, component.id);
+              if (parsed.kind === "relation") expressionErrors.push(parsed.relation);
+              if (parsed.kind === "bounds") {
+                component[pair[0] === "center" ? "center_bounds" : "fwhm_bounds"] = parsed.bounds;
+              }
+              if (pair[0] === "center") {
+                if (parsed.kind === "fixed") component.center_fixed = true;
+                else if (component._expressionCenterFixed) component.center_fixed = false;
+                component._expressionCenterFixed = parsed.kind === "fixed";
+                var fixedCenterInput = body.querySelector(
+                  '[data-testid="peak-fit-fixed-center-' + index + '"]');
+                if (fixedCenterInput) fixedCenterInput.checked = component.center_fixed === true;
+              }
+              if (pair[0] === "fwhm") {
+                if (parsed.kind === "fixed") component.fwhm_fixed = true;
+                else if (component._expressionWidthFixed) component.fwhm_fixed = false;
+                component._expressionWidthFixed = parsed.kind === "fixed";
+                var fixedWidthInput = body.querySelector(
+                  '[data-testid="peak-fit-fixed-width-' + index + '"]');
+                if (fixedWidthInput) fixedWidthInput.checked = component.fwhm_fixed === true;
+              }
+            } catch (err) {
+              input.classList.add("peak-fit-constraint-invalid");
+              input.title = err.message;
+              expressionErrors.push({ error: err.message });
+            }
+          });
+      });
+      var graph = Object.create(null), visitState = Object.create(null);
+      expressionErrors.forEach(function (relation) {
+        if (relation.type === "relation") graph[relation.component + "|" + relation.parameter] =
+          relation.reference + "|" + relation.parameter;
+      });
+      function visit(key) {
+        if (visitState[key] === 1) throw new Error("关系约束存在循环依赖");
+        if (visitState[key] === 2 || !graph[key]) return;
+        visitState[key] = 1;
+        visit(graph[key]);
+        visitState[key] = 2;
+      }
+      try {
+        Object.keys(graph).forEach(visit);
+      } catch (err) {
+        expressionErrors.push({ error: err.message });
+        body.querySelectorAll('[data-testid^="peak-fit-position-"],' +
+          '[data-testid^="peak-fit-width-rule-"],[data-testid^="peak-fit-area-rule-"]')
+          .forEach(function (input) {
+            input.classList.add("peak-fit-constraint-invalid");
+            input.title = err.message;
+          });
+      }
+      autoFit.disabled = !components.length || expressionErrors.some(function (item) {
+        return item.error;
+      });
+      batchButton.disabled = !result || autoFit.disabled;
+      var firstError = expressionErrors.find(function (item) { return item.error; });
+      if (firstError) status.textContent = firstError.error;
+      var modal = body.closest(".ui-modal");
+      if (modal) Array.from(modal.querySelectorAll(".ui-modal-footer button")).forEach(function (button) {
+        if (/重新拟合/.test(button.textContent)) button.disabled = autoFit.disabled;
+      });
+      return expressionErrors;
     }
     function updateChargeNote() {
       if (!isC1s && chargeSource.value === "c1s" && reusedCorrection) {
@@ -511,6 +880,8 @@
         activeTemplateWindow = null;
         constraintRules = [];
         components = [];
+        ruleCards = [];
+        renderRuleCards();
         chargeSelect.replaceChildren();
         chargeSelect.disabled = true;
         if (isC1s) {
@@ -567,12 +938,16 @@
         }).map(function (item) { return item.label; }) : [];
       var proposal = global.FigAI.templatePeakProposal(template,
         templateWindow || [Number(windowInputs[0].value), Number(windowInputs[1].value)],
-        { includeOptional: optionalComponents });
+        { includeOptional: optionalComponents, confirmedElements: confirmedElements,
+          elementRuleOverrides: elementRuleOverrides });
       constraintRules = proposal.constraints || [];
       components = proposal.components.map(function (item) {
         return Object.assign({}, item, { height: initialHeight(item.center),
           fixed: false });
       });
+      initializeRuleCards(template, proposal.constraints, "模板");
+      addElementDecisionCards(proposal, template);
+      constraintRules = [];
       if (technique === "xps" && components.length) {
         var strongest = Math.max.apply(null, components.map(function (c) { return c.height; }));
         components.forEach(function (component) {
@@ -581,10 +956,22 @@
           component.fwhm = (component.fwhm_bounds[0] + component.fwhm_bounds[1]) / 2;
           component.height = Math.max(0.01, component.height);
           component.eta = 0.5;
-          component.center_fixed = true;
-          component.fwhm_fixed = true;
+          var fixedExpressions = {};
+          if (!component.expressions.center) {
+            component.center_fixed = true;
+            component.expressions.center = fixedExpressions.center = "fix";
+          }
+          if (!component.expressions.fwhm) {
+            component.fwhm_fixed = true;
+            component.expressions.fwhm = fixedExpressions.fwhm = "fix";
+          }
           component.height_fixed = true;
           component.eta_fixed = true;
+          if (Object.keys(fixedExpressions).length) {
+            ruleCards.push({ targetId: component.id, origin: "模板",
+              sources: (component.source_ids || []).slice(), note: component.reason || "",
+              expressions: fixedExpressions, active: true });
+          }
         });
       }
       if (isC1s && components.length) {
@@ -622,7 +1009,7 @@
       var head = node("thead");
       var headRow = node("tr");
       ["颜色", "名称", "中心 eV", "中心范围", "FWHM", "FWHM范围",
-        "线形", "η", "固定", "依据", "×"].forEach(function (label) {
+        "线形", "η", "固定", "位置约束", "半峰宽约束", "面积约束", "依据", "×"].forEach(function (label) {
         headRow.appendChild(node("th", { text: label }));
       });
       head.appendChild(headRow);
@@ -654,9 +1041,11 @@
         var wHi = valueInput(widthBounds[1], "any", 0.001);
         var hLo = valueInput(heightBounds[0], "any", 0);
         var hHi = valueInput(heightBounds[1], "any", 0);
-        var fixedCenter = node("input", { type: "checkbox" });
+        var fixedCenter = node("input", { type: "checkbox",
+          "data-testid": "peak-fit-fixed-center-" + index });
         fixedCenter.checked = component.center_fixed === true;
-        var fixedWidth = node("input", { type: "checkbox" });
+        var fixedWidth = node("input", { type: "checkbox",
+          "data-testid": "peak-fit-fixed-width-" + index });
         fixedWidth.checked = component.fwhm_fixed === true;
         var fixedHeight = node("input", { type: "checkbox" });
         fixedHeight.checked = component.height_fixed === true;
@@ -664,8 +1053,16 @@
         fixedEta.checked = component.eta_fixed === true;
         var splitLow = valueInput(component.fwhm_low || component.fwhm, "any", 0.001);
         var splitHigh = valueInput(component.fwhm_high || component.fwhm, "any", 0.001);
-        var constraints = node("input", { type: "text",
-          value: JSON.stringify(component.constraints || []), placeholder: "约束 JSON" });
+        component.expressions = component.expressions || { center: "", fwhm: "", area: "" };
+        var centerExpr = node("input", { type: "text", value: component.expressions.center || "",
+          placeholder: "A+2.8#0.1", "aria-label": "位置约束",
+          "data-testid": "peak-fit-position-" + index });
+        var widthExpr = node("input", { type: "text", value: component.expressions.fwhm || "",
+          placeholder: "A*1", "aria-label": "半峰宽约束",
+          "data-testid": "peak-fit-width-rule-" + index });
+        var areaExpr = node("input", { type: "text", value: component.expressions.area || "",
+          placeholder: "A*0.5", "aria-label": "面积约束",
+          "data-testid": "peak-fit-area-rule-" + index });
         var sourceIds = Array.isArray(component.source_ids) ? component.source_ids : [];
         var citation = sourceIds.map(function (id) {
           var source = refs.sources[id];
@@ -700,6 +1097,9 @@
         row.appendChild(cell(shape));
         row.appendChild(cell(eta));
         row.appendChild(cell(fixedCenter));
+        row.appendChild(cell(centerExpr));
+        row.appendChild(cell(widthExpr));
+        row.appendChild(cell(areaExpr));
         row.appendChild(cell(citations));
         row.appendChild(cell(remove));
         var advanced = node("details", { className: "peak-fit-advanced" });
@@ -708,15 +1108,14 @@
           field("高度", height), field("高度范围", node("span", { className: "peak-fit-range" }, [hLo, hHi])),
           field("FWHM 固定", fixedWidth), field("高度固定", fixedHeight),
           field("η 固定", fixedEta),
-          field("低侧 FWHM", splitLow), field("高侧 FWHM", splitHigh),
-          field("约束", constraints)
+          field("低侧 FWHM", splitLow), field("高侧 FWHM", splitHigh)
         ]));
         advanced.querySelectorAll(".peak-fit-field").forEach(function (entry) {
           if (/低侧|高侧/.test(entry.textContent) &&
               component.shape !== "split_pseudo_voigt") entry.hidden = true;
         });
         var advancedRow = node("tr", { className: "peak-fit-advanced-row" });
-        advancedRow.appendChild(node("td", { colspan: "11" }, [advanced]));
+        advancedRow.appendChild(node("td", { colspan: "14" }, [advanced]));
         tbody.append(row, advancedRow);
         [label, center, width, shape, eta, height].forEach(function (input, inputIndex) {
           input.addEventListener("change", function () {
@@ -726,8 +1125,12 @@
               if (component.center < centerBounds[0] || component.center > centerBounds[1]) {
                 component.center_bounds = [component.center - 0.3, component.center + 0.3];
               }
+              syncDependentValues(index, "center");
             }
-            if (inputIndex === 2) component.fwhm = Number(input.value);
+            if (inputIndex === 2) {
+              component.fwhm = Number(input.value);
+              syncDependentValues(index, "fwhm");
+            }
             if (inputIndex === 3) component.shape = input.value;
             if (inputIndex === 4) component.eta = Number(input.value);
             if (inputIndex === 5) component.height = Number(input.value);
@@ -741,27 +1144,53 @@
         wHi.addEventListener("change", function () { component.fwhm_bounds = [Number(wLo.value), Number(wHi.value)]; });
         hLo.addEventListener("change", function () { component.height_bounds = [Number(hLo.value), Number(hHi.value)]; });
         hHi.addEventListener("change", function () { component.height_bounds = [Number(hLo.value), Number(hHi.value)]; });
-        fixedCenter.addEventListener("change", function () { component.center_fixed = fixedCenter.checked; });
-        fixedWidth.addEventListener("change", function () { component.fwhm_fixed = fixedWidth.checked; });
+        fixedCenter.addEventListener("change", function () {
+          centerExpr.value = fixedCenter.checked ? "fix" : "";
+          centerExpr.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        fixedWidth.addEventListener("change", function () {
+          widthExpr.value = fixedWidth.checked ? "fix" : "";
+          widthExpr.dispatchEvent(new Event("input", { bubbles: true }));
+        });
         fixedHeight.addEventListener("change", function () { component.height_fixed = fixedHeight.checked; });
         fixedEta.addEventListener("change", function () { component.eta_fixed = fixedEta.checked; });
         splitLow.addEventListener("change", function () { component.fwhm_low = Number(splitLow.value); });
         splitHigh.addEventListener("change", function () { component.fwhm_high = Number(splitHigh.value); });
-        constraints.addEventListener("change", function () {
-          try {
-            var parsed = JSON.parse(constraints.value || "[]");
-            if (!Array.isArray(parsed)) throw new Error("约束必须是数组");
-            component.constraints = parsed;
-            status.textContent = "";
-          } catch (err) { status.textContent = err.message; }
+        [[centerExpr, "center"], [widthExpr, "fwhm"], [areaExpr, "area"]].forEach(function (pair) {
+          pair[0].addEventListener("input", function () {
+            component.expressions[pair[1]] = pair[0].value;
+            var card = ruleCards.find(function (item) {
+              return item.targetId === component.id && item.active;
+            });
+            if (card && pair[0].value.trim()) {
+              card.expressions[pair[1]] = pair[0].value;
+              card.origin = "手动";
+            } else if (card && card.expressions[pair[1]]) {
+              delete card.expressions[pair[1]];
+              if (!Object.keys(card.expressions).length) {
+                ruleCards = ruleCards.filter(function (item) { return item !== card; });
+              }
+            } else if (pair[0].value.trim()) {
+              try {
+                var parsed = global.PeakFitting.parseConstraintExpression(
+                  pair[0].value, pair[1], components.map(function (item) { return item.id; }), component.id);
+                if (parsed.kind !== "free") ruleCards.push({
+                  targetId: component.id, origin: "手动", sources: [], note: "",
+                  expressions: (function () { var value = {}; value[pair[1]] = pair[0].value; return value; })(),
+                  active: true
+                });
+              } catch (_) {}
+            }
+            result = null;
+            syncDependentValues(index, pair[1]);
+            renderRuleCards();
+            syncExpressionValidity();
+            drawPreview();
+          });
         });
         remove.addEventListener("click", function () {
           components.splice(index, 1); result = null; draw();
         });
-        fixedCenter.addEventListener("change", function () { component.center_fixed = fixedCenter.checked; });
-        fixedWidth.addEventListener("change", function () { component.fwhm_fixed = fixedWidth.checked; });
-        fixedHeight.addEventListener("change", function () { component.height_fixed = fixedHeight.checked; });
-        fixedEta.addEventListener("change", function () { component.eta_fixed = fixedEta.checked; });
         splitLow.addEventListener("change", function () { component.fwhm_low = Number(splitLow.value); });
         splitHigh.addEventListener("change", function () { component.fwhm_high = Number(splitHigh.value); });
         cLo.addEventListener("change", function () { component.center_bounds = [Number(cLo.value), Number(cHi.value)]; });
@@ -773,7 +1202,9 @@
       });
       tableEl.appendChild(tbody);
       peakList.replaceChildren(tableEl);
+      renderRuleCards();
       drawPreview();
+      syncExpressionValidity();
     }
     function drawPreview() {
       var lo = Number(windowInputs[0].value), hi = Number(windowInputs[1].value);
@@ -913,12 +1344,13 @@
           tabindex: "0", "data-testid": "peak-fit-center-" + index });
         var widthLo = node("circle", { cx: sx(centerValue - widthValue / 2),
           cy: halfY, r: 4, class: "peak-fit-width-handle",
-          style: "stroke:" + markerColor });
+          style: "stroke:" + markerColor, "data-testid": "peak-fit-width-lo-" + index });
         var widthHi = node("circle", { cx: sx(centerValue + widthValue / 2),
           cy: halfY, r: 4, class: "peak-fit-width-handle",
-          style: "stroke:" + markerColor });
+          style: "stroke:" + markerColor, "data-testid": "peak-fit-width-hi-" + index });
         var start = null;
         marker.addEventListener("pointerdown", function (evt) {
+          if (component.center_fixed) return;
           start = { x: evt.clientX, center: centerValue };
           marker.setPointerCapture(evt.pointerId);
         });
@@ -926,18 +1358,23 @@
           if (!start) return;
           component.center = Math.max(lo, Math.min(hi, start.center +
             (xReverse ? -1 : 1) * (evt.clientX - start.x) / (W - left - right) * (hi - lo)));
-          marker.setAttribute("cx", sx(component.center));
-          marker.setAttribute("cy", sy(baseAt(component.center) + Number(component.height || 0)));
-          widthLo.setAttribute("cx", sx(component.center - component.fwhm / 2));
-          widthHi.setAttribute("cx", sx(component.center + component.fwhm / 2));
-          widthLo.setAttribute("cy", sy(baseAt(component.center) + Number(component.height || 0) / 2));
-          widthHi.setAttribute("cy", sy(baseAt(component.center) + Number(component.height || 0) / 2));
+          syncDependentValues(index, "center");
+          components.forEach(function (item, itemIndex) {
+            var itemMarker = svg.querySelector('[data-testid="peak-fit-center-' + itemIndex + '"]');
+            var itemLo = svg.querySelector('[data-testid="peak-fit-width-lo-' + itemIndex + '"]');
+            var itemHi = svg.querySelector('[data-testid="peak-fit-width-hi-' + itemIndex + '"]');
+            var itemY = baseAt(item.center) + Number(item.height || 0);
+            if (itemMarker) { itemMarker.setAttribute("cx", sx(item.center)); itemMarker.setAttribute("cy", sy(itemY)); }
+            if (itemLo) { itemLo.setAttribute("cx", sx(item.center - item.fwhm / 2)); itemLo.setAttribute("cy", sy(baseAt(item.center) + item.height / 2)); }
+            if (itemHi) { itemHi.setAttribute("cx", sx(item.center + item.fwhm / 2)); itemHi.setAttribute("cy", sy(baseAt(item.center) + item.height / 2)); }
+          });
           result = null;
         });
         marker.addEventListener("pointerup", function () { start = null; draw(); });
         function dragWidth(handle) {
           var origin = null;
           handle.addEventListener("pointerdown", function (evt) {
+            if (component.fwhm_fixed) return;
             origin = { x: evt.clientX, width: component.fwhm };
             handle.setPointerCapture(evt.pointerId);
           });
@@ -946,8 +1383,13 @@
             component.fwhm = Math.max(0.02, origin.width +
               2 * (handle === widthLo ? -1 : 1) * (xReverse ? -1 : 1) *
               (evt.clientX - origin.x) / (W - left - right) * (hi - lo));
-            widthLo.setAttribute("cx", sx(component.center - component.fwhm / 2));
-            widthHi.setAttribute("cx", sx(component.center + component.fwhm / 2));
+            syncDependentValues(index, "fwhm");
+            components.forEach(function (item, itemIndex) {
+              var itemLo = svg.querySelector('[data-testid="peak-fit-width-lo-' + itemIndex + '"]');
+              var itemHi = svg.querySelector('[data-testid="peak-fit-width-hi-' + itemIndex + '"]');
+              if (itemLo) itemLo.setAttribute("cx", sx(item.center - item.fwhm / 2));
+              if (itemHi) itemHi.setAttribute("cx", sx(item.center + item.fwhm / 2));
+            });
             result = null;
           });
           handle.addEventListener("pointerup", function () { origin = null; draw(); });
@@ -1021,8 +1463,12 @@
       return null;
     }
     function fitSpec() {
+      if (writeSpecOverride) return JSON.parse(JSON.stringify(writeSpecOverride));
       var win = [Number(windowInputs[0].value), Number(windowInputs[1].value)];
       var maxY = Math.max.apply(null, table.y);
+      var parsedConstraints = syncExpressionValidity();
+      var invalid = parsedConstraints.find(function (item) { return item.error; });
+      if (invalid) throw new Error(invalid.error);
       return {
         window: win, background: bg.value, endpoint_points: Number(nPoints.value),
         components: components.map(function (c, i) {
@@ -1044,16 +1490,22 @@
               fixed: c.fwhm_fixed === true },
             sources: (c.source_ids || []).slice(),
             evidence: c.evidence,
-            constraints: c.constraints || []
+            expressions: Object.assign({}, c.expressions || {})
           };
         }),
-        constraints: constraintRules.concat(components.reduce(function (all, c) {
-          (Array.isArray(c.constraints) ? c.constraints : []).forEach(function (rule) {
-            all.push(rule);
-          });
-          return all;
-        }, [])),
+        constraints: parsedConstraints.filter(function (item) { return item.type === "relation"; }),
+        expressions: components.map(function (item) {
+          return { component: item.id, label: item.label,
+            expressions: Object.assign({}, item.expressions || {}) };
+        }),
         charge_correction: chargeCorrectionSpec(),
+        template_id: templateSelect.value,
+        rule_cards: ruleCards.map(function (card) {
+          return { target: card.targetId, origin: card.origin, sources: card.sources.slice(),
+            target_label: (findComponent(card.targetId) || {}).label,
+            note: card.note || "", expressions: Object.assign({}, card.expressions),
+            active: card.active, decision: card.decision ? JSON.parse(JSON.stringify(card.decision)) : null };
+        }),
         references_used: components.reduce(function (all, c) {
           (c.source_ids || []).forEach(function (id) { if (all.indexOf(id) < 0) all.push(id); });
           return all;
@@ -1061,9 +1513,13 @@
       };
     }
     function performFit() {
-      var spec = fitSpec();
+      var spec;
+      try { spec = fitSpec(); }
+      catch (err) { status.textContent = err.message; return Promise.resolve(null); }
       spec.charge_correction = null;
       status.textContent = "正在拟合…";
+      var fitStarted = performance.now();
+      removeLowSnrButton.disabled = true;
       return fetch("/api/fit/peaks", { method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ x: table.x.map(function (x) { return x + activeDelta; }),
@@ -1071,6 +1527,10 @@
       }).then(function (response) { return response.json(); }).then(function (payload) {
         if (!payload.ok) throw new Error(payload.error || "拟合失败");
         result = payload.result;
+        result.components.forEach(function (component) {
+          component.bounds_hit = reportedBounds(component);
+        });
+        result.runtime_ms = performance.now() - fitStarted;
         result.components.forEach(function (fitComponent, index) {
           if (!components[index]) return;
           components[index].center = fitComponent.center;
@@ -1084,15 +1544,71 @@
         result.charge_correction = storedSpec.charge_correction;
         draw();
         renderFitStats(result);
+        batchButton.disabled = false;
+        removeLowSnrButton.hidden = !lowSnrComponents(result).length;
+        removeLowSnrButton.disabled = removeLowSnrButton.hidden;
         right.scrollTop = right.scrollHeight;
         status.textContent = result.message;
         return result;
       }).catch(function (err) { status.textContent = err.message; throw err; });
     }
+    function reportedBounds(component) {
+      return (component.bounds_hit || []).filter(function (flag) { return flag !== "eta"; });
+    }
+    function lowSnrComponents(fitResult) {
+      if (!fitResult) return [];
+      var quality = fitResult.quality || fitQuality(fitResult);
+      return quality.sigma > 0 ? fitResult.components.filter(function (component) {
+        return component.height / quality.sigma < 3;
+      }) : [];
+    }
+    function removeLowSnrAndRefit() {
+      var removed = lowSnrComponents(result);
+      if (!removed.length) return Promise.resolve(null);
+      var removedIds = Object.create(null);
+      removed.forEach(function (component) { removedIds[component.id] = true; });
+      var previousIds = components.map(function (component) { return component.id; });
+      function referencesRemoved(expression, parameter, targetId) {
+        try {
+          var parsed = global.PeakFitting.parseConstraintExpression(
+            expression, parameter, previousIds, targetId);
+          return parsed.kind === "relation" && removedIds[parsed.relation.reference];
+        } catch (_) { return false; }
+      }
+      components.forEach(function (component) {
+        ["center", "fwhm", "area"].forEach(function (parameter) {
+          if (referencesRemoved(component.expressions[parameter], parameter, component.id)) {
+            component.expressions[parameter] = "";
+          }
+        });
+      });
+      ruleCards = ruleCards.filter(function (card) {
+        if (removedIds[card.targetId]) return false;
+        Object.keys(card.expressions || {}).forEach(function (parameter) {
+          if (referencesRemoved(card.expressions[parameter], parameter, card.targetId)) {
+            delete card.expressions[parameter];
+          }
+        });
+        return card.decision || Object.keys(card.expressions || {}).length > 0;
+      });
+      components = components.filter(function (component) { return !removedIds[component.id]; });
+      constraintRules = constraintRules.filter(function (rule) {
+        return !removedIds[rule.component] && !removedIds[rule.reference];
+      });
+      var removedLabels = removed.map(function (component) { return component.label; });
+      result = null;
+      draw();
+      return performFit().then(function (fitResult) {
+        if (fitResult) status.textContent = "已移除 " + removedLabels.join("、") +
+          "；" + (fitResult.message || (fitResult.converged ? "拟合完成" : "拟合未收敛"));
+        return fitResult;
+      });
+    }
     function renderFitStats(fitResult) {
+      var quality = fitQuality(fitResult);
       var tableEl = node("table", { className: "peak-fit-results" });
       var head = node("tr");
-      ["组分", "中心 eV", "FWHM", "面积 %", "±误差", "边界"].forEach(function (text) {
+      ["组分", "中心 eV", "FWHM", "面积 %", "S/N", "±误差", "边界"].forEach(function (text) {
         head.appendChild(node("th", { text: text }));
       });
       tableEl.appendChild(node("thead", {}, [head]));
@@ -1105,18 +1621,424 @@
           node("td", { text: c.center.toFixed(2) }),
           node("td", { text: c.fwhm.toFixed(2) }),
           node("td", { text: c.area_percent.toFixed(2) }),
+          node("td", { text: quality.sigma ? (c.height / quality.sigma).toFixed(2) +
+            ((c.height / quality.sigma) < 3 ? " · 低于 3：可能无法与噪声区分（经验阈值）" : "") : "—" }),
           node("td", { text: "±" + Number(c.standard_errors.center || 0).toFixed(2) }),
-          node("td", { text: (c.bounds_hit || []).map(function (flag) {
+          node("td", { text: reportedBounds(c).map(function (flag) {
             return flagNames[flag] || flag;
           }).join("、") || "—" })
         ]));
       });
       tableEl.appendChild(rows);
-      stats.replaceChildren(node("div", { text: "R² " + fitResult.r_squared.toFixed(5) +
-        " · χ²ᵣ " + Number(fitResult.reduced_chi2).toPrecision(4) }),
-      tableEl);
+      var tableWrap = node("div", { className: "peak-fit-results-wrap" }, [tableEl]);
+      stats.replaceChildren(
+        node("div", { text: "区域 SNR " + quality.regionSNR.toFixed(2) +
+          " · σ " + quality.sigma.toPrecision(3) + " · R² " + fitResult.r_squared.toFixed(5) +
+          " · χ²ᵣ " + Number(fitResult.reduced_chi2).toPrecision(4) +
+          " · nfev " + (fitResult.nfev || fitResult.iterations) + " · " +
+          (fitResult.converged ? "已收敛" : "未收敛"),
+          title: "σ = 1.4826 × MAD(原始 y 的二阶差分) / √6" }),
+        tableWrap);
+      fitResult.quality = quality;
     }
-    function writeFit() {
+    removeLowSnrButton.addEventListener("click", removeLowSnrAndRefit);
+    function fitQuality(fitResult) {
+      function median(values) {
+        var sorted = values.slice().sort(function (a, b) { return a - b; });
+        var mid = Math.floor(sorted.length / 2);
+        return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      }
+      var second = [];
+      for (var i = 1; i + 1 < fitResult.data.length; i++) {
+        second.push(fitResult.data[i + 1] - 2 * fitResult.data[i] + fitResult.data[i - 1]);
+      }
+      var center = median(second), mad = median(second.map(function (v) { return Math.abs(v - center); }));
+      var sigma = 1.4826 * mad / Math.sqrt(6);
+      var signal = Math.max.apply(null, fitResult.data.map(function (v, index) {
+        return v - fitResult.background[index];
+      }));
+      return { sigma: sigma, regionSNR: sigma > 0 ? signal / sigma : 0 };
+    }
+    function batchTargetSpec(targetEl, sourceSpec) {
+      var spec = JSON.parse(JSON.stringify(sourceSpec));
+      var targetInfo = targetEl.chart.data.source_info || {};
+      var confirmed = targetInfo.elements &&
+        Array.isArray(targetInfo.elements.confirmed) ? targetInfo.elements.confirmed : [];
+      var template = templates.find(function (item) { return item.id === spec.template_id; });
+      if (!template) return spec;
+      var overrides = Object.create(null);
+      (spec.rule_cards || []).forEach(function (card) {
+        if (card.decision) overrides[card.decision.label] = card.active === true;
+      });
+      var proposal = global.FigAI.templatePeakProposal(template, spec.window,
+        { confirmedElements: confirmed, elementRuleOverrides: overrides });
+      var decisions = proposal.element_decisions || [];
+      var removed = Object.create(null);
+      decisions.forEach(function (decision) {
+        if (!decision.included) {
+          spec.components.forEach(function (component) {
+            if (component.label === decision.label ||
+                String(component.label).indexOf(decision.label + " ") === 0) {
+              removed[component.id] = true;
+            }
+          });
+        }
+        if (decision.included) {
+          decision.replaces.forEach(function (label) {
+            spec.components.forEach(function (component) {
+              if (component.label === label) removed[component.id] = true;
+            });
+          });
+        }
+      });
+      spec.components = spec.components.filter(function (component) { return !removed[component.id]; });
+      decisions.forEach(function (decision) {
+        if (decision.included) return;
+        decision.replaces.forEach(function (label) {
+          if (spec.components.some(function (component) { return component.label === label; })) return;
+          var reference = (template.components || []).find(function (component) {
+            return component.label === label;
+          });
+          if (!reference) return;
+          var source = sourceSpec.components.find(function (component) {
+            return component.label === decision.label;
+          }) || {};
+          spec.components.push({
+            id: "batch-" + label.replace(/[^\w]+/g, "-"),
+            label: label, shape: reference.shape || "pseudo_voigt",
+            center: { value: (reference.center_eV[0] + reference.center_eV[1]) / 2,
+              bounds: reference.center_eV.slice() },
+            fwhm: { value: (reference.fwhm_eV[0] + reference.fwhm_eV[1]) / 2,
+              bounds: reference.fwhm_eV.slice() },
+            height: source.height ? JSON.parse(JSON.stringify(source.height)) :
+              { value: 1, bounds: [0, 1000] },
+            eta: source.eta ? JSON.parse(JSON.stringify(source.eta)) :
+              { value: 0.5, bounds: [0, 1] },
+            sources: reference.sources || template.sources || [],
+            evidence: reference.evidence
+          });
+        });
+      });
+      var kept = Object.create(null);
+      spec.components.forEach(function (component) { kept[component.id] = true; });
+      spec.constraints = (spec.constraints || []).filter(function (rule) {
+        return kept[rule.component] && kept[rule.reference];
+      });
+      var ids = (sourceSpec.components || []).map(function (component) { return component.id; });
+      spec.expressions = (spec.expressions || []).filter(function (item) {
+        if (!kept[item.component]) return false;
+        return Object.keys(item.expressions || {}).every(function (parameter) {
+          var expression = item.expressions[parameter];
+          try {
+            var parsed = global.PeakFitting.parseConstraintExpression(expression,
+              parameter, ids, item.component);
+            return parsed.kind !== "relation" || kept[parsed.relation.reference];
+          } catch (_) { return false; }
+        });
+      });
+      spec.rule_cards = (spec.rule_cards || []).filter(function (card) {
+        return !card.decision && kept[card.target];
+      });
+      spec.rule_cards = spec.rule_cards.concat(decisions.map(function (decision) {
+        return { target: null, origin: "元素规则", sources: decision.sources || [],
+          note: decision.note || "", expressions: {}, active: decision.included,
+          decision: { label: decision.label, eligible: decision.eligible,
+            included: decision.included, matched_elements: decision.matched_elements,
+            replaces: decision.replaces }
+        };
+      }));
+      return spec;
+    }
+    function batchCorrection(targetEl, targetTable, spec) {
+      var info = targetEl.chart.data.source_info || {};
+      var saved = info.instrument && info.instrument.charge_correction;
+      if (saved) return Object.assign({}, saved, {
+        already_applied: true, apply_to_siblings: false
+      });
+      if (xpsRegionMatch({ region: "C 1s" }, region)) {
+        var reference = (spec.components || []).find(function (component) {
+          return component.id === (spec.charge_correction || {}).component_id;
+        });
+        if (!reference) return null;
+        var target = Number((spec.charge_correction || {}).target_eV || 284.8);
+        var expected = Number(reference.center.value);
+        var maxima = movingMaxima(targetTable.x, targetTable.y,
+          Number(spec.window[0]), Number(spec.window[1]));
+        var measured = maxima.length ? maxima.reduce(function (best, peak) {
+          return Math.abs(peak.position - expected) < Math.abs(best.position - expected) ? peak : best;
+        }).position : expected;
+        return { component_id: reference.id, reference_component: reference.label,
+          measured_position_eV: measured, target_eV: target,
+          shift: target - measured, apply_to_siblings: false };
+      }
+      var sourceInfo = chart.data.source_info || {};
+      var sourceSha = String(sourceInfo.sha256 || "").toLowerCase();
+      var sibling = (app.doc.elements || []).find(function (el) {
+        var candidate = el && el.chart && el.chart.data && el.chart.data.source_info;
+        return el && el.id !== chartId && el.type === "chart" &&
+          candidate &&
+          xpsRegionMatch({ region: "C 1s" },
+            candidate.block_label || candidate.block && candidate.block.label || el.name) &&
+          sourceSha && String(candidate.sha256 || "").toLowerCase() === sourceSha &&
+          candidate.instrument && candidate.instrument.charge_correction;
+      });
+      var correction = sibling && sibling.chart.data.source_info.instrument.charge_correction;
+      return correction ? Object.assign({}, correction, { apply_to_siblings: false }) : null;
+    }
+    function batchWriteOperations(item) {
+      var old = { chartEl: chartEl, chart: chart, chartId: chartId, table: table,
+        result: result, components: components, writeSpecOverride: writeSpecOverride };
+      var temp = JSON.parse(JSON.stringify(item.chartEl));
+      var inline = temp.chart.data.inline;
+      var remove = [];
+      inline.columns.forEach(function (name, index) {
+        if (name === "Background" || name === "Envelope" || name === "Residual" ||
+            name.indexOf("Component: ") === 0) remove.push(index);
+      });
+      if (remove.length) {
+        inline.columns = inline.columns.filter(function (_, index) { return remove.indexOf(index) < 0; });
+        inline.rows = inline.rows.map(function (row) {
+          return row.filter(function (_, index) { return remove.indexOf(index) < 0; });
+        });
+      }
+      try {
+        chartEl = temp; chart = temp.chart; chartId = temp.id;
+        table = chartData(chart); result = item.result; components = item.components;
+        writeSpecOverride = item.spec;
+        var operations = writeFit({ prepareOnly: true });
+        if (!Array.isArray(operations)) throw new Error("拟合图表数据准备失败");
+        return operations;
+      } finally {
+        chartEl = old.chartEl; chart = old.chart; chartId = old.chartId;
+        table = old.table; result = old.result; components = old.components;
+        writeSpecOverride = old.writeSpecOverride;
+      }
+    }
+    function openBatchComparison(items) {
+      var body = node("div", { className: "peak-fit-batch-comparison",
+        "data-testid": "peak-fit-batch-comparison" });
+      var batchStatus = node("div", { className: "peak-fit-status", "aria-live": "polite" });
+      var tableEl = node("table", { className: "peak-fit-results" });
+      var groupHead = node("tr");
+      groupHead.appendChild(node("th", { text: "组分", rowspan: 2 }));
+      items.forEach(function (item) {
+        var quality = item.result.quality || fitQuality(item.result);
+        var header = node("th", { colspan: 4, "data-chart-id": item.chartEl.id });
+        header.appendChild(node("strong", { text: item.chartEl.name || item.region }));
+        header.appendChild(node("div", { className: "peak-fit-batch-metrics",
+          text: "Δ " + Number(item.delta || 0).toFixed(2) + " eV · R² " +
+            Number(item.result.r_squared).toFixed(5) + " · " +
+            (item.result.converged ? "收敛" : "未收敛") + " · nfev " +
+            (item.result.nfev || item.result.iterations || 0) + " · " +
+            (Number(item.result.runtime_ms || 0) / 1000).toFixed(2) + " s · 区域 SNR " +
+            Number(quality.regionSNR).toFixed(2) }));
+        groupHead.appendChild(header);
+      });
+      var subHead = node("tr");
+      items.forEach(function (item) {
+        ["中心 eV", "FWHM", "面积 %", "S/N"].forEach(function (label) {
+          subHead.appendChild(node("th", { text: label, "data-chart-id": item.chartEl.id }));
+        });
+      });
+      tableEl.appendChild(node("thead", {}, [groupHead, subHead]));
+      var labels = [];
+      items.forEach(function (item) {
+        item.result.components.forEach(function (component) {
+          if (!labels.some(function (entry) { return entry.id === component.id; })) {
+            labels.push({ id: component.id, label: component.label });
+          }
+        });
+      });
+      var rows = node("tbody");
+      function cell(value, flag) {
+        var td = node("td", {}, [node("span", { text: value })]);
+        if (flag) td.appendChild(node("span", { className: "peak-fit-flag", text: flag }));
+        return td;
+      }
+      labels.forEach(function (entry) {
+        var row = node("tr", { "data-component-id": entry.id }, [
+          node("th", { scope: "row", text: entry.label })
+        ]);
+        items.forEach(function (item) {
+          var component = item.result.components.find(function (candidate) {
+            return candidate.id === entry.id;
+          });
+          if (!component) {
+            for (var blank = 0; blank < 4; blank++) row.appendChild(node("td", { text: "—" }));
+            return;
+          }
+          var snr = item.result.quality.sigma
+            ? component.height / item.result.quality.sigma : 0;
+          var bounds = reportedBounds(component);
+          row.appendChild(cell(component.center.toFixed(2),
+            bounds.indexOf("center") >= 0 ? "边界" : ""));
+          row.appendChild(cell(component.fwhm.toFixed(2),
+            bounds.some(function (flag) { return /^fwhm/.test(flag); }) ? "边界" : ""));
+          row.appendChild(cell(component.area_percent.toFixed(1) + "%",
+            bounds.indexOf("height") >= 0 ? "边界" : ""));
+          row.appendChild(cell(snr.toFixed(1), snr < 3 ? "低 S/N" : ""));
+        });
+        rows.appendChild(row);
+      });
+      tableEl.appendChild(rows);
+      body.appendChild(node("div", { className: "peak-fit-results-wrap" }, [tableEl]));
+      body.appendChild(batchStatus);
+      global.Ui.modal({
+        title: "批量分峰结果比较", className: "ui-modal-wide peak-fit-modal",
+        body: body, actions: [
+          { label: "取消", onClick: function () { return true; } },
+          { label: "全部写入", primary: true, "data-testid": "peak-fit-batch-write",
+            onClick: function () {
+              var operations = [];
+              try {
+                items.forEach(function (item) {
+                  operations = operations.concat(batchWriteOperations(item));
+                });
+              } catch (err) {
+                status.textContent = "批量拟合结果准备失败：" + err.message;
+                return false;
+              }
+              var validation = global.FigOps.validateAll(operations, app.doc);
+              if (!validation || !validation.ok) {
+                batchStatus.textContent = "批量写入校验失败：" +
+                  ((validation && validation.errors) || ["操作校验失败"]).join("；");
+                return false;
+              }
+              return Promise.resolve(app.commit(operations, {
+                label: "批量确认分峰拟合", source: "user"
+              })).then(function (commitResult) {
+                if (!commitResult || !commitResult.applied) {
+                  batchStatus.textContent = "批量拟合结果未写入图表（操作数：" +
+                    Number(commitResult && commitResult.applied || 0) + "）";
+                  return false;
+                }
+                return true;
+              }).catch(function (err) {
+                batchStatus.textContent = "批量写入失败：" + err.message;
+                return false;
+              });
+            }
+          }
+        ]
+      });
+    }
+    function openBatchDialog() {
+      if (!result) return;
+      var candidates = (app.doc.elements || []).filter(function (el) {
+        var targetRegion = el && el.chart && el.chart.data && el.chart.data.source_info &&
+          (el.chart.data.source_info.block_label ||
+            el.chart.data.source_info.block && el.chart.data.source_info.block.label) ||
+          el && el.name;
+        return el && el.id !== chartId && el.type === "chart" && el.chart &&
+          normalizeRegion(targetRegion) === normalizeRegion(region) &&
+          el.chart.characterization &&
+          String(el.chart.characterization.technique || "").toLowerCase() === "xps";
+      });
+      if (!candidates.length) {
+        status.textContent = "当前文档没有其他相同区域的 XPS 图表";
+        return;
+      }
+      var checks = candidates.map(function (el) {
+        var input = node("input", { type: "checkbox", checked: true,
+          "data-testid": "peak-fit-batch-target-" + el.id });
+        var row = node("label", { className: "peak-fit-batch-target" }, [
+          input, node("span", { text: el.name || el.id })
+        ]);
+        row.dataset.chartId = el.id;
+        return { el: el, input: input, row: row };
+      });
+      var body = node("div", { className: "peak-fit-batch-select",
+        "data-testid": "peak-fit-batch-select" }, checks.map(function (item) { return item.row; }));
+      global.Ui.modal({
+        title: "套用到其他图表", className: "ui-modal-wide peak-fit-modal",
+        body: body, actions: [
+          { label: "取消", onClick: function () { return true; } },
+          { label: "比较拟合", primary: true, "data-testid": "peak-fit-batch-preview",
+            onClick: function () {
+              var selected = checks.filter(function (item) { return item.input.checked; });
+              if (!selected.length) {
+                status.textContent = "请至少选择一个图表";
+                return false;
+              }
+              var currentSpec = fitSpec();
+              var currentItem = { chartEl: chartEl, result: result,
+                components: components, spec: currentSpec, table: table,
+                delta: currentSpec.charge_correction && currentSpec.charge_correction.shift || 0,
+                region: region };
+              if (currentSpec.charge_correction) {
+                currentSpec.charge_correction.apply_to_siblings = false;
+              }
+              currentItem.result.quality = currentItem.result.quality || fitQuality(currentItem.result);
+              var pending = selected.reduce(function (chain, selectedItem) {
+                return chain.then(function (items) {
+                  var targetEl = selectedItem.el, targetData = chartData(targetEl.chart);
+                  var targetSpec = batchTargetSpec(targetEl, currentSpec);
+                  var correction = batchCorrection(targetEl, targetData, targetSpec);
+                  var delta = correction && !correction.already_applied
+                    ? Number(correction.shift) || 0 : 0;
+                  var displayedDelta = correction ? Number(correction.shift) || 0 : delta;
+                  targetSpec.charge_correction = correction;
+                  var engineSpec = JSON.parse(JSON.stringify(targetSpec));
+                  engineSpec.charge_correction = null;
+                  var fitStarted = performance.now();
+                  function requestTargetFit(shift) {
+                    return fetch("/api/fit/peaks", { method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ x: targetData.x.map(function (value) { return value + shift; }),
+                        y: targetData.y, spec: engineSpec })
+                    }).then(function (response) { return response.json(); });
+                  }
+                  return requestTargetFit(delta).then(function (payload) {
+                    if (!payload.ok) throw new Error(payload.error || "拟合失败：" + targetEl.name);
+                    var fitResult = payload.result;
+                    var reference = correction && !correction.already_applied &&
+                      fitResult.components.find(function (component) {
+                        return component.id === correction.component_id;
+                      });
+                    var correctionError = reference
+                      ? Number(correction.target_eV) - reference.center : 0;
+                    if (Math.abs(correctionError) > 0.005) {
+                      delta += correctionError;
+                      correction.shift = delta;
+                      displayedDelta = delta;
+                      return requestTargetFit(delta).then(function (refit) {
+                        if (!refit.ok) throw new Error(refit.error || "荷电校正后重新拟合失败：" +
+                          targetEl.name);
+                        fitResult = refit.result;
+                        return finishTargetFit(fitResult);
+                      });
+                    }
+                    return finishTargetFit(fitResult);
+                    function finishTargetFit(finalResult) {
+                      finalResult.runtime_ms = performance.now() - fitStarted;
+                      finalResult.charge_correction = correction;
+                      finalResult.quality = fitQuality(finalResult);
+                      targetSpec.charge_correction = correction;
+                      var batchComponents = targetSpec.components.map(function (component) {
+                        return { id: component.id, label: component.label,
+                          source_ids: component.sources || [], evidence: component.evidence };
+                      });
+                      items.push({ chartEl: targetEl, table: targetData, result: finalResult,
+                        spec: targetSpec, components: batchComponents,
+                        delta: displayedDelta, region: region });
+                      return items;
+                    }
+                  });
+                });
+              }, Promise.resolve([currentItem])).then(function (items) {
+                openBatchComparison(items);
+                return true;
+              }).catch(function (err) {
+                status.textContent = err.message;
+                return false;
+              });
+            }
+          }
+        ]
+      });
+    }
+    function writeFit(options) {
+      options = options || {};
       if (!result) return false;
       var current = chart.data.inline, names = ["Background", "Envelope"].concat(
         result.components.map(function (c) { return "Component: " + c.label; }), ["Residual"]);
@@ -1134,13 +2056,21 @@
         ? Number(result.charge_correction.shift) || 0 : 0;
       var originalXName = "Original " + chart.mapping.x;
       var columns = current.columns.slice();
-      if (shift && columns.indexOf(originalXName) < 0) columns.push(originalXName);
+      var originalXIndex = columns.indexOf(originalXName);
+      if (shift && originalXIndex < 0) {
+        originalXIndex = columns.length;
+        columns.push(originalXName);
+      }
       if (shift) {
         rows = current.rows.map(function (row) {
           var oldX = Number(row[table.xi]);
           var next = row.slice();
           next[table.xi] = isFinite(oldX) ? oldX + shift : row[table.xi];
-          next.push(isFinite(oldX) ? oldX : null);
+          if (originalXIndex >= 0) {
+            if (originalXIndex === columns.length - 1 && current.columns.indexOf(originalXName) < 0) {
+              next.push(isFinite(oldX) ? oldX : null);
+            } else next[originalXIndex] = isFinite(oldX) ? oldX : null;
+          }
           var values = map[Number(next[table.xi])] || names.map(function () { return null; });
           return next.concat(values);
         });
@@ -1176,12 +2106,17 @@
       var fit = { schema: "peak-fit/1", engine_version: result.engine_version,
         spec: spec, result: { r_squared: result.r_squared,
           reduced_chi2: result.reduced_chi2, converged: result.converged,
+          iterations: result.iterations, nfev: result.nfev || result.iterations,
+          quality: result.quality,
           charge_correction: spec.charge_correction },
         components: result.components.map(function (c) {
           var source = components.find(function (item) { return item.id === c.id; }) || {};
           return { id: c.id, label: c.label, center: c.center, fwhm: c.fwhm,
             height: c.height, area: c.area, area_percent: c.area_percent,
-            eta: c.eta, bounds_hit: c.bounds_hit, standard_errors: c.standard_errors,
+            eta: c.eta, bounds_hit: reportedBounds(c), standard_errors: c.standard_errors,
+            signal_to_noise: result.quality && result.quality.sigma
+              ? c.height / result.quality.sigma : null,
+            effective_relations: c.effective_relations || [],
             sources: (source.source_ids || []).slice(), evidence: source.evidence };
         }),
         references_used: spec.references_used, created_at: new Date().toISOString() };
@@ -1221,12 +2156,15 @@
         fit: fit
       };
       if (correction) chartProperties.axes = { xLabel: xLabel };
+      var dataOperation = { op: "set_chart_data", targets: [chartId], data: data,
+        approved: true, source_ref: sourceRef, version: "peak-fit/1", source_info: sourceInfo };
+      var rawSha = chart.data.raw_source_sha256 ||
+        (chart.data.source_info && chart.data.source_info.sha256);
+      if (typeof rawSha === "string" && /^(?:sha256:)?[0-9a-f]{64}$/i.test(rawSha)) {
+        dataOperation.raw_source_sha256 = rawSha;
+      }
       var operations = [
-        { op: "set_chart_data", targets: [chartId], data: data, approved: true,
-          source_ref: sourceRef,
-          version: "peak-fit/1", source_info: sourceInfo,
-          raw_source_sha256: chart.data.raw_source_sha256 ||
-            (chart.data.source_info && chart.data.source_info.sha256) },
+        dataOperation,
         { op: "set_chart_properties", targets: [chartId], properties: chartProperties }
       ];
       if (correction && correction.apply_to_siblings && sourceInfo && sourceInfo.sha256) {
@@ -1275,6 +2213,7 @@
               correction.shift.toFixed(2) + " eV)" } } });
         });
       }
+      if (options.prepareOnly) return operations;
       var validation = global.FigOps.validateAll(operations, app.doc);
       if (!validation || !validation.ok) {
         status.textContent = "拟合结果校验失败：" +
@@ -1306,7 +2245,12 @@
       var link = node("a", { href: URL.createObjectURL(blob), download: chartEl.name || "peak-fit" });
       link.click(); URL.revokeObjectURL(link.href);
     }
-    templateSelect.addEventListener("change", applyTemplate);
+    autoFit.addEventListener("click", function () { applyTemplate(); performFit(); });
+    batchButton.addEventListener("click", openBatchDialog);
+    templateSelect.addEventListener("change", function () {
+      elementRuleOverrides = Object.create(null);
+      applyTemplate();
+    });
     chargeSource.addEventListener("change", function () { updateCorrection(true); });
     manualDelta.addEventListener("change", function () { updateCorrection(true); });
     chargeSelect.addEventListener("change", function () {
@@ -1378,12 +2322,15 @@
         material_description: materialDescription, data_summary: summary,
         acquisition: (chart.data.source_info || {}).acquisition || {},
         templateId: selected && selected.id, references: refs,
+        confirmedElements: confirmedElements, elementRuleOverrides: elementRuleOverrides,
         signal: aiController && aiController.signal
       }).then(function (proposal) {
-        constraintRules = Array.isArray(proposal.constraints) ? proposal.constraints : [];
-        components = proposal.components.map(function (c) {
-          return Object.assign({}, c, { height: initialHeight(c.center) });
+        components = proposal.components.map(function (c, index) {
+          return Object.assign({}, c, { id: c.id || "peak-" + (index + 1),
+            height: initialHeight(c.center) });
         });
+        initializeRuleCards(selected, proposalConstraints(proposal), "AI 建议");
+        constraintRules = [];
         bg.value = proposal.background;
         if (proposal.charge_reference && !chargeOn.checked) {
           var charge = proposal.charge_reference;
@@ -1416,20 +2363,94 @@
       status.textContent = "正在取消 AI 建议…";
       if (aiController) aiController.abort();
     });
+    var savedFitSpec = chart.fit && chart.fit.spec;
+    (savedFitSpec && savedFitSpec.rule_cards || []).forEach(function (card) {
+      if (card.decision && card.decision.eligible) {
+        elementRuleOverrides[card.decision.label] = card.active === true;
+      }
+    });
+    if (savedFitSpec && templates.some(function (item) { return item.id === savedFitSpec.template_id; })) {
+      templateSelect.value = savedFitSpec.template_id;
+    }
     if (templates.length) applyTemplate();
     else draw();
+    if (savedFitSpec && Array.isArray(savedFitSpec.window)) {
+      windowInputs[0].value = Number(savedFitSpec.window[0]).toFixed(2);
+      windowInputs[1].value = Number(savedFitSpec.window[1]).toFixed(2);
+      if (savedFitSpec.background) bg.value = savedFitSpec.background;
+    }
+    if (savedFitSpec && Array.isArray(savedFitSpec.expressions)) {
+      savedFitSpec.expressions.forEach(function (saved) {
+        var component = components.find(function (item) { return item.id === saved.component; }) ||
+          components.find(function (item) { return item.label === saved.label; });
+        if (component && saved.expressions) component.expressions = Object.assign({}, saved.expressions);
+      });
+      (chart.fit.components || []).forEach(function (saved) {
+        var component = components.find(function (item) { return item.id === saved.id; }) ||
+          components.find(function (item) { return item.label === saved.label; });
+        if (!component) return;
+        ["center", "fwhm", "height", "eta"].forEach(function (key) {
+          if (isFinite(Number(saved[key]))) component[key] = Number(saved[key]);
+        });
+      });
+      if (Array.isArray(savedFitSpec.rule_cards)) {
+        ruleCards = savedFitSpec.rule_cards.map(function (item) {
+          var target = components.find(function (component) {
+            return component.id === item.target;
+          }) || components.find(function (component) {
+            return component.label === item.target_label;
+          });
+          return { targetId: target && target.id || item.target,
+            origin: item.origin, sources: item.sources || [],
+            note: item.note || "", expressions: item.expressions || {},
+            active: item.active === true, decision: item.decision || null };
+        });
+      }
+      draw();
+      var storedQuality = chart.fit.result && chart.fit.result.quality;
+      if (storedQuality) {
+        var storedTable = node("table", { className: "peak-fit-results" });
+        var storedBody = node("tbody");
+        (chart.fit.components || []).forEach(function (item) {
+          storedBody.appendChild(node("tr", {}, [
+            node("td", { text: item.label }),
+            node("td", { text: Number(item.center).toFixed(2) }),
+            node("td", { text: Number(item.fwhm).toFixed(2) }),
+            node("td", { text: Number(item.area_percent).toFixed(2) }),
+            node("td", { text: item.signal_to_noise == null ? "—" :
+              Number(item.signal_to_noise).toFixed(2) }),
+            node("td", { text: reportedBounds(item).join("、") || "—" })
+          ]));
+        });
+        storedTable.appendChild(storedBody);
+        var storedTableWrap = node("div", { className: "peak-fit-results-wrap" }, [storedTable]);
+        stats.replaceChildren(node("div", { text: "区域 SNR " +
+          Number(storedQuality.regionSNR).toFixed(2) + " · σ " +
+          Number(storedQuality.sigma).toPrecision(3) + " · R² " +
+          Number(chart.fit.result.r_squared).toFixed(5) + " · χ²ᵣ " +
+          Number(chart.fit.result.reduced_chi2).toPrecision(4) + " · 迭代 " +
+          "nfev " + Number(chart.fit.result.nfev || chart.fit.result.iterations || 0) + " · " +
+          (chart.fit.result.converged ? "已收敛" : "未收敛"),
+          title: "σ = 1.4826 × MAD(原始 y 的二阶差分) / √6" }), storedTableWrap);
+      }
+    }
     if (!global.Ui || typeof global.Ui.modal !== "function") throw new Error("Ui.modal 不可用");
-    return global.Ui.modal({
+    var modalResult = global.Ui.modal({
       title: "分峰拟合 · " + (region || chartEl.name || technique.toUpperCase()),
       className: "ui-modal-wide peak-fit-modal",
       body: body,
       actions: [
         { label: "导出拟合参数 CSV", onClick: function () { downloadCsv(); return false; } },
-        { label: "拟合", onClick: function () { return performFit().then(function () { return false; }); } },
+        { label: "重新拟合", onClick: function () { return performFit().then(function () { return false; }); } },
         { label: "确认并写入图表", primary: true, onClick: function () { return writeFit(); } }
       ]
     });
+    setTimeout(syncExpressionValidity, 0);
+    return modalResult;
   }
 
-  global.PeakFitting = { open: open };
+  global.PeakFitting = {
+    open: open, parseConstraintExpression: parseConstraintExpression,
+    componentLetter: componentLetter
+  };
 })(typeof globalThis !== "undefined" ? globalThis : this);

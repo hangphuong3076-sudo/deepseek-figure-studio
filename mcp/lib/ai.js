@@ -1533,10 +1533,40 @@
   FigAI.templatePeakProposal = function (template, window, options) {
     var components = [], constraints = [];
     options = options || {};
+    var confirmed = Array.isArray(options.confirmedElements) ? options.confirmedElements : [];
+    var decisions = [], selected = [];
     (template.components || []).forEach(function (item) {
-      if (item.optional === true && /^K\s+2p/i.test(item.label || "") &&
-          (!Array.isArray(options.includeOptional) ||
-           options.includeOptional.indexOf(item.label) < 0)) return;
+      if (item.optional === true) {
+        var condition = item.include_when || {};
+        var elementList = Array.isArray(condition.elements_any) ? condition.elements_any : [];
+        var matched = confirmed.filter(function (symbol) { return elementList.indexOf(symbol) >= 0; });
+        var hasElementRule = elementList.length > 0;
+        var eligible = hasElementRule ? matched.length > 0 :
+          (/^K\s+2p/i.test(item.label || "")
+            ? Array.isArray(options.includeOptional) &&
+              options.includeOptional.indexOf(item.label) >= 0 : true);
+        var override = options.elementRuleOverrides &&
+          Object.prototype.hasOwnProperty.call(options.elementRuleOverrides, item.label)
+          ? options.elementRuleOverrides[item.label] : eligible;
+        var included = eligible && override !== false;
+        if (hasElementRule) {
+          decisions.push({ label: item.label, included: included, eligible: eligible,
+            matched_elements: matched,
+            replaces: Array.isArray(condition.replaces) ? condition.replaces.slice() : [],
+            note: condition.note || item.notes || "",
+            sources: (Array.isArray(item.sources) ? item.sources : (template.sources || [])).slice() });
+        }
+        if (!included) return;
+      }
+      selected.push(item);
+    });
+    var replaced = decisions.reduce(function (all, decision) {
+      if (!decision.included) return all;
+      decision.replaces.forEach(function (label) { if (all.indexOf(label) < 0) all.push(label); });
+      return all;
+    }, []);
+    selected = selected.filter(function (item) { return replaced.indexOf(item.label) < 0; });
+    selected.forEach(function (item) {
       var center = item.center_eV || item.center_cm1;
       var width = item.fwhm_eV || item.fwhm_cm1;
       if (!Array.isArray(center) || !Array.isArray(width)) return;
@@ -1573,14 +1603,22 @@
         constraints.push({
           type: "doublet", reference: id, component: partnerId,
           splitting_eV: doublet.splitting_eV,
-          area_ratio: areaRatio, shared_fwhm: true
+          area_ratio: areaRatio, shared_fwhm: doublet.shared_fwhm !== false
         });
         first.label = item.label + " " + subshellLabels[0];
       }
     });
+    var selectedLabels = selected.map(function (item) { return item.label; });
+    var relations = (Array.isArray(template.relations) ? template.relations : []).filter(function (item) {
+      return selectedLabels.indexOf(item.target) >= 0 && selectedLabels.indexOf(item.ref) >= 0;
+    });
     return { background: template.background || "shirley",
       window: window || template.window_eV || template.window_cm1,
-      components: components, constraints: constraints, cautions: [],
+      components: components, constraints: constraints,
+      element_decisions: decisions,
+      relations: relations.map(function (item) {
+        return Object.assign({}, item);
+      }), cautions: [],
       mode: "offline", label: "按参考模板初始化（未用 AI）" };
   };
 
@@ -1593,7 +1631,10 @@
       })[0];
       if (!template) throw new Error("离线初始化需要选择一个参考模板");
       return FigAI.templatePeakProposal(template,
-        opts.data_summary && opts.data_summary.window);
+        opts.data_summary && opts.data_summary.window, {
+          confirmedElements: opts.confirmedElements,
+          elementRuleOverrides: opts.elementRuleOverrides
+        });
     }
     var messages = FigAI.buildPeakProposalMessages(opts);
     var chatOpts = { json: true, timeoutMs: 180000, signal: opts.signal };

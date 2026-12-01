@@ -36,7 +36,8 @@
     "sac_ni_ncomms2024": "Nat. Commun. (2024) Ni–N4（Ni 2p3/2 854.6 eV）。https://doi.org/10.1038/s41467-024-45527-1",
     "sac_ni_nml2020": "Nano-Micro Lett. (2020) Ni–N4（Ni 2p3/2 855.2 / 855.7 eV）。https://doi.org/10.1007/s40820-020-00443-z",
     "sac_cu_ncomms2023": "Nat. Commun. (2023) Cu–N3/Cu–N4（SI：Cu 2p3/2 931.9 / 934.3 eV）。https://doi.org/10.1038/s41467-023-42539-1",
-    "sac_n_nml2020": "Nano-Micro Lett. (2020)（金属配位氮 401.0 eV，排在石墨氮 400.5 eV 之上）。https://doi.org/10.1007/s40820-020-00581-4"
+    "sac_n_nml2020": "Nano-Micro Lett. (2020)（金属配位氮 401.0 eV，排在石墨氮 400.5 eV 之上）。https://doi.org/10.1007/s40820-020-00581-4",
+    "casaxps_manual": "N. Fairley, CasaXPS Manual 2.3.15 / Peak Fitting in XPS（关系约束 A+offset、A*1、A*0.5 的用法）。https://www.casaxps.com/pdfs/BlueBookA4forA5ebook.pdf"
   },
   "doublet_rules": {
     "notes": "自旋轨道双峰：两峰共用同一化学态的峰形与半峰宽（或给出比例约束），面积比为固定理论值；间距取元素特征值。卫星峰单独作为组分。",
@@ -181,6 +182,101 @@
         "nist_srd20",
         "xpsfitting",
         "estrade2004"
+      ],
+      "relations": [
+        {
+          "target": "C–O (羟基 / 醚 / 环氧)",
+          "ref": "C–C / C–H (sp³)",
+          "parameter": "center",
+          "op": "+",
+          "value": 1.5,
+          "default_on": false,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
+          "tolerance": 0.3
+        },
+        {
+          "target": "C–O (羟基 / 醚 / 环氧)",
+          "ref": "C–C / C–H (sp³)",
+          "parameter": "fwhm",
+          "op": "*",
+          "value": 1.0,
+          "default_on": false,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+        },
+        {
+          "target": "C=O (羰基)",
+          "ref": "C–C / C–H (sp³)",
+          "parameter": "center",
+          "op": "+",
+          "value": 2.9,
+          "default_on": false,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
+          "tolerance": 0.4
+        },
+        {
+          "target": "C=O (羰基)",
+          "ref": "C–C / C–H (sp³)",
+          "parameter": "fwhm",
+          "op": "*",
+          "value": 1.0,
+          "default_on": false,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+        },
+        {
+          "target": "O–C=O (羧基 / 酯)",
+          "ref": "C–C / C–H (sp³)",
+          "parameter": "center",
+          "op": "+",
+          "value": 4.1,
+          "default_on": false,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
+          "tolerance": 0.4
+        },
+        {
+          "target": "O–C=O (羧基 / 酯)",
+          "ref": "C–C / C–H (sp³)",
+          "parameter": "fwhm",
+          "op": "*",
+          "value": 1.0,
+          "default_on": false,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+        }
       ]
     },
     {
@@ -1930,7 +2026,8 @@
           2,
           1
         ],
-        "notes": "间距随化学态变化：Ti⁰ 约 6.05、TiO₂ 5.72–5.77、TiN 约 6.0（Biesinger）；2p1/2 因 Coster–Kronig 效应更宽"
+        "notes": "间距随化学态变化：Ti⁰ 约 6.05、TiO₂ 5.72–5.77、TiN 约 6.0（Biesinger）；2p1/2 因 Coster–Kronig 效应更宽",
+        "shared_fwhm": false
       },
       "components": [
         {
@@ -2258,7 +2355,24 @@
             "fec_jcat2023"
           ],
           "notes": "随金属变化：TiC 281.7–281.9（Biesinger）；Ti₃C₂Tx 282.0（Halim）；WC 282.7–283.0（Biesinger）；SiC 283.0±0.8（NIST 平均）；Mo₂C 282.8–283.5、Fe 碳化物 283.1–283.3（文献，部分为摘录）；Thermo 通用约 283。已知金属时请收窄范围",
-          "optional": true
+          "optional": true,
+          "include_when": {
+            "elements_any": [
+              "Si",
+              "Ti",
+              "V",
+              "Cr",
+              "Mn",
+              "Fe",
+              "Zr",
+              "Nb",
+              "Mo",
+              "Hf",
+              "Ta",
+              "W"
+            ],
+            "note": "确认含易形成碳化物的元素时才在自动分峰中加入；其他情况可手动添加"
+          }
         },
         {
           "label": "C=C (sp²)",
@@ -2365,7 +2479,24 @@
             "thermo_xps"
           ],
           "notes": "Biesinger 289.3±0.6（18 种碳酸盐）；Thermo 288–290；与 O–C=O 重叠，需结合 O 1s 与样品历史",
-          "optional": true
+          "optional": true,
+          "include_when": {
+            "elements_any": [
+              "Li",
+              "Na",
+              "K",
+              "Rb",
+              "Cs",
+              "Mg",
+              "Ca",
+              "Sr",
+              "Ba"
+            ],
+            "replaces": [
+              "O–C=O"
+            ],
+            "note": "确认含碱金属或碱土金属时加入；与 O–C=O 位置重叠（288.5–289.9 eV），自动分峰时二者合并为本组分，可手动加回 O–C=O"
+          }
         },
         {
           "label": "π–π* 卫星峰",
@@ -2408,10 +2539,111 @@
               1
             ]
           },
-          "notes": "K 2p3/2：常见钾盐 292.2–293.2（KCl 292.7–292.9、KF 292.8、K₂SO₄ 292.9、K₃PO₄ 292.5；K 金属 294.7，仅 1 条）；K 2p1/2 高 2.77–2.8 eV。可与 π–π* 卫星峰混淆（Thermo），建议用 K 2s（约 377–380 eV）佐证"
+          "notes": "K 2p3/2：常见钾盐 292.2–293.2（KCl 292.7–292.9、KF 292.8、K₂SO₄ 292.9、K₃PO₄ 292.5；K 金属 294.7，仅 1 条）；K 2p1/2 高 2.77–2.8 eV。可与 π–π* 卫星峰混淆（Thermo），建议用 K 2s（约 377–380 eV）佐证",
+          "include_when": {
+            "elements_any": [
+              "K"
+            ],
+            "note": "确认含 K 时加入"
+          }
         }
       ],
-      "notes": "荷电校正：外来碳 284.8 eV（Biesinger 不建议把外来碳定为 284.5；聚合物常用 285.0）。含 K 时启用可选的 K 2p 双峰组分（间距 2.8 eV、面积比 2:1）；含 Ru 时改用 xps-ru3d-c1s 模板。C–B（283.4–285.3，有争议）、C–P（285.1–285.8）与 sp²/sp³ 重叠，不单列组分。"
+      "notes": "荷电校正：外来碳 284.8 eV（Biesinger 不建议把外来碳定为 284.5；聚合物常用 285.0）。含 K 时启用可选的 K 2p 双峰组分（间距 2.8 eV、面积比 2:1）；含 Ru 时改用 xps-ru3d-c1s 模板。C–B（283.4–285.3，有争议）、C–P（285.1–285.8）与 sp²/sp³ 重叠，不单列组分。",
+      "relations": [
+        {
+          "target": "C–O / C–N",
+          "ref": "C–C / C–H (sp³ / 外来碳)",
+          "parameter": "center",
+          "op": "+",
+          "value": 1.5,
+          "default_on": true,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
+          "tolerance": 0.3
+        },
+        {
+          "target": "C–O / C–N",
+          "ref": "C–C / C–H (sp³ / 外来碳)",
+          "parameter": "fwhm",
+          "op": "*",
+          "value": 1.0,
+          "default_on": true,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+        },
+        {
+          "target": "C=O",
+          "ref": "C–C / C–H (sp³ / 外来碳)",
+          "parameter": "center",
+          "op": "+",
+          "value": 2.9,
+          "default_on": true,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
+          "tolerance": 0.4
+        },
+        {
+          "target": "C=O",
+          "ref": "C–C / C–H (sp³ / 外来碳)",
+          "parameter": "fwhm",
+          "op": "*",
+          "value": 1.0,
+          "default_on": true,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+        },
+        {
+          "target": "O–C=O",
+          "ref": "C–C / C–H (sp³ / 外来碳)",
+          "parameter": "center",
+          "op": "+",
+          "value": 4.1,
+          "default_on": true,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
+          "tolerance": 0.4
+        },
+        {
+          "target": "O–C=O",
+          "ref": "C–C / C–H (sp³ / 外来碳)",
+          "parameter": "fwhm",
+          "op": "*",
+          "value": 1.0,
+          "default_on": true,
+          "sources": [
+            "moulder1992",
+            "nist_srd20",
+            "xpsfitting",
+            "casaxps_manual"
+          ],
+          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+        }
+      ]
     },
     {
       "id": "xps-p2p-doped",

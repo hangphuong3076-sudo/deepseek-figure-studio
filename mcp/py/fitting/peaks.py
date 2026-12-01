@@ -207,11 +207,14 @@ def fit_peaks(x, y, spec):
     window = (lo, hi)
     height_limit = max(float(np.max(ys - background)), 1e-9)
     components, by_id = _prepare_components(spec, window, height_limit)
+    component_by_id = {component["id"]: component for component in components}
     constraints = spec.get("constraints") or []
     if not isinstance(constraints, list):
         raise ValueError("constraints 必须是数组")
 
     deps, delta_rules, area_rules = {}, [], []
+    ratio_rules, relation_edges, relation_keys = [], [], set()
+    relations_by_component = {}
     for rule in constraints:
         if not isinstance(rule, dict):
             raise ValueError("constraint 必须是对象")
@@ -221,13 +224,23 @@ def fit_peaks(x, y, spec):
             ref = (rule.get("reference"), rule.get("parameter"))
             if dep[0] not in by_id or ref[0] not in by_id or dep[1] not in _PARAMS:
                 raise ValueError("tie 指向无效的 component/parameter")
-            deps[dep] = (ref, float(rule.get("ratio", 1.0)))
+            if dep in relation_keys or dep in deps:
+                raise ValueError("同一组件参数不能重复约束")
+            deps[dep] = (ref, float(rule.get("ratio", 1.0)), None)
         elif kind in ("doublet", "center_offset"):
             first = rule.get("reference") or (rule.get("components") or [None])[0]
             second = rule.get("component") or ((rule.get("components") or [None, None])[1])
             if first not in by_id or second not in by_id:
                 raise ValueError("中心约束指向无效 component")
+            if ((second, "center") in relation_keys or
+                    (kind == "doublet" and any((second, name) in relation_keys
+                                               for name in ("area", "fwhm", "eta")))):
+                raise ValueError("同一组件参数不能重复约束")
+            if any(rule_second == second for _, rule_second, *_ in delta_rules):
+                raise ValueError("同一组件参数不能重复约束")
             if kind == "doublet":
+                if any(rule_second == second for _, rule_second, *_ in area_rules):
+                    raise ValueError("同一组件参数不能重复约束")
                 delta = float(rule.get("splitting_eV"))
                 tol = float(rule.get("tolerance_eV", 0))
                 if tol < 0:
@@ -236,14 +249,74 @@ def fit_peaks(x, y, spec):
                 ratio = float(rule.get("area_ratio", 1.0))
                 if ratio <= 0:
                     raise ValueError("doublet area_ratio 必须大于 0")
-                area_rules.append((first, second, ratio))
+                area_rules.append((first, second, ratio, None))
                 if rule.get("shared_fwhm", True):
-                    deps[(second, "fwhm")] = ((first, "fwhm"), 1.0)
-                    deps[(second, "eta")] = ((first, "eta"), 1.0)
+                    if (second, "fwhm") in deps or (second, "eta") in deps:
+                        raise ValueError("同一组件参数不能重复约束")
+                    deps[(second, "fwhm")] = ((first, "fwhm"), 1.0, None)
+                    deps[(second, "eta")] = ((first, "eta"), 1.0, None)
             else:
                 delta_rules.append((first, second, float(rule.get("offset_eV")), 0.0))
+        elif kind == "relation":
+            component, reference = rule.get("component"), rule.get("reference")
+            parameter, op = rule.get("parameter"), rule.get("op")
+            key, ref_key = (component, parameter), (reference, parameter)
+            try:
+                value = float(rule.get("value"))
+                tolerance = float(rule.get("tolerance", 0))
+            except (TypeError, ValueError):
+                raise ValueError("relation 的 value/tolerance 必须是有限数值")
+            if (component not in by_id or reference not in by_id or
+                    parameter not in ("center", "fwhm", "eta", "area")):
+                raise ValueError("relation 指向无效的 component/parameter")
+            if component == reference:
+                raise ValueError("relation 不允许自引用")
+            if not math.isfinite(value) or not math.isfinite(tolerance) or tolerance < 0:
+                raise ValueError("relation 的 value 必须有限，tolerance 不能小于 0")
+            if (parameter == "center" and op != "+") or (
+                    parameter != "center" and op != "*"):
+                raise ValueError("relation 的 center 仅支持 +，fwhm/eta/area 仅支持 *")
+            if parameter != "center" and value - tolerance <= 0:
+                raise ValueError("relation 的比例范围必须大于 0")
+            if (key in relation_keys or key in deps or
+                    (parameter == "center" and
+                     any(second == component for _, second, *_ in delta_rules))):
+                raise ValueError("同一组件参数不能重复约束")
+            if parameter == "area" and any(second == component for _, second, *_ in area_rules):
+                raise ValueError("同一组件参数不能重复约束")
+            relation_keys.add(key)
+            relation_edges.append((key, ref_key))
+            if parameter == "center":
+                delta_rules.append((reference, component, value, tolerance))
+            elif parameter == "area":
+                area_rules.append((reference, component, value, None))
+                if tolerance:
+                    ratio_rules.append(("area", reference, component, value, tolerance,
+                                        len(area_rules) - 1))
+            else:
+                deps[key] = (ref_key, value, None)
+                if tolerance:
+                    ratio_rules.append(("dependency", ref_key, key, value, tolerance, None))
+            relations_by_component.setdefault(component, []).append({
+                "component": component, "reference": reference, "parameter": parameter,
+                "op": op, "value": value, "tolerance": tolerance
+            })
         else:
             raise ValueError("不支持的 constraint type: %s" % kind)
+
+    graph = dict(relation_edges)
+    visiting, visited = set(), set()
+    def visit_relation(key):
+        if key in visiting:
+            raise ValueError("relation 约束存在循环依赖")
+        if key in visited or key not in graph:
+            return
+        visiting.add(key)
+        visit_relation(graph[key])
+        visiting.remove(key)
+        visited.add(key)
+    for relation_key in graph:
+        visit_relation(relation_key)
 
     free, indices = [], {}
     def add_free(key, param, value, bounds):
@@ -259,6 +332,16 @@ def fit_peaks(x, y, spec):
             if cfg["fixed"]:
                 continue
             add_free(key, param, cfg["value"], cfg["bounds"])
+    for index, ratio_rule in enumerate(ratio_rules):
+        kind, reference, component, value, tolerance, area_index = ratio_rule
+        ratio_index = len(free)
+        free.append(("__relation_ratio_%d" % index, "ratio", value,
+                     (value - tolerance, value + tolerance)))
+        if kind == "dependency":
+            deps[component] = (reference, value, ratio_index)
+        else:
+            first, second, _, _ = area_rules[area_index]
+            area_rules[area_index] = (first, second, value, ratio_index)
     delta_indices = []
     for first, second, delta, tol in delta_rules:
         if tol:
@@ -286,39 +369,141 @@ def fit_peaks(x, y, spec):
                     values[key]["fwhm_low"] + values[key]["fwhm_high"]) / 2
         for _ in range(len(deps) + 1):
             changed = False
-            for dep, (ref, ratio) in deps.items():
-                value = values[ref[0]][ref[1]] * ratio
+            for dep, (ref, ratio, ratio_index) in deps.items():
+                value = values[ref[0]][ref[1]] * (
+                    q[ratio_index] if ratio_index is not None else ratio)
                 if values[dep[0]][dep[1]] != value:
                     values[dep[0]][dep[1]] = value
                     changed = True
             if not changed:
                 break
-        for rule_index, (first, second, delta, _) in enumerate(delta_rules):
-            idx = delta_indices[rule_index]
-            values[second]["center"] = values[first]["center"] + (q[idx] if idx is not None else delta)
-        for first, second, ratio in area_rules:
-            factor_a = _area_factor(next(c for c in components if c["id"] == first), values[first])
-            factor_b = _area_factor(next(c for c in components if c["id"] == second), values[second])
-            values[second]["height"] = values[first]["height"] * ratio * factor_a / factor_b
+        for _ in range(len(delta_rules) + 1):
+            for rule_index, (first, second, delta, _) in enumerate(delta_rules):
+                idx = delta_indices[rule_index]
+                values[second]["center"] = values[first]["center"] + (
+                    q[idx] if idx is not None else delta)
+        for _ in range(len(area_rules) + 1):
+            for first, second, ratio, ratio_index in area_rules:
+                if ratio_index is not None:
+                    ratio = q[ratio_index]
+                factor_a = _area_factor(component_by_id[first], values[first])
+                factor_b = _area_factor(component_by_id[second], values[second])
+                values[second]["height"] = values[first]["height"] * ratio * factor_a / factor_b
         return values
 
     def curves(q):
         params = expand(q)
         return [ _curve(c, params[c["id"]], xs) for c in components ]
 
+    vectorizable = not any(
+        component_by_id[key]["shape"] == "split_pseudo_voigt"
+        for first, second, _, _ in area_rules for key in (first, second)
+    )
+    last_eval_x, last_eval_residual = None, None
+
     def residual(q):
-        return background + np.sum(curves(q), axis=0) - ys
+        nonlocal last_eval_x, last_eval_residual
+        result = background + np.sum(curves(q), axis=0) - ys
+        last_eval_x, last_eval_residual = np.array(q, copy=True), result
+        return result
+
+    def residual_batch(q_batch):
+        count = len(q_batch)
+        values = {}
+        for component in components:
+            key = component["id"]
+            values[key] = {}
+            for param, cfg in component["params"].items():
+                index = indices.get((key, param))
+                values[key][param] = (
+                    q_batch[:, index] if index is not None else
+                    np.full(count, cfg["value"], dtype=float))
+            if component["shape"] == "split_pseudo_voigt":
+                values[key]["fwhm"] = (
+                    values[key]["fwhm_low"] + values[key]["fwhm_high"]) / 2
+        for _ in range(len(deps) + 1):
+            changed = False
+            for dep, (ref, ratio, ratio_index) in deps.items():
+                value = values[ref[0]][ref[1]] * (
+                    q_batch[:, ratio_index] if ratio_index is not None else ratio)
+                if not np.array_equal(values[dep[0]][dep[1]], value):
+                    values[dep[0]][dep[1]] = value
+                    changed = True
+            if not changed:
+                break
+        for rule_index, (first, second, delta, _) in enumerate(delta_rules):
+            index = delta_indices[rule_index]
+            values[second]["center"] = values[first]["center"] + (
+                q_batch[:, index] if index is not None else delta)
+        for first, second, ratio, ratio_index in area_rules:
+            if ratio_index is not None:
+                ratio = q_batch[:, ratio_index]
+            factor_a = area_factor_batch(component_by_id[first], values[first])
+            factor_b = area_factor_batch(component_by_id[second], values[second])
+            values[second]["height"] = values[first]["height"] * ratio * factor_a / factor_b
+        return background + np.sum(
+            [curve_batch(component, values[component["id"]], xs)
+             for component in components], axis=0) - ys
+
+    def area_factor_batch(component, values):
+        width, eta = values["fwhm"], values["eta"]
+        shape = component["shape"]
+        if shape == "gaussian":
+            return width * math.sqrt(math.pi) / (2.0 * math.sqrt(math.log(2.0)))
+        if shape == "lorentzian":
+            return width * math.pi / 2.0
+        return width * (
+            (1.0 - eta) * math.sqrt(math.pi) / (2.0 * math.sqrt(math.log(2.0)) )
+            + eta * math.pi / 2.0)
+
+    def curve_batch(component, values, x):
+        shape = component["shape"]
+        center = values["center"][:, None]
+        height = values["height"][:, None]
+        dx = x[None, :] - center
+        if shape == "split_pseudo_voigt":
+            width = np.where(dx < 0, values["fwhm_low"][:, None],
+                             values["fwhm_high"][:, None])
+        else:
+            width = values["fwhm"][:, None]
+        g = np.exp(-4.0 * math.log(2.0) * (dx / width) ** 2)
+        if shape == "gaussian":
+            return height * g
+        l = 1.0 / (1.0 + 4.0 * (dx / width) ** 2)
+        if shape == "lorentzian":
+            return height * l
+        eta = values["eta"][:, None]
+        return height * ((1.0 - eta) * g + eta * l)
+
+    def vectorized_jacobian(q):
+        nonlocal last_eval_x, last_eval_residual
+        q = np.asarray(q, dtype=float)
+        base = (last_eval_residual if last_eval_x is not None and
+                np.array_equal(q, last_eval_x) else residual(q))
+        steps = np.sqrt(np.finfo(float).eps) * np.maximum(1.0, np.abs(q))
+        lower_room, upper_room = q - lower, upper - q
+        direction = np.where(upper_room >= steps, 1.0, -1.0)
+        room = np.where(direction > 0, upper_room, lower_room)
+        steps = np.minimum(steps, room)
+        perturbed = np.broadcast_to(q, (len(q), len(q))).copy()
+        diagonal = np.arange(len(q))
+        perturbed[diagonal, diagonal] += direction * steps
+        return ((residual_batch(perturbed) - base) /
+                (direction * steps)[:, None]).T
 
     if len(free):
-        fit = least_squares(residual, initial, bounds=(lower, upper), method="trf")
+        fit = least_squares(residual, initial, bounds=(lower, upper), method="trf",
+                             jac=vectorized_jacobian if vectorizable else "2-point",
+                             x_scale="jac", max_nfev=max(20000, 200 * len(free)))
         q = fit.x
         jac = fit.jac
-        iterations = int(fit.nfev)
+        nfev = iterations = int(fit.nfev)
         success, message = bool(fit.success), str(fit.message)
     else:
         q = initial
         jac = np.empty((len(xs), 0))
-        iterations, success, message = 0, True, "所有参数固定"
+        nfev = iterations = 0
+        success, message = True, "所有参数固定"
     params, component_curves = expand(q), curves(q)
     envelope = background + np.sum(component_curves, axis=0)
     residuals = ys - envelope
@@ -349,6 +534,21 @@ def fit_peaks(x, y, spec):
             output[param] = float(math.sqrt(max(0.0, gradient @ covariance @ gradient)))
         return output
 
+    def effective_relation_value(relation, target_component, target_params):
+        reference = relation["reference"]
+        parameter = relation["parameter"]
+        reference_params = params[reference]
+        if parameter == "center":
+            return target_params["center"] - reference_params["center"]
+        if parameter == "area":
+            target_value = target_params["height"] * _area_factor(target_component, target_params)
+            ref_component = components[by_id[reference]]
+            reference_value = reference_params["height"] * _area_factor(ref_component, reference_params)
+        else:
+            target_value = target_params[parameter]
+            reference_value = reference_params[parameter]
+        return target_value / reference_value if abs(reference_value) > 1e-15 else None
+
     results = []
     for index, component in enumerate(components):
         key = component["id"]
@@ -356,7 +556,7 @@ def fit_peaks(x, y, spec):
         area = p["height"] * _area_factor(component, p)
         cfgs = component["params"]
         bounds_hit = [name for name in ("center", "fwhm", "fwhm_low", "fwhm_high",
-                                        "height", "eta")
+                                        "height")
                       if name in cfgs and (
                           abs(p[name] - cfgs[name]["bounds"][0]) <= 1e-7 or
                           abs(p[name] - cfgs[name]["bounds"][1]) <= 1e-7)]
@@ -366,6 +566,12 @@ def fit_peaks(x, y, spec):
             "area": area, "area_percent": 0.0,
             "eta": p["eta"], "standard_errors": errors_for(key),
             "standard_error_note": "近似标准误", "bounds_hit": bounds_hit,
+            "effective_relations": [{
+                "reference": relation["reference"],
+                "parameter": relation["parameter"], "op": relation["op"],
+                "value": relation["value"], "tolerance": relation["tolerance"],
+                "effective_value": effective_relation_value(relation, component, p)
+            } for relation in relations_by_component.get(key, [])],
             "fwhm_low": p.get("fwhm_low"), "fwhm_high": p.get("fwhm_high"),
             "curve": component_curves[index].tolist()
         })
@@ -377,7 +583,7 @@ def fit_peaks(x, y, spec):
         "x": xs.tolist(), "data": ys.tolist(), "background": background.tolist(),
         "components": results, "envelope": envelope.tolist(),
         "residual": residuals.tolist(), "r_squared": r_squared,
-        "reduced_chi2": reduced_chi2, "iterations": iterations,
+        "reduced_chi2": reduced_chi2, "iterations": iterations, "nfev": nfev,
         "converged": success, "message": message, "background_info": bg_info,
         "charge_correction": {"shift": shift, "target_eV": charge.get("target_eV")}
         if charge else None
