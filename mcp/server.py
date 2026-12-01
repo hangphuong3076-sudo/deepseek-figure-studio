@@ -1096,6 +1096,7 @@ def tool_figure_open_instrument(args):
     elements = INSTRUMENTS.detect_elements(dataset)
     if elements is not None:
         result["elements"] = elements
+        result["drift"] = INSTRUMENTS.check_drift(dataset)
     return result
 
 

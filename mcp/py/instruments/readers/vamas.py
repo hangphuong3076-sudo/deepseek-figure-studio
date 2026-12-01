@@ -1,4 +1,5 @@
 import numpy as np
+from datetime import datetime
 from vamas import Vamas
 
 from ..dataset import make_dataset
@@ -60,6 +61,11 @@ def read(raw, file_name):
         label = source.species_label or source.block_identifier or "Block %d" % (index + 1)
         blocks.append({"id": "block-%d" % (index + 1), "label": label,
                        "columns": columns, "rows": rows})
+        try:
+            blocks[-1]["time"] = datetime(source.year, source.month, source.day,
+                                          source.hour, source.minute, source.second).isoformat()
+        except (TypeError, ValueError):
+            pass  # VAMAS permits unspecified acquisition dates.
     acquisition = {}
     source = document.blocks[0]
     characteristic = source.analysis_source_characteristic_energy

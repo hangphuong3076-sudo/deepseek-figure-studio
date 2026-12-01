@@ -1549,6 +1549,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
             elements = INSTRUMENTS.detect_elements(dataset)
             if elements is not None:
                 result["elements"] = elements
+                result["drift"] = INSTRUMENTS.check_drift(dataset)
             self._send_json(result)
             return
         body = self._read_json_body(max_bytes=MAX_INSTRUMENT_JSON_BYTES)

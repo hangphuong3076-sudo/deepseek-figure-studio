@@ -1381,7 +1381,7 @@
     };
   }
 
-  function makeInstrumentFlow(dataset, detection, blocks, elements) {
+  function makeInstrumentFlow(dataset, detection, blocks, elements, drift) {
     var info = dataset.technique_info || {};
     var defaultSelection = blocks.map(function (block) { return block.id; });
     if (dataset.format_id === 'bruker_opus') {
@@ -1549,6 +1549,7 @@
         reasons: ['按仪器数据推荐'] };
     });
     var sourceInfo = instrumentSourceInfo(dataset, blocks);
+    if (drift) sourceInfo.xps_drift = drift;
     if (dataset.technique === 'eis' && blocks.some(function (block) {
       return !negativeImaginary(block) && !!rawImaginary(block);
     })) {
@@ -1563,6 +1564,7 @@
       dataset: dataset,
       detection: detection || [],
       elements: elements || null,
+      drift: drift || null,
       blocks: blocks,
       techniqueInfo: info,
       defaultMode: defaultMode,
@@ -1581,7 +1583,7 @@
     return postInstrumentOpen(file, detection.format_id).then(function (result) {
       var blocks = instrumentTables(result);
       var flow = makeInstrumentFlow(
-        result.dataset, result.detection || [detection], blocks, result.elements);
+        result.dataset, result.detection || [detection], blocks, result.elements, result.drift);
       if (!flow.recommendations.length) {
         throw new Error('该技术没有可用的图表模板');
       }

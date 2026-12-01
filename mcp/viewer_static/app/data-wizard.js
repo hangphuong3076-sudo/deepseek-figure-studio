@@ -2246,6 +2246,26 @@
         step.appendChild(section);
       }
       renderXpsElements();
+      var drift = instrumentFlow.drift;
+      if (drift && drift.groups.length) {
+        var driftTable = h('table', { 'data-xps-drift': '1' });
+        driftTable.appendChild(h('caption', { text: '重复扫描漂移检查（经验默认阈值）' }));
+        drift.groups.forEach(function (group) {
+          group.blocks.forEach(function (block) {
+            var row = h('tr');
+            [group.region, '块 ' + (block.index + 1), block.time || '',
+              '峰位 ' + block.peak_be.toFixed(3) + ' eV', '面积 ' + block.area.toPrecision(5)]
+              .forEach(function (value) { row.appendChild(h('td', { text: value })); });
+            driftTable.appendChild(row);
+          });
+          var note = h('tr');
+          note.appendChild(h('td', { colspan: '5', text: 'ΔBE=' + group.delta_be.toFixed(3) +
+            ' eV；面积变化 ' + (group.area_change_pct == null ? '不可计算' : group.area_change_pct.toFixed(2) + '%') +
+            '；' + (group.flags.join('；') || '未超过阈值') }));
+          driftTable.appendChild(note);
+        });
+        step.appendChild(driftTable);
+      }
 
       step.appendChild(h('div', { 'class': 'dw-h', text: '数据区块与预览' }));
       var blocksHost = h('div', { 'data-instrument-blocks': '1' });

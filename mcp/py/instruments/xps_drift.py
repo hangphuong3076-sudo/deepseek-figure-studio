@@ -1,0 +1,65 @@
+"""Repeated-scan diagnostics; thresholds are empirical defaults, not literature values."""
+import re
+
+import numpy as np
+from scipy.integrate import trapezoid
+from scipy.signal import savgol_filter
+
+from .xps_elements import _REGION_SUFFIX, _survey_spectrum, detect_elements
+
+DRIFT_BE_EV = 0.2
+DRIFT_AREA_PCT = 10
+DRIFT_OVERLAP = 0.8
+
+
+def normalize_region(value):
+    value = re.sub(r"\s+", "", _REGION_SUFFIX.sub("", str(value or "")).lower())
+    return "c1s" if value == "c" else value
+
+
+def check_drift(dataset):
+    result = {"groups": [], "warnings": []}
+    if dataset.get("technique") != "xps":
+        return result
+    shift = (detect_elements(dataset) or {}).get("charge_shift_eV", 0)
+    groups = []
+    for index, block in enumerate(dataset.get("blocks", [])):
+        spectrum = _survey_spectrum(dataset, block, result["warnings"])
+        if spectrum is None:
+            continue
+        x, y = spectrum["x"] + shift, spectrum["y"]
+        smooth = savgol_filter(y, min(9, len(y) if len(y) % 2 else len(y) - 1), 2)
+        background = np.interp(x, [x[0], x[-1]], [y[0], y[-1]])
+        item = {"index": index, "peak_be": float(x[np.argmax(smooth)]),
+                "area": float(trapezoid(y - background, x))}
+        time = block.get("time") or block.get("acquisition_time")
+        if time is not None:
+            item["time"] = time
+        region = normalize_region(block.get("label"))
+        bounds = (float(x[0]), float(x[-1]))
+        def overlaps(other):
+            overlap = max(0, min(bounds[1], other[1]) - max(bounds[0], other[0]))
+            return overlap >= DRIFT_OVERLAP * max(bounds[1] - bounds[0], other[1] - other[0])
+        group = next((g for g in groups if g["region"] == region and
+                      all(overlaps(b) for b in g["ranges"])), None)
+        if group is None:
+            group = {"region": region, "blocks": [], "ranges": []}
+            groups.append(group)
+        group["blocks"].append(item)
+        group["ranges"].append(bounds)
+    for group in groups:
+        if len(group["blocks"]) < 2:
+            continue
+        del group["ranges"]
+        blocks = group["blocks"]
+        group["delta_be"] = round(max(b["peak_be"] for b in blocks) - min(b["peak_be"] for b in blocks), 10)
+        initial_area = blocks[0]["area"]
+        group["area_change_pct"] = (max(abs(b["area"] - initial_area) for b in blocks) /
+                                     abs(initial_area) * 100 if abs(initial_area) > 1e-12 else None)
+        group["flags"] = []
+        if group["delta_be"] > DRIFT_BE_EV:
+            group["flags"].append("可能荷电漂移")
+        if group["area_change_pct"] is not None and group["area_change_pct"] > DRIFT_AREA_PCT:
+            group["flags"].append("可能 X 射线损伤或样品变化")
+        result["groups"].append(group)
+    return result

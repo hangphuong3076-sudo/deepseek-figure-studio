@@ -494,6 +494,7 @@ class InstrumentReaderTests(unittest.TestCase):
             "xps_eds" / "specs_sle_16086027_RRGV13_fresh.sle"
         opened = server.tool_figure_open_instrument({"path": str(path)})
         self.assertEqual(opened["elements"]["schema"], "xps-elements/1")
+        self.assertIn("groups", opened["drift"])
         self.assertEqual(opened["elements"]["line_table"],
                          "presets/xps_element_lines.json")
 

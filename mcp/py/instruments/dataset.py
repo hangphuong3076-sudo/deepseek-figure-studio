@@ -40,6 +40,8 @@ def make_dataset(format_id, technique, name, raw, blocks, instrument=None,
             "columns": columns,
             "rows": [list(row) for row in rows],
         })
+        if block.get("time") is not None:
+            clean_blocks[-1]["time"] = block["time"]
     if not clean_blocks:
         raise ValueError("仪器文件没有可绘制的数据块")
     return {
