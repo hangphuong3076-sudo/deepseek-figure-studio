@@ -85,6 +85,23 @@ def read(raw, file_name):
             title = sheet.title
             blocks.append({"id": "region-%d" % (len(blocks) + 1),
                            "label": title, "columns": columns, "rows": rows})
+            acquisition = {}
+            for row in values[:12]:
+                if len(row) < 9:
+                    continue
+                key, value = _text(row[7]).lower(), row[8]
+                if key == "number of scans" and isinstance(value, (int, float)):
+                    acquisition["scans"] = int(value)
+                elif key in ("energy step size", "dwell time"):
+                    parsed, unit = _number_unit(value)
+                    if parsed is not None and (key == "energy step size" or unit.lower() in ("s", "ms")):
+                        acquisition["step_ev" if key == "energy step size" else "dwell_s"] = (
+                            parsed / 1000 if unit.lower() == "ms" else parsed)
+                elif key == "analyser mode":
+                    match = re.search(r"pass\s+energy\s+([0-9.]+)", str(value), re.I)
+                    if match:
+                        acquisition["pass_energy"] = float(match.group(1))
+            blocks[-1]["acquisition"] = acquisition
             if not common:
                 for row in values[:12]:
                     if len(row) < 9:

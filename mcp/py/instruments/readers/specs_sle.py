@@ -202,6 +202,9 @@ def _region(con, node, group_node, group, element, warnings):
     }
     if settings.get("DwellTime"):
         info["dwell_time"] = {"value": _float(settings.get("DwellTime"), "DwellTime"), "unit": "s"}
+    block["acquisition"] = {"scans": complete, "step_ev": step, "pass_energy": epass}
+    if "dwell_time" in info:
+        block["acquisition"]["dwell_s"] = info["dwell_time"]["value"]
     if lens:
         info["lens_mode"] = lens
     if work_function is not None:

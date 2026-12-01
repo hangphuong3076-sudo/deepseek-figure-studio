@@ -61,6 +61,15 @@ def read(raw, file_name):
         label = source.species_label or source.block_identifier or "Block %d" % (index + 1)
         blocks.append({"id": "block-%d" % (index + 1), "label": label,
                        "columns": columns, "rows": rows})
+        acquisition = {}
+        for key, value in (("scans", source.num_scans_to_compile_block),
+                           ("dwell_s", source.signal_collection_time),
+                           ("step_ev", abs(source.x_step)),
+                           ("pass_energy", source.analyzer_pass_energy_or_retard_ratio_or_mass_res
+                            if source.analyzer_mode == "FAT" else None)):
+            if value is not None and 0 < value < 1e30:
+                acquisition[key] = value
+        blocks[-1]["acquisition"] = acquisition
         try:
             blocks[-1]["time"] = datetime(source.year, source.month, source.day,
                                           source.hour, source.minute, source.second).isoformat()

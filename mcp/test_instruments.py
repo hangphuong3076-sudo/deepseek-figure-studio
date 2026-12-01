@@ -197,6 +197,9 @@ class InstrumentReaderTests(unittest.TestCase):
         first, last = dataset["blocks"][0]["rows"][0], dataset["blocks"][0]["rows"][-1]
         self.assertEqual(first, [309.0, 175.8, 0.594851])
         self.assertEqual(last, [278.0, 34.0, 0.586506])
+        self.assertEqual(dataset['blocks'][0]['acquisition'], {
+            'scans': 1, 'dwell_s': 1.0, 'step_ev': 0.25,
+        })  # The fixture uses VAMAS's 1e37 sentinel for unspecified pass energy.
         self.assertEqual(dataset["blocks"][0]["columns"][0]["quantity"], "binding_energy")
         self.assertEqual(dataset["blocks"][0]["columns"][2]["role"], "aux")
         self.assertEqual(dataset["acquisition"]["source_energy"], {"value": 1486.6, "unit": "eV"})

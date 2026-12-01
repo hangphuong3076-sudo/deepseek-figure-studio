@@ -84,7 +84,9 @@ def read(raw, file_name):
         } for scan in range(words[9])]
         rows = np.column_stack((energy, counts)).tolist()
         blocks.append({"id": "region-%d" % (index + 1),
-                       "label": fields[2], "columns": columns, "rows": rows})
+                       "label": fields[2], "columns": columns, "rows": rows,
+                       "acquisition": {"scans": words[9], "dwell_s": dwell,
+                                       "pass_energy": pass_energy, "step_ev": abs(step)}})
         acquisition_by_region.append((dwell, pass_energy, words[9]))
     ordered = sorted(occupied)
     if any(ordered[i][1] > ordered[i + 1][0] for i in range(len(ordered) - 1)):

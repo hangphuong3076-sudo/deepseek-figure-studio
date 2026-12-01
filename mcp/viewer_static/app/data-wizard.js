@@ -2253,15 +2253,20 @@
         drift.groups.forEach(function (group) {
           group.blocks.forEach(function (block) {
             var row = h('tr');
+            var acq = block.acquisition || {};
             [group.region, '块 ' + (block.index + 1), block.time || '',
-              '峰位 ' + block.peak_be.toFixed(3) + ' eV', '面积 ' + block.area.toPrecision(5)]
+              '峰位 ' + block.peak_be.toFixed(3) + ' eV', '原始面积 ' + block.area.toPrecision(5),
+              'scans=' + (acq.scans == null ? '未知' : acq.scans),
+              'dwell=' + (acq.dwell_s == null ? '未知' : acq.dwell_s + ' s'),
+              '通能=' + (acq.pass_energy == null ? '未知' : acq.pass_energy + ' eV'),
+              '每秒计数面积 ' + (block.area_cps == null ? '无法换算' : block.area_cps.toPrecision(5))]
               .forEach(function (value) { row.appendChild(h('td', { text: value })); });
             driftTable.appendChild(row);
           });
           var note = h('tr');
-          note.appendChild(h('td', { colspan: '5', text: 'ΔBE=' + group.delta_be.toFixed(3) +
+          note.appendChild(h('td', { colspan: '9', text: 'ΔBE=' + group.delta_be.toFixed(3) +
             ' eV；面积变化 ' + (group.area_change_pct == null ? '不可计算' : group.area_change_pct.toFixed(2) + '%') +
-            '；' + (group.flags.join('；') || '未超过阈值') }));
+            '；' + (group.area_status || '') + '；' + (group.flags.join('；') || '未超过阈值') }));
           driftTable.appendChild(note);
         });
         step.appendChild(driftTable);
