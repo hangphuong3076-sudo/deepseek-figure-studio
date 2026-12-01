@@ -45,6 +45,60 @@ assert.throws(()=>f([a,b],{normalization:'intensity',energy:99}));
 
 
 class InformationTests(unittest.TestCase):
+    def test_global_clamps_shifted_centers_to_component_bounds(self):
+        from test_peak_fitting import _pv
+        x = np.linspace(282, 294, 241)
+        anchor = _component('anchor', 284.8, .7, 100, .2, .8)
+        satellite = _component('satellite', 290.6, .9, 20, .2)
+        satellite['center']['bounds'] = [290.3, 291.8]
+        for component in (anchor, satellite):
+            component['fwhm']['fixed'] = component['eta']['fixed'] = True
+        spec = {'background': 'none', 'components': [anchor, satellite]}
+        datasets = [{'id': str(i), 'x': x,
+                     'y': _pv(x, 284.8+shift, .7, 100, .2)
+                          + _pv(x, 290.6+shift, .9, 20, .2)}
+                    for i, shift in enumerate((0, -.45, -.6))]
+        # The shared offset plus the last two shifts puts the satellite below 290.3.
+        result = fit_peaks_global(datasets, spec)
+        for id_, fitted in result['results'].items():
+            for component, cfg in zip(fitted['components'], spec['components']):
+                lo, hi = cfg['center']['bounds']
+                self.assertGreaterEqual(component['center'], lo)
+                self.assertLessEqual(component['center'], hi)
+            if id_ in ('1', '2'):
+                self.assertIn('center', fitted['components'][1]['bounds_hit'])
+            for component in fitted['components']:
+                np.testing.assert_allclose(component['curve'], _pv(
+                    x, component['center'], component['fwhm'], component['height'], component['eta']))
+
+    def test_global_clamps_related_shape_parameters(self):
+        x = np.linspace(-3, 6, 91)
+        reference = _component('a', 0, .7, 30, .4)
+        target = _component('b', 3, .7, 8, .4)
+        limits = {'fwhm': [.4, 1], 'eta': [.1, .6], 'alpha': [.5, 1.5],
+                  'beta': [.3, 1.5], 'gauss_fwhm': [.05, .8]}
+        for component in (reference, target):
+            component.update(shape='la', alpha=1, beta=1, gauss_fwhm=.5)
+            for name, cfg in list(component.items()):
+                if name in ('alpha', 'beta', 'gauss_fwhm'):
+                    component[name] = {'value': cfg, 'fixed': True}
+                elif isinstance(cfg, dict):
+                    cfg['fixed'] = True
+        for name, bounds in limits.items():
+            target[name]['bounds'] = bounds
+        spec = {'background': 'none', 'components': [reference, target],
+                'constraints': [{'type': 'relation', 'reference': 'a', 'component': 'b',
+                                 'parameter': name, 'op': '*', 'value': 2} for name in limits]}
+        # Fixed references make each derived value exceed the target's upper bound.
+        independent = fit_peaks(x, np.ones(len(x)), spec)['components'][1]
+        result = fit_peaks_global([{'id': 'a', 'x': x, 'y': np.ones(len(x))}], spec)
+        fitted = result['results']['a']['components'][1]
+        for name, (lo, hi) in limits.items():
+            self.assertGreater(independent[name], hi)
+            self.assertGreaterEqual(fitted[name], lo)
+            self.assertLessEqual(fitted[name], hi)
+            self.assertIn(name, fitted['bounds_hit'])
+
     def test_mc_counts_unconverged_refits_and_excludes_them_from_sd(self):
         from fitting.peaks import _solve
         x = np.linspace(-3, 3, 61)

@@ -196,7 +196,7 @@ def _prepare_components(spec, window, height_limit):
     return components, keys
 
 
-def _fit_problem(x, y, spec):
+def _fit_problem(x, y, spec, *, clamp_bounds=False):
     """Fit components by bounded least-squares and return curves/statistics."""
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -444,6 +444,13 @@ def _fit_problem(x, y, spec):
                 factor_a = _area_factor(component_by_id[first], values[first])
                 factor_b = _area_factor(component_by_id[second], values[second])
                 values[second]["height"] = values[first]["height"] * ratio * factor_a / factor_b
+        if clamp_bounds:
+            # Joint mappings and relations can exceed each component's own bounds.
+            for component in components:
+                params = values[component["id"]]
+                for name, cfg in component["params"].items():
+                    lo, hi = cfg["bounds"]
+                    params[name] = min(hi, max(lo, params[name]))
         return values
 
     def curves(q):
@@ -603,8 +610,8 @@ def _fit_problem(x, y, spec):
             p = params[key]
             area = p["height"] * _area_factor(component, p)
             cfgs = component["params"]
-            bounds_hit = [name for name in ("center", "fwhm", "fwhm_low", "fwhm_high",
-                                            "height")
+            bounds_hit = [name for name in (cfgs if clamp_bounds else
+                                           ("center", "fwhm", "fwhm_low", "fwhm_high", "height"))
                           if name in cfgs and (
                               abs(p[name] - cfgs[name]["bounds"][0]) <= 1e-7 or
                               abs(p[name] - cfgs[name]["bounds"][1]) <= 1e-7)]
@@ -781,7 +788,7 @@ def fit_peaks_global(datasets, spec, shared=None):
         local_spec = data.get("spec", spec)
         if not isinstance(local_spec, dict):
             raise ValueError("dataset spec 必须是对象")
-        problems.append(_fit_problem(data.get("x"), data.get("y"), local_spec))
+        problems.append(_fit_problem(data.get("x"), data.get("y"), local_spec, clamp_bounds=True))
     initial, lower, upper, mappings, owners = [], [], [], [], {}
     anchor = problems[0]["components"][0]["id"]
     first_free = {(key, param): i for i, (key, param, *_rest) in enumerate(problems[0]["free"])}
