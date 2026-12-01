@@ -3106,6 +3106,116 @@
         }
       ],
       "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。"
+    },
+    {
+      "id": "xps-k2p",
+      "technique": "xps",
+      "region": "K 2p",
+      "title": "K 2p：钾盐双峰 / C 1s 高结合能尾部",
+      "window_eV": [
+        288,
+        298
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting"
+      ],
+      "components": [
+        {
+          "label": "K 2p（K⁺）",
+          "center_eV": [
+            292.2,
+            293.4
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20"
+          ],
+          "doublet": {
+            "subshell": "p",
+            "splitting_eV": 2.8,
+            "area_ratio": [
+              2,
+              1
+            ]
+          },
+          "notes": "K 2p3/2：常见钾盐 292.2–293.2（KCl 292.7–292.9、KF 292.8、K₂SO₄ 292.9、K₃PO₄ 292.5；K 金属 294.7，仅 1 条）；K 2p1/2 高 2.77–2.8 eV。可与 π–π* 卫星峰混淆（Thermo），建议用 K 2s（约 377–380 eV）佐证"
+        },
+        {
+          "label": "C 1s 高结合能尾部（碳酸根/π–π*）",
+          "center_eV": [
+            288.7,
+            291.8
+          ],
+          "fwhm_eV": [
+            1,
+            3.5
+          ],
+          "shape": "pseudo_voigt",
+          "optional": true,
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting",
+            "thermo_xps",
+            "moulder1992"
+          ],
+          "notes": "K 2p 窄谱低结合能端与 C 1s 重叠；范围覆盖现有碳酸盐与 π–π* 参考组分，作为单个重叠尾部默认加入，可移除；不据此独立区分碳酸根与卫星峰。"
+        }
+      ],
+      "notes": "K/K2p/K 2p 区域使用钾盐双峰，沿用碳载金属模板的峰位与出处；分裂 2.8 eV、面积比 2:1、共享 FWHM 与 eta。C 1s 尾部默认开启，可删除该可选组分。"
+    },
+    {
+      "id": "xps-ca2p",
+      "technique": "xps",
+      "region": "Ca 2p",
+      "title": "Ca 2p：钙化合物双峰",
+      "window_eV": [
+        342,
+        356
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 3.5,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
+      "components": [
+        {
+          "label": "Ca 2p",
+          "center_eV": [
+            346.5,
+            348.3
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "doublet": true,
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "xpsfitting"
+          ],
+          "notes": "范围覆盖 Biesinger CaCO₃ 346.5–347.0、CaPO₄ 347.3、CaSO₄ 348.3 eV；Thermo CaCO₃ 347.2、Ca₃(PO₄)₂ 347.4 eV（C 1s=284.8）。分裂采用 Thermo 3.5 eV；Biesinger 为 CaCO₃ 报 3.55 eV，来源差异保留在检索记录。FWHM 范围是经验初值。"
+        }
+      ],
+      "notes": "Ca/Ca2p/Ca 2p 匹配；双峰面积比 2:1（自旋轨道简并度），共享 FWHM 与 eta。单个双峰只给初始模型，不能区分所有钙化合物；有 Mg 时须核查 Mg KLL 重叠并用 Ca 2s 佐证。来源原文摘录与取值规则见 docs/references/xps/alkali-earth.md。"
     }
   ]
 }

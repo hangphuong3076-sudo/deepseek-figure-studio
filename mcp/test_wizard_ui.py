@@ -2483,6 +2483,52 @@ class WizardUITest(unittest.TestCase):
         finally:
             page.context.close()
 
+    def test_52_k_ca_aliases_and_report_use_doublet_templates(self):
+        page = self.open_page(1280, 900)
+        try:
+            self._open_instrument(page, INSTRUMENT_FIXTURES / 'vamas_4899130_3rd.vms')
+            self._finish_instrument(page)
+            ids = page.evaluate("""async () => {
+              const source=App.doc.elements.find(e=>e.chart);
+              const pv=(x,c,w,h)=>h*(.6*Math.exp(-4*Math.LN2*((x-c)/w)**2)+.4/(1+4*((x-c)/w)**2));
+              const defs=[['C1s',280,300,284.8,0],['K',288,298,292.7,2.8],['Ca',342,356,347.2,3.5]];
+              const charts=defs.map(([region,lo,hi,c,gap],i)=>{
+                const e=JSON.parse(JSON.stringify(source));e.id='doublet-test-'+i;e.name=region;
+                delete e.chart.fit;
+                e.chart.mapping={x:'BE',y:'Counts'};
+                e.chart.data.inline={columns:['BE','Counts'],rows:Array.from({length:401},(_,j)=>{
+                  const x=lo+(hi-lo)*j/400;
+                  return [x,3+pv(x,c,1.2,100)+(gap?pv(x,c+gap,1.2,50):0)+(i===1?pv(x,289.5,1.6,30):0)];
+                })};
+                e.chart.data.source_info.block_label=region;
+                e.chart.data.source_info.elements={confirmed:['C','K','Ca'],detected:['C','K','Ca']};
+                return e;
+              });
+              App.doc.elements=charts;
+              await App.commit([{op:'set_doc_title',title:'Synthetic K/Ca template fixture'}],{source:'user'});
+              return charts.map(e=>e.id);
+            }""")
+            for chart_id, aliases, template_id in (
+                    (ids[1], ('K 2p', 'K2p', 'K'), 'xps-k2p'),
+                    (ids[2], ('Ca 2p', 'Ca2p', 'Ca'), 'xps-ca2p')):
+                for alias in aliases:
+                    page.evaluate("([id,label])=>{App.doc.elements.find(e=>e.id===id).chart.data.source_info.block_label=label;}", [chart_id, alias])
+                    page.evaluate('id=>{PeakFitting.open(id);}', chart_id)
+                    self.assertEqual(page.get_by_test_id('peak-fit-template').input_value(), template_id)
+                    page.locator('.ui-modal-overlay').last.locator('.ui-modal-close').click()
+            page.evaluate('id=>{PeakFitting.report(id);}', ids[0])
+            page.wait_for_function("""() => {const e=document.querySelector('[data-testid="xps-report-summary"]');
+                return e&&(e.dataset.complete||e.dataset.error);}""", timeout=90000)
+            summary = page.get_by_test_id('xps-report-summary')
+            self.assertEqual(summary.get_attribute('data-complete'), 'true', summary.inner_text())
+            for chart_id, template_id in ((ids[1], 'xps-k2p'), (ids[2], 'xps-ca2p')):
+                fit = page.evaluate('id=>App.doc.elements.find(e=>e.id===id).chart.fit', chart_id)
+                self.assertEqual(fit['spec']['template_id'], template_id)
+                self.assertGreater(fit['result']['r_squared'], .98)
+            self.assertEqual(summary.get_by_test_id('xps-report-unfitted').count(), 0)
+        finally:
+            page.context.close()
+
     def test_44_user_template_reopens_constraints_and_report_default(self):
         path = INSTRUMENT_FIXTURES / 'vamas_4899130_3rd.vms'
         if not path.is_file(): self.skipTest('缺少公开 VAMAS 样例')

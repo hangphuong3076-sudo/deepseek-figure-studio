@@ -42,13 +42,14 @@
 
 出处：Moulder 等《Handbook of XPS》(1992)；NIST XPS 数据库 SRD 20；Biesinger 的 xpsfitting.com；Estrade-Szwarckopf, *Carbon* 42 (2004) 1713。
 
-**其他模板（v2.0，共 35 个）**
+**其他模板（共 37 个）**
 
 | 类别 | 模板 | 说明 |
 |---|---|---|
 | 碳 / 杂原子 | C 1s 碳材料、C 1s 碳载金属（含碳化物 M–C、碳酸盐）、C 1s 氟化碳；N 1s（含金属氮化物、M–Nx）、O 1s、S 2p、P 2p、B 1s、F 1s、Cl 2p | C 1s 有 3 个模板，默认选“碳材料” |
 | 贵金属 | Pt 4f、Pd 3d、Ru 3p、Ru 3d + C 1s 联合、Ir 4f、Rh 3d、Au 4f | 金属态用不对称线形；Ru 3d 与 C 1s 重叠，推荐用 Ru 3p 定量 |
 | 碳化物 / 氧化物 | Mo 3d、W 4f、Ti 2p（含 TiC、MXene）、Sn 3d、Bi 4f | |
+| 碱金属 / 碱土金属 | K 2p、Ca 2p | 区域名兼容 K2p/K、Ca2p/Ca；K 模板默认包含可移除的 C 1s 高结合能尾部（碳酸根/π–π*）；Ca 来源见 [取值记录](references/xps/alkali-earth.md) |
 | 仅给参考信息（不自动生成组分） | Ag 3d、Fe 2p、Co 2p、Ni 2p、Cu 2p、Mn 2p、Zn 2p、V 2p、Ce 3d、单原子 M–Nx | 原因见第七节 |
 
 每个组分都标有数值依据（文献编号）和可信程度：

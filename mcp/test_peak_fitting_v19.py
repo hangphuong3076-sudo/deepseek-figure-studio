@@ -143,6 +143,45 @@ class InformationTests(unittest.TestCase):
 
 
 class TemplateTests(unittest.TestCase):
+    def test_k_ca_template_proposals_recover_synthetic_doublets(self):
+        from test_peak_fitting import _pv
+        if not shutil.which('node'):
+            self.skipTest('Node unavailable')
+        root = Path(__file__).resolve().parents[1]
+        script = r'''
+const fs=require('fs');
+require('./mcp/lib/ai.js');
+const refs=JSON.parse(fs.readFileSync('presets/peak_references.json','utf8'));
+console.log(JSON.stringify(['xps-k2p','xps-ca2p'].map(id=>{
+ const t=refs.templates.find(t=>t.id===id);
+ return FigAI.templatePeakProposal(t,t.window_eV);
+})));
+'''
+        proposals = json.loads(subprocess.run(['node', '-e', script], cwd=root, check=True,
+            capture_output=True, text=True, encoding='utf-8').stdout)
+        for proposal, center, gap in zip(proposals, (292.7, 347.2), (2.8, 3.5)):
+            x = np.linspace(*proposal['window'], 601)
+            y = _pv(x, center, 1.2, 100, .4) + _pv(x, center+gap, 1.2, 50, .4)
+            if len(proposal['components']) == 3:
+                self.assertTrue(proposal['components'][2]['label'].startswith('C 1s'))
+                y += _pv(x, 289.5, 1.6, 30, .4)
+            else:
+                self.assertEqual(len(proposal['components']), 2)
+            components = []
+            for c in proposal['components']:
+                components.append(dict(id=c['id'], label=c['label'], shape=c['shape'],
+                    center={'value': c['center'], 'bounds': c['center_bounds']},
+                    fwhm={'value': c['fwhm'], 'bounds': c['fwhm_bounds']}, height=80, eta=.5))
+            result = fit_peaks(x, y + .02*np.sin(x*31), {'background': 'none',
+                'components': components, 'constraints': proposal['constraints']})
+            self.assertTrue(result['converged'])
+            a, b = result['components'][:2]
+            self.assertLess(abs(a['center'] - center), .1)
+            self.assertLess(abs(b['center'] - center - gap), .1)
+            self.assertLess(abs(b['area']/a['area']/.5 - 1), .1)
+            if len(components) == 3:
+                self.assertLess(abs(result['components'][2]['center'] - 289.5), .1)
+
     def test_user_template_http_roundtrip_and_default(self):
         import viewer
         with tempfile.TemporaryDirectory() as tmp, patch.object(viewer.FIGPATHS, 'data_dir', return_value=Path(tmp)):
