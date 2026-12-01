@@ -138,6 +138,18 @@ if (alkali.components.some(item => item.label === '金属碳化物 M–C' || ite
 const c1s = FigAI.templatePeakProposal(
   refs.templates.find(item => item.id === 'xps-c1s-carbon'), [282, 294]);
 if (c1s.components[0].shape !== 'la') throw Error('asymmetric template must use LA');
+for (const template of refs.templates.filter(t => t.relations)) {
+  for (const relation of template.relations) {
+    if (!['literature', 'empirical'].includes(relation.origin) ||
+        relation.default_on !== (relation.origin === 'literature') ||
+        !relation.sources.every(id => refs.sources[id])) throw Error('relation provenance/default');
+  }
+}
+if (!c1s.relations.some(r => r.origin === 'literature' && r.default_on) ||
+    !c1s.relations.some(r => r.origin === 'empirical' && !r.default_on)) {
+  throw Error('offline proposal lost relation provenance');
+}
+
 for (const parameter of ['alpha', 'beta', 'gauss_fwhm']) {
   if (parseExpr('A*1', parameter, ['a', 'b'], 'b').relation.parameter !== parameter ||
       parseExpr('fix', parameter, ['a', 'b'], 'b').kind !== 'fixed') {
@@ -149,8 +161,9 @@ const prompt = FigAI.buildPeakProposalMessages({
   references: refs, data_summary: {window: [280, 296]}
 });
 const promptData = JSON.parse(prompt[1].content);
+if (!promptData.references.sources.grey2024_carbon_shifts) throw Error('relation citations missing from AI context');
 if (promptData.references.templates.length !== 1 ||
-    Object.keys(promptData.references.sources).length !== 4 ||
+    Object.keys(promptData.references.sources).length !== 7 ||
     promptData.references.doublet_rules) throw Error('peak prompt was not scoped');
 if (!prompt[0].content.includes('charge_reference')) throw Error('uncorrected C1s prompt');
 const correctedPrompt = FigAI.buildPeakProposalMessages({

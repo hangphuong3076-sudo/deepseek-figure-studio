@@ -2222,13 +2222,13 @@ class WizardUITest(unittest.TestCase):
             self.assertLess(page.locator(".peak-fit-component-row").count(), component_count)
             if global_fit:
                 page.locator('[data-testid="peak-fit-mc"]').click()
-                page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('Monte Carlo 完成 50/50')", timeout=35000)
-                self.assertIn('50 份中', page.locator('.peak-fit-stats').inner_text())
+                page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('Monte Carlo 请求 50 份，完成 50 份')", timeout=35000)
+                self.assertIn('其中 ', page.locator('.peak-fit-stats').inner_text())
                 self.assertIn('份收敛', page.locator('.peak-fit-stats').inner_text())
                 with page.expect_download() as download:
                     page.get_by_test_id('peak-fit-download-methods').click()
                 methods = Path(download.value.path()).read_text(encoding='utf-8')
-                self.assertIn('50 份中', methods)
+                self.assertIn('Monte Carlo 请求 50 份，完成 50 份，其中 ', methods)
                 self.assertIn('converged; SD uses converged refits only', methods)
                 self.assertIn("面积 ±", page.locator('.peak-fit-results').inner_text())
             batch = page.locator('[data-testid="peak-fit-batch"]')
@@ -2353,6 +2353,95 @@ class WizardUITest(unittest.TestCase):
             page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR') && !document.querySelector('.peak-fit-status').textContent.includes('正在拟合')")
             for key in ('fwhm','alpha','beta','gauss_fwhm'):
                 self.assertTrue(requests[-1]['spec']['components'][0][key]['fixed'])
+        finally:
+            page.context.close()
+
+    def test_54_carbon_rule_provenance_conflicts_and_mc_methods(self):
+        page = self.open_page(1280, 900)
+        try:
+            self.open_wizard(page)
+            page.locator('[data-wizard-quick]').click()
+            self.wait_overlays(page, 0, timeout=20000)
+            chart_id = page.evaluate("""() => {
+              const el = App.doc.elements.find(e => e.type === 'chart');
+              el.name = 'C 1s';
+              el.chart.mapping = {x:'BE', y:'Counts'};
+              el.chart.characterization = {technique:'xps', x_reverse:true};
+              el.chart.data = {source_info:{block_label:'C 1s'}, inline:{
+                columns:['BE','Counts'], rows:Array.from({length:401}, (_,i) => {
+                  const x=280+i*.05;
+                  const peaks=[[284.4,.8,30],[285,1,100],[286.4,1.1,50],
+                    [287.8,1.1,40],[288.9,1.1,40],[291,1.8,20]];
+                  return [x,5+peaks.reduce((y,[c,w,h]) =>
+                    y+h*Math.exp(-4*Math.LN2*((x-c)/w)**2),0)];
+                })}};
+              return el.id;
+            }""")
+            page.evaluate('id => { PeakFitting.open(id); }', chart_id)
+            page.get_by_test_id('peak-fit-template').select_option('xps-c1s-carbon-metal')
+            rules = page.get_by_test_id('peak-fit-rules')
+            empirical = rules.locator('.peak-fit-rule-card').filter(
+                has=page.locator('.peak-fit-rule-origin', has_text='经验值'))
+            self.assertEqual(empirical.count(), 4, rules.inner_text())
+            for card in empirical.all():
+                self.assertFalse(card.locator('input[type="checkbox"]').is_checked())
+                self.assertIn('经验值：', card.inner_text())
+            mixed = empirical.filter(has_text='范围中点')
+            self.assertIn('286.4 − C–C 284.8', mixed.inner_text())
+            self.assertIn('286–286.8 eV', mixed.inner_text())
+            self.assertIn('284.8–285.4 eV', mixed.inner_text())
+            literature = rules.locator('.peak-fit-rule-card').filter(
+                has=page.locator('.peak-fit-rule-origin', has_text='文献值'))
+            self.assertEqual(literature.count(), 2)
+            for card in literature.all():
+                self.assertTrue(card.locator('input[type="checkbox"]').is_checked())
+            carbonyl = literature.filter(has_text='287.4–288.1 eV')
+            self.assertIn('287.4–288.1 eV（Moulder/NIST）', carbonyl.inner_text())
+            self.assertIn('284.8–285.4 eV', carbonyl.inner_text())
+            self.assertIn('grey2024_carbon_shifts', carbonyl.inner_text())
+            self.assertEqual(page.locator('.peak-fit-relation-conflict').count(), 0)
+
+            inject_conflict = [True]
+            def fitted_response(route):
+                response = route.fetch()
+                payload = response.json()
+                result = payload['result']
+                carbonyl = next(c for c in result['components'] if c['label'] == 'C=O')
+                reference = next(c for c in result['components'] if c['label'].startswith('C–C'))
+                if inject_conflict[0]:
+                    result['relation_conflicts'] = [{
+                        'component':carbonyl['id'], 'reference':reference['id'],
+                        'parameter':'center', 'expected':288.4, 'actual':288.1,
+                        'bounds':[287.4,288.1]}]
+                else:
+                    result.pop('relation_conflicts', None)
+                result['uncertainty'] = dict(requested=50, completed=12, converged=10,
+                    timed_out=True, time_limit_seconds=30, seed=7)
+                route.fulfill(response=response, json=payload)
+            page.route('**/api/fit/peaks', fitted_response)
+            page.get_by_role('button', name='重新拟合', exact=True).click()
+            conflict = page.locator('.peak-fit-relation-conflict')
+            conflict.wait_for()
+            self.assertIn('规则与范围冲突：C=O 中心按规则应为 288.40 eV', conflict.inner_text())
+            self.assertIn('已限制在范围 287.4–288.1 eV 内（以有出处的范围为准）', conflict.inner_text())
+            self.assertIn('Monte Carlo 请求 50 份，完成 12 份，其中 10 份收敛',
+                          page.locator('.peak-fit-stats').inner_text())
+            with page.expect_download() as download:
+                page.get_by_test_id('peak-fit-download-methods').click()
+            methods = Path(download.value.path()).read_text(encoding='utf-8')
+            self.assertIn('Monte Carlo 请求 50 份，完成 12 份，其中 10 份收敛', methods)
+            self.assertIn('Monte Carlo requested 50, completed 12, of which 10 converged', methods)
+            self.assertIn('已超时 / timed out', methods)
+            self.assertNotIn('50 份中', methods)
+            self.assertNotIn('10 of 50 converged', methods)
+            page.get_by_role('button', name='确认并写入图表', exact=True).click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]', state='detached')
+            page.evaluate('id => { PeakFitting.open(id); }', chart_id)
+            conflict.wait_for()
+            inject_conflict[0] = False
+            page.get_by_role('button', name='重新拟合', exact=True).click()
+            conflict.wait_for(state='detached')
+            self.assertEqual(conflict.count(), 0, 'missing relation_conflicts must clear previous warnings')
         finally:
             page.context.close()
 

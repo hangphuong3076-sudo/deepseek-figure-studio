@@ -1396,6 +1396,9 @@
           sourceIds[id] = true;
         });
       });
+      (item.relations || []).forEach(function (relation) {
+        (relation.sources || []).forEach(function (id) { sourceIds[id] = true; });
+      });
     });
     var sources = {};
     Object.keys(sourceIds).forEach(function (id) {

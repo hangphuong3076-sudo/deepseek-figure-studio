@@ -183,9 +183,12 @@
       }).join("; ");
       var constraints = result.components.map(function (c) { return c.label + " " + constraintDescription(spec, c); }).join("; ");
       var uncertainty = result.uncertainty;
-      var errorMethod = uncertainty ? "Monte Carlo " + uncertainty.completed + "/" + uncertainty.requested +
-        (uncertainty.converged == null ? "" : "; " + uncertainty.requested + " 份中 " + uncertainty.converged +
-          " 份收敛 / " + uncertainty.converged + " of " + uncertainty.requested + " converged; SD uses converged refits only") +
+      var errorMethod = uncertainty ? "Monte Carlo 请求 " + uncertainty.requested + " 份，完成 " + uncertainty.completed + " 份" +
+        (uncertainty.converged == null ? "" : "，其中 " + uncertainty.converged + " 份收敛") +
+        " / Monte Carlo requested " + uncertainty.requested + ", completed " + uncertainty.completed +
+        (uncertainty.converged == null ? "" : ", of which " + uncertainty.converged +
+          " converged; SD uses converged refits only") +
+        (uncertainty.timed_out ? "; 已超时 / timed out" : "") +
         " (Gaussian noise with residual SD; seed=" + (uncertainty.seed == null ? "unspecified" : uncertainty.seed) +
         "; time limit=" + (uncertainty.time_limit_seconds || 30) + " s)" :
         "covariance approximation / 协方差近似标准误";
@@ -967,16 +970,17 @@
         var target = findRuleComponent(relation.target), reference = findRuleComponent(relation.ref);
         if (!target || !reference) return;
         addRuleCard(target, reference, relation.parameter, relation.value,
-          relation.tolerance || 0, "模板", relation.sources, relation.note,
+          relation.tolerance || 0, relation.origin === "literature" ? "文献值" : "经验值", relation.sources, relation.note,
           relation.default_on === true);
       });
       (constraints || []).forEach(function (rule) {
         var target = findRuleComponent(rule.component), reference = findRuleComponent(rule.reference);
         if (!target || !reference) return;
         var ruleOrigin = origin || "AI 建议";
-        if (ruleOrigin === "模板" && /^K\s+2p/i.test(target.label || "")) {
+        if (ruleOrigin === "模板" && rule.type === "doublet") {
           ruleOrigin = "元素规则";
         }
+        if (ruleOrigin === "模板") ruleOrigin = "经验值";
         if (rule.type === "doublet") {
           addRuleCard(target, reference, "center", Number(rule.splitting_eV),
             Number(rule.tolerance_eV || 0), ruleOrigin, target.source_ids, target.reason, true);
@@ -1034,6 +1038,7 @@
       var index = components.indexOf(target);
       var parts = [];
       ["center", "fwhm", "area"].forEach(function (parameter) {
+        if (!card.expressions[parameter]) return;
         var expression = target.expressions[parameter] ||
           (card.active ? "" : card.expressions[parameter]);
         if (!expression) return;
@@ -1091,7 +1096,7 @@
           draw();
         });
         var sources = node("span", { className: "peak-fit-citations" });
-        (card.sources.length ? card.sources : ["model_inference"]).forEach(function (id) {
+        (card.sources.length ? card.sources : card.origin === "AI 建议" ? ["model_inference"] : []).forEach(function (id) {
           var source = refs.sources[id];
           var reference = typeof source === "string" ? source :
             (source && (source.title || source.reference || source.url) || "");
@@ -1104,12 +1109,39 @@
           cardAttributes["data-element"] = card.decision.label;
         }
         rulesPanel.appendChild(node("div", cardAttributes, [
-          toggle, node("span", { className: "peak-fit-rule-origin", text: card.origin }),
+          toggle, node("span", { className: "peak-fit-rule-origin",
+            text: ["模板", "手动"].includes(card.origin) ? "经验值" : card.origin }),
           node("span", { text: card.decision ? card.decision.text : ruleText(card) }),
-          card.note ? node("span", { className: "peak-fit-rule-note", title: card.note, text: "ⓘ" }) : node("span"),
+          card.note ? node("span", { className: "peak-fit-rule-note", title: card.note,
+            text: card.origin === "经验值" ? card.note : "ⓘ" }) : node("span"),
+          node("span", { className: "peak-fit-rule-ranges", text: ruleRanges(card) }),
           sources
         ]));
       });
+    }
+    function ruleRanges(card) {
+      if (!card.expressions.center) return "";
+      var target = findComponent(card.targetId), parsed;
+      try {
+        parsed = global.PeakFitting.parseConstraintExpression(card.expressions.center,
+          "center", components.map(function (item) { return item.id; }), card.targetId);
+      } catch (_) { return ""; }
+      if (parsed.kind !== "relation") return "";
+      var reference = findComponent(parsed.relation.reference);
+      var template = templates.find(function (item) { return item.id === templateSelect.value; });
+      return [target, reference].filter(Boolean).map(function (component) {
+        var original = (template && template.components || []).find(function (item) {
+          return item.label === component.label;
+        });
+        var bounds = original && original.center_eV || component.center_bounds;
+        var sources = original && original.sources || component.source_ids || template && template.sources || [];
+        var names = sources.map(function (id) {
+          return ({moulder1992: "Moulder", nist_srd20: "NIST", xpsfitting: "Biesinger",
+            thermo_xps: "Thermo"})[id] || id;
+        });
+        return bounds ? component.label + " " + bounds.join("–") + " eV" +
+          (names.length ? "（" + names.join("/") + "）" : "") : "";
+      }).filter(Boolean).join("；");
     }
     function syncDependentValues(sourceIndex, parameter) {
       for (var pass = 0; pass < components.length; pass++) {
@@ -1132,6 +1164,8 @@
             target[fieldName] = fieldName === "center"
               ? reference.center + parsed.relation.value
               : reference.fwhm * parsed.relation.value;
+            var bounds = target[fieldName + "_bounds"];
+            if (bounds) target[fieldName] = Math.max(bounds[0], Math.min(bounds[1], target[fieldName]));
           });
         });
       }
@@ -1417,8 +1451,8 @@
           component.height_fixed = true;
           component.eta_fixed = true;
           if (Object.keys(fixedExpressions).length) {
-            ruleCards.push({ targetId: component.id, origin: "模板",
-              sources: (component.source_ids || []).slice(), note: component.reason || "",
+            ruleCards.push({ targetId: component.id, origin: "经验值",
+              sources: (component.source_ids || []).slice(), note: "经验值：弱组分按模板中点固定初值以稳定拟合，非文献规则",
               expressions: fixedExpressions, active: true });
           }
         });
@@ -1645,7 +1679,9 @@
             });
             if (card && pair[0].value.trim()) {
               card.expressions[pair[1]] = pair[0].value;
-              card.origin = "手动";
+              card.origin = "经验值";
+              card.sources = [];
+              card.note = "经验值：用户手动设置，非文献原值";
             } else if (card && card.expressions[pair[1]]) {
               delete card.expressions[pair[1]];
               if (!Object.keys(card.expressions).length) {
@@ -1656,7 +1692,7 @@
                 var parsed = global.PeakFitting.parseConstraintExpression(
                   pair[0].value, pair[1], components.map(function (item) { return item.id; }), component.id);
                 if (parsed.kind !== "free") ruleCards.push({
-                  targetId: component.id, origin: "手动", sources: [], note: "",
+                  targetId: component.id, origin: "经验值", sources: [], note: "经验值：用户手动设置，非文献原值",
                   expressions: (function () { var value = {}; value[pair[1]] = pair[0].value; return value; })(),
                   active: true
                 });
@@ -2070,30 +2106,31 @@
       var removedIds = Object.create(null);
       removed.forEach(function (component) { removedIds[component.id] = true; });
       var previousIds = components.map(function (component) { return component.id; });
-      function referencesRemoved(expression, parameter, targetId) {
+      var remaining = components.filter(function (component) { return !removedIds[component.id]; });
+      function remainingExpression(expression, parameter, targetId) {
         try {
           var parsed = global.PeakFitting.parseConstraintExpression(
             expression, parameter, previousIds, targetId);
-          return parsed.kind === "relation" && removedIds[parsed.relation.reference];
-        } catch (_) { return false; }
+          if (parsed.kind !== "relation") return expression;
+          var refIndex = remaining.findIndex(function (component) { return component.id === parsed.relation.reference; });
+          return refIndex < 0 ? "" : expression.replace(/^(\s*)[A-Z]+/i, "$1" + componentLetter(refIndex));
+        } catch (_) { return expression; }
       }
-      components.forEach(function (component) {
+      remaining.forEach(function (component) {
         ["center", "fwhm", "area"].forEach(function (parameter) {
-          if (referencesRemoved(component.expressions[parameter], parameter, component.id)) {
-            component.expressions[parameter] = "";
-          }
+          component.expressions[parameter] = remainingExpression(
+            component.expressions[parameter], parameter, component.id);
         });
       });
       ruleCards = ruleCards.filter(function (card) {
         if (removedIds[card.targetId]) return false;
         Object.keys(card.expressions || {}).forEach(function (parameter) {
-          if (referencesRemoved(card.expressions[parameter], parameter, card.targetId)) {
-            delete card.expressions[parameter];
-          }
+          card.expressions[parameter] = remainingExpression(card.expressions[parameter], parameter, card.targetId);
+          if (!card.expressions[parameter]) delete card.expressions[parameter];
         });
         return card.decision || Object.keys(card.expressions || {}).length > 0;
       });
-      components = components.filter(function (component) { return !removedIds[component.id]; });
+      components = remaining;
       constraintRules = constraintRules.filter(function (rule) {
         return !removedIds[rule.component] && !removedIds[rule.reference];
       });
@@ -2147,12 +2184,25 @@
         stats.appendChild(node("div", { text: "无法独立确定：" + caption(pair.a) + " ↔ " + caption(pair.b) +
           " (r=" + pair.r.toFixed(2) + ")" }));
       });
-      if (fitResult.uncertainty) stats.appendChild(node("div", { text: "Monte Carlo 完成 " +
-        fitResult.uncertainty.completed + "/" + fitResult.uncertainty.requested +
-        (fitResult.uncertainty.converged == null ? "" : "；" + fitResult.uncertainty.requested + " 份中 " +
+      renderRelationConflicts(fitResult);
+      if (fitResult.uncertainty) stats.appendChild(node("div", { text: "Monte Carlo 请求 " +
+        fitResult.uncertainty.requested + " 份，完成 " + fitResult.uncertainty.completed + " 份" +
+        (fitResult.uncertainty.converged == null ? "" : "，其中 " +
           fitResult.uncertainty.converged + " 份收敛；标准差仅用收敛份数") +
-        (fitResult.uncertainty.timed_out ? "（" + (fitResult.uncertainty.time_limit_seconds || 30) + " s 时间上限）" : "") }));
+        (fitResult.uncertainty.timed_out ? "（已超时：" + (fitResult.uncertainty.time_limit_seconds || 30) + " s 时间上限）" : "") }));
       fitResult.quality = quality;
+    }
+    function renderRelationConflicts(fitResult) {
+      (fitResult.relation_conflicts || []).forEach(function (conflict) {
+        var component = (fitResult.components || []).find(function (item) { return item.id === conflict.component; });
+        var parameter = {center: "中心", fwhm: "半峰宽", area: "面积"}[conflict.parameter] || conflict.parameter;
+        var unit = ["center", "fwhm"].includes(conflict.parameter) ? " eV" : "";
+        stats.appendChild(node("div", { className: "peak-fit-relation-conflict",
+          text: "规则与范围冲突：" + (component ? component.label : conflict.component) + " " + parameter +
+            "按规则应为 " + Number(conflict.expected).toFixed(2) + unit + "，已限制在范围 " +
+            conflict.bounds.join("–") + unit + " 内（以有出处的范围为准）；实际 " +
+            Number(conflict.actual).toFixed(2) + unit }));
+      });
     }
     removeLowSnrButton.addEventListener("click", removeLowSnrAndRefit);
     function fitQuality(fitResult) {
@@ -2669,6 +2719,7 @@
           reduced_chi2: result.reduced_chi2, converged: result.converged,
           iterations: result.iterations, nfev: result.nfev || result.iterations,
           quality: result.quality, correlations: result.correlations, uncertainty: result.uncertainty,
+          relation_conflicts: result.relation_conflicts,
           charge_correction: spec.charge_correction },
         components: result.components.map(function (c) {
           var source = components.find(function (item) { return item.id === c.id; }) || {};
@@ -3051,6 +3102,7 @@
           "nfev " + Number(chart.fit.result.nfev || chart.fit.result.iterations || 0) + " · " +
           (chart.fit.result.converged ? "已收敛" : "未收敛"),
           title: "σ = 1.4826 × MAD(原始 y 的二阶差分) / √6" }), storedTableWrap);
+        renderRelationConflicts(chart.fit.result);
       }
     }
     if (options.prepareOnly) return {

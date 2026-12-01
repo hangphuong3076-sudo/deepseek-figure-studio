@@ -37,7 +37,10 @@
     "sac_ni_nml2020": "Nano-Micro Lett. (2020) Ni–N4（Ni 2p3/2 855.2 / 855.7 eV）。https://doi.org/10.1007/s40820-020-00443-z",
     "sac_cu_ncomms2023": "Nat. Commun. (2023) Cu–N3/Cu–N4（SI：Cu 2p3/2 931.9 / 934.3 eV）。https://doi.org/10.1038/s41467-023-42539-1",
     "sac_n_nml2020": "Nano-Micro Lett. (2020)（金属配位氮 401.0 eV，排在石墨氮 400.5 eV 之上）。https://doi.org/10.1007/s40820-020-00581-4",
-    "casaxps_manual": "N. Fairley, CasaXPS Manual 2.3.15 / Peak Fitting in XPS（关系约束 A+offset、A*1、A*0.5 的用法）。https://www.casaxps.com/pdfs/BlueBookA4forA5ebook.pdf"
+    "casaxps_manual": "N. Fairley, CasaXPS Manual 2.3.15 / Peak Fitting in XPS（关系约束 A+offset、A*1、A*0.5 的用法）。https://www.casaxps.com/pdfs/BlueBookA4forA5ebook.pdf",
+    "biesinger_carbon_shifts": "M. C. Biesinger, Using Adventitious Carbon for Charge Correcting（直接相对位移；C–C/C–H=284.8 eV）。https://www.xpsfitting.com/2008/10/using-adventitious-carbon-for-charge.html 原文摘录与分歧见 docs/references/xps/carbon-shifts.md#biesinger-carbon-shifts",
+    "grey2024_carbon_shifts": "L. H. Grey, H.-Y. Nie, M. C. Biesinger, Applied Surface Science 653 (2024) 159319, Table 4（直接相对位移范围；284.8 eV）。https://doi.org/10.1016/j.apsusc.2024.159319 开放原文：https://www.surfacesciencewestern.com/wp-content/uploads/Applied-Surface-Science_2024_Grey.pdf 摘录见 docs/references/xps/carbon-shifts.md#grey2024-carbon-shifts",
+    "morgan2024_carbon_shifts": "D. J. Morgan, The Utility of Adventitious Carbon for Charge Correction: A Perspective From a Second Multiuser Facility, online 2024, Surf. Interface Anal. 57 (2025) 28, Table 1（直接相对位移范围；284.8 eV）。https://doi.org/10.1002/sia.7360 开放原文：https://orca.cardiff.ac.uk/id/eprint/172365/1/sia.7360.pdf 摘录见 docs/references/xps/carbon-shifts.md#morgan2024-carbon-shifts"
   },
   "doublet_rules": {
     "notes": "自旋轨道双峰：两峰共用同一化学态的峰形与半峰宽（或给出比例约束），面积比为固定理论值；间距取元素特征值。卫星峰单独作为组分。",
@@ -189,16 +192,16 @@
           "ref": "C–C / C–H (sp³)",
           "parameter": "center",
           "op": "+",
-          "value": 1.5,
-          "default_on": false,
+          "value": 1.45,
+          "default_on": true,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
-          "tolerance": 0.3
+          "note": "文献值：相对脂肪族 C–C/C–H 的位移范围 1.2–1.7 eV；以原文直接相对位移范围的并集编码为中点±半宽，不替来源间分歧取舍。基准 284.8 eV；适用于外来碳含氧组分，非相对石墨 sp² 的规则；绝对范围优先。详见 carbon-shifts.md。",
+          "tolerance": 0.25,
+          "origin": "literature"
         },
         {
           "target": "C–O (羟基 / 醚 / 环氧)",
@@ -208,28 +211,27 @@
           "value": 1.0,
           "default_on": false,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+          "note": "经验值：选用 FWHM 比值 1（目标半峰宽 = C–C 半峰宽）以稳定拟合，并非由绝对峰位范围计算。外来碳原文虽采用等宽模型，但未核实其对本模板全部碳材料/混合组分的适用性，默认关闭；非通用文献定值。",
+          "origin": "empirical"
         },
         {
           "target": "C=O (羰基)",
           "ref": "C–C / C–H (sp³)",
           "parameter": "center",
           "op": "+",
-          "value": 2.9,
-          "default_on": false,
+          "value": 3.15,
+          "default_on": true,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
-          "tolerance": 0.4
+          "note": "文献值：相对脂肪族 C–C/C–H 的位移范围 2.8–3.5 eV；以原文直接相对位移范围的并集编码为中点±半宽，不替来源间分歧取舍。基准 284.8 eV；适用于外来碳含氧组分，非相对石墨 sp² 的规则；绝对范围优先。详见 carbon-shifts.md。",
+          "tolerance": 0.35,
+          "origin": "literature"
         },
         {
           "target": "C=O (羰基)",
@@ -239,28 +241,27 @@
           "value": 1.0,
           "default_on": false,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+          "note": "经验值：选用 FWHM 比值 1（目标半峰宽 = C–C 半峰宽）以稳定拟合，并非由绝对峰位范围计算。外来碳原文虽采用等宽模型，但未核实其对本模板全部碳材料/混合组分的适用性，默认关闭；非通用文献定值。",
+          "origin": "empirical"
         },
         {
           "target": "O–C=O (羧基 / 酯)",
           "ref": "C–C / C–H (sp³)",
           "parameter": "center",
           "op": "+",
-          "value": 4.1,
-          "default_on": false,
+          "value": 4.05,
+          "default_on": true,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
-          "tolerance": 0.4
+          "note": "文献值：相对脂肪族 C–C/C–H 的位移范围 3.8–4.3 eV；以原文直接相对位移范围的并集编码为中点±半宽，不替来源间分歧取舍。基准 284.8 eV；适用于外来碳含氧组分，非相对石墨 sp² 的规则；绝对范围优先。详见 carbon-shifts.md。",
+          "tolerance": 0.25,
+          "origin": "literature"
         },
         {
           "target": "O–C=O (羧基 / 酯)",
@@ -270,12 +271,11 @@
           "value": 1.0,
           "default_on": false,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+          "note": "经验值：选用 FWHM 比值 1（目标半峰宽 = C–C 半峰宽）以稳定拟合，并非由绝对峰位范围计算。外来碳原文虽采用等宽模型，但未核实其对本模板全部碳材料/混合组分的适用性，默认关闭；非通用文献定值。",
+          "origin": "empirical"
         }
       ]
     },
@@ -2556,15 +2556,14 @@
           "parameter": "center",
           "op": "+",
           "value": 1.5,
-          "default_on": true,
+          "default_on": false,
           "sources": [
             "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "nist_srd20"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
-          "tolerance": 0.3
+          "note": "经验值：按 C–O / C–N 绝对范围中点 286.4 − C–C 284.8 推算为 1.6 eV；沿用旧版近似值 1.5±0.3 eV，非文献原值。C–O 原文不能直接支持合并的 C–N 归属，默认关闭。",
+          "tolerance": 0.3,
+          "origin": "empirical"
         },
         {
           "target": "C–O / C–N",
@@ -2572,30 +2571,29 @@
           "parameter": "fwhm",
           "op": "*",
           "value": 1.0,
-          "default_on": true,
+          "default_on": false,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+          "note": "经验值：选用 FWHM 比值 1（目标半峰宽 = C–C 半峰宽）以稳定拟合，并非由绝对峰位范围计算。外来碳原文虽采用等宽模型，但未核实其对本模板全部碳材料/混合组分的适用性，默认关闭；非通用文献定值。",
+          "origin": "empirical"
         },
         {
           "target": "C=O",
           "ref": "C–C / C–H (sp³ / 外来碳)",
           "parameter": "center",
           "op": "+",
-          "value": 2.9,
+          "value": 3.15,
           "default_on": true,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
-          "tolerance": 0.4
+          "note": "文献值：相对脂肪族 C–C/C–H 的位移范围 2.8–3.5 eV；以原文直接相对位移范围的并集编码为中点±半宽，不替来源间分歧取舍。基准 284.8 eV；适用于外来碳含氧组分，非相对石墨 sp² 的规则；绝对范围优先。详见 carbon-shifts.md。",
+          "tolerance": 0.35,
+          "origin": "literature"
         },
         {
           "target": "C=O",
@@ -2603,30 +2601,29 @@
           "parameter": "fwhm",
           "op": "*",
           "value": 1.0,
-          "default_on": true,
+          "default_on": false,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+          "note": "经验值：选用 FWHM 比值 1（目标半峰宽 = C–C 半峰宽）以稳定拟合，并非由绝对峰位范围计算。外来碳原文虽采用等宽模型，但未核实其对本模板全部碳材料/混合组分的适用性，默认关闭；非通用文献定值。",
+          "origin": "empirical"
         },
         {
           "target": "O–C=O",
           "ref": "C–C / C–H (sp³ / 外来碳)",
           "parameter": "center",
           "op": "+",
-          "value": 4.1,
+          "value": 4.05,
           "default_on": true,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度",
-          "tolerance": 0.4
+          "note": "文献值：相对脂肪族 C–C/C–H 的位移范围 3.8–4.3 eV；以原文直接相对位移范围的并集编码为中点±半宽，不替来源间分歧取舍。基准 284.8 eV；适用于外来碳含氧组分，非相对石墨 sp² 的规则；绝对范围优先。详见 carbon-shifts.md。",
+          "tolerance": 0.25,
+          "origin": "literature"
         },
         {
           "target": "O–C=O",
@@ -2634,14 +2631,13 @@
           "parameter": "fwhm",
           "op": "*",
           "value": 1.0,
-          "default_on": true,
+          "default_on": false,
           "sources": [
-            "moulder1992",
-            "nist_srd20",
-            "xpsfitting",
-            "casaxps_manual"
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
           ],
-          "note": "偏移量取自本模板各组分峰位范围相对 C–C 284.8 eV 的中值；同时把半峰宽设为与 C–C 相同，这是 CasaXPS 手册推荐的稳定化做法，可降低组分比例对噪声和初值的敏感度"
+          "note": "经验值：选用 FWHM 比值 1（目标半峰宽 = C–C 半峰宽）以稳定拟合，并非由绝对峰位范围计算。外来碳原文虽采用等宽模型，但未核实其对本模板全部碳材料/混合组分的适用性，默认关闭；非通用文献定值。",
+          "origin": "empirical"
         }
       ]
     },
