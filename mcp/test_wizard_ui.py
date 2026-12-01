@@ -2556,6 +2556,44 @@ class WizardUITest(unittest.TestCase):
         finally:
             page.context.close()
 
+    def test_53_xps_report_skips_unconfirmed_elements_and_undoes_once(self):
+        path = INSTRUMENT_FIXTURES / 'vamas_4899130_3rd.vms'
+        if not path.is_file(): self.skipTest('缺少公开多区域 VAMAS 样例')
+        page = self.open_page(1280, 900)
+        try:
+            self._open_instrument(page, path)
+            nitrogen = page.locator('[data-xps-element="N"]')
+            self.assertTrue(nitrogen.is_checked())
+            nitrogen.uncheck()
+            self._finish_instrument(page)
+            before = page.evaluate("() => App.doc.elements.filter(e => e.type === 'chart')")
+            self.assertTrue(all('N' not in c['chart']['data']['source_info']['elements']['confirmed']
+                                for c in before))
+            history_before = page.evaluate('App.doc.history.length')
+            carbon_id = next(c['id'] for c in before if 'C1s' in c['name'].replace(' ', ''))
+            page.evaluate('id => { PeakFitting.report(id); }', carbon_id)
+            page.wait_for_function("""() => {const e=document.querySelector('[data-testid="xps-report-summary"]');
+                return e&&(e.dataset.complete||e.dataset.error);}""", timeout=90000)
+            summary = page.get_by_test_id('xps-report-summary')
+            self.assertEqual(summary.get_attribute('data-complete'), 'true', summary.inner_text())
+            after = page.evaluate("() => App.doc.elements.filter(e => e.type === 'chart')")
+            nitrogen_chart = next(c for c in after if 'N1s' in c['name'].replace(' ', ''))
+            self.assertNotIn('fit', nitrogen_chart['chart'])
+            fitted_regions = {c['name'].replace(' ', '').lower() for c in after if c['chart'].get('fit')}
+            self.assertEqual(fitted_regions, {'c1s', 'o1s'}, summary.inner_text())
+            unfit = summary.get_by_test_id('xps-report-unfitted').all_inner_texts()
+            self.assertTrue(any('N1s：未拟合' in value and
+                                '元素未确认：N（可在元素核验中勾选后重新运行）' in value
+                                for value in unfit), unfit)
+            self.assertEqual(page.evaluate('App.doc.history.length'), history_before + 1)
+            page.locator('.ui-modal-overlay').last.get_by_role('button', name='关闭', exact=True).click()
+            page.locator('#btn-undo').click()
+            page.wait_for_function("() => App.doc.elements.filter(e => e.chart && e.chart.fit).length===0")
+            restored = page.evaluate("() => App.doc.elements.filter(e => e.type === 'chart')")
+            self.assertEqual(restored, before)
+        finally:
+            page.context.close()
+
     def test_44_user_template_reopens_constraints_and_report_default(self):
         path = INSTRUMENT_FIXTURES / 'vamas_4899130_3rd.vms'
         if not path.is_file(): self.skipTest('缺少公开 VAMAS 样例')

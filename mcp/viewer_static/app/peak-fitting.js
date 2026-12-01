@@ -232,6 +232,16 @@
     if (shell) return normalized + shell[0].toLowerCase();
     return normalized === "c" ? "c1s" : normalized;
   }
+  function xpsRegionElement(value) {
+    var normalized = normalizeXpsRegion(value);
+    var match = normalized.match(/^([a-z]{1,2})\d[spdf]/);
+    var table = global.FigPresets && global.FigPresets.xpsElementLines && global.FigPresets.xpsElementLines();
+    var elements = table && table.elements || {};
+    var symbol = match && Object.keys(elements).find(function (key) { return key.toLowerCase() === match[1]; });
+    return symbol && (elements[symbol].lines || []).some(function (line) {
+      return normalizeXpsRegion(symbol + line.line) === normalized;
+    }) ? symbol : null;
+  }
   function loadUserTemplates() {
     return fetch("/api/xps/user-templates").then(function (response) { return response.json(); })
       .then(function (payload) {
@@ -3116,6 +3126,15 @@
           String((el.chart.characterization || {}).technique).toLowerCase() !== "xps") return false;
       return true;
     });
+    var confirmedElements = null;
+    sourceCharts.some(function (el) {
+      var info = el.chart.data.source_info || {};
+      var records = [info.elements, info.provenance && info.provenance.elements];
+      var record = records.find(function (item) { return item && Array.isArray(item.confirmed); });
+      if (!record) return false;
+      confirmedElements = record.confirmed;
+      return true;
+    });
     var charts = sourceCharts.filter(function (el) {
       var region = chartRegion(el);
       if (/wide|survey|全谱|宽谱|^su1s$/i.test(region)) return false;
@@ -3134,9 +3153,14 @@
     var ordered = c1s ? [c1s].concat(charts.filter(function (el) { return el !== c1s; })) : charts;
     return ordered.reduce(function (chain, el) {
       return chain.then(function () {
-        progress.textContent = "正在拟合 " + chartRegion(el) + "…";
+        var region = chartRegion(el), element = xpsRegionElement(region);
+        progress.textContent = "正在拟合 " + region + "…";
+        if (confirmedElements !== null && element && confirmedElements.indexOf(element) < 0) {
+          unfitted.push({ region: region, reason: "元素未确认：" + element + "（可在元素核验中勾选后重新运行）" });
+          return;
+        }
         if (!c1s || (el !== c1s && !correction)) {
-          unfitted.push({ region: chartRegion(el), reason: "缺少可用的同源 C 1s 荷电校正" });
+          unfitted.push({ region: region, reason: "缺少可用的同源 C 1s 荷电校正" });
           return;
         }
         var controller;
