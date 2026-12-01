@@ -137,7 +137,13 @@ if (alkali.components.some(item => item.label === '金属碳化物 M–C' || ite
 }
 const c1s = FigAI.templatePeakProposal(
   refs.templates.find(item => item.id === 'xps-c1s-carbon'), [282, 294]);
-if (c1s.components[0].shape !== 'split_pseudo_voigt') throw Error('split PV approximation');
+if (c1s.components[0].shape !== 'la') throw Error('asymmetric template must use LA');
+for (const parameter of ['alpha', 'beta', 'gauss_fwhm']) {
+  if (parseExpr('A*1', parameter, ['a', 'b'], 'b').relation.parameter !== parameter ||
+      parseExpr('fix', parameter, ['a', 'b'], 'b').kind !== 'fixed') {
+    throw Error('LA shape constraints');
+  }
+}
 const prompt = FigAI.buildPeakProposalMessages({
   technique: 'xps', region: 'C1s', templateId: 'xps-c1s-carbon',
   references: refs, data_summary: {window: [280, 296]}

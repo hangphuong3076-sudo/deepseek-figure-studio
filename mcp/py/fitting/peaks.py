@@ -6,10 +6,13 @@ import copy
 import numpy as np
 from scipy.integrate import trapezoid
 from scipy.optimize import least_squares
+from scipy.signal import fftconvolve
 
 
 ENGINE_VERSION = "1.0.0"
-_PARAMS = ("center", "fwhm", "height", "eta")
+_PARAMS = ("center", "fwhm", "height", "eta", "alpha", "beta", "gauss_fwhm", "fwhm_low", "fwhm_high")
+_LA_DEFAULTS = {"alpha": (1.0, (0.5, 3.0)), "beta": (1.0, (0.3, 3.0)),
+                "gauss_fwhm": (0.5, (0.05, 3.0))}
 
 
 def _param(component, key, default, bounds):
@@ -30,6 +33,10 @@ def _param(component, key, default, bounds):
         raise ValueError("height 下界不能小于 0")
     if key == "eta" and (lo < 0 or hi > 1):
         raise ValueError("eta bounds 必须位于 [0, 1]")
+    if key in _LA_DEFAULTS:
+        limits = _LA_DEFAULTS[key][1]
+        if lo < limits[0] or hi > limits[1]:
+            raise ValueError("%s bounds 必须位于 %s" % (key, limits))
     return {"value": number, "bounds": (lo, hi), "fixed": value.get("fixed") is True}
 
 
@@ -45,8 +52,12 @@ def _profile(shape, dx, fwhm, eta=0.5):
     raise ValueError("不支持的峰形: %s" % shape)
 
 
-def _area_factor(component, values):
+def _area_factor(component, values, x=None):
     shape = component["shape"]
+    if shape == "la":
+        grid = np.asarray(x if x is not None else component["_window_x"])
+        unit = dict(values, height=1.0)
+        return float(trapezoid(_curve(component, unit, grid), grid))
     width = values["fwhm"]
     eta = values["eta"]
     if shape == "gaussian":
@@ -66,6 +77,18 @@ def _area_factor(component, values):
 
 
 def _curve(component, values, x):
+    if component["shape"] == "la":
+        # Fixed uniform grid keeps finite differences smooth as widths change.
+        step = min(0.01, (float(x[-1]) - float(x[0])) / 2048)
+        grid = np.arange(float(x[0]) - 15, float(x[-1]) + 15 + step, step)
+        dx = grid - values["center"]
+        lorentz = 1 / (1 + 4 * (dx / values["fwhm"]) ** 2)
+        profile = lorentz ** np.where(dx <= 0, values["alpha"], values["beta"])
+        kernel_x = np.arange(-int(15 / step), int(15 / step) + 1) * step
+        kernel = np.exp(-4 * math.log(2) * (kernel_x / values["gauss_fwhm"]) ** 2)
+        kernel /= kernel.sum()
+        broadened = fftconvolve(profile, kernel, mode="same")
+        return values["height"] * np.interp(x, grid, broadened / broadened.max())
     if component["shape"] != "split_pseudo_voigt":
         return values["height"] * _profile(
             component["shape"], x - values["center"], values["fwhm"], values["eta"])
@@ -137,7 +160,7 @@ def _prepare_components(spec, window, height_limit):
         if key in keys:
             raise ValueError("component id 重复: %s" % key)
         shape = item.get("shape", "pseudo_voigt")
-        if shape not in ("gaussian", "lorentzian", "pseudo_voigt", "split_pseudo_voigt"):
+        if shape not in ("gaussian", "lorentzian", "pseudo_voigt", "split_pseudo_voigt", "la"):
             raise ValueError("不支持的峰形: %s" % shape)
         center = _param(item, "center", sum(window) / 2, window)
         fwhm = _param(item, "fwhm", max((window[1] - window[0]) / 20, 0.1),
@@ -146,6 +169,10 @@ def _prepare_components(spec, window, height_limit):
                         (0.0, max(height_limit * 2.0, 1e-6)))
         eta = _param(item, "eta", 0.5, (0.0, 1.0))
         params = {"center": center, "fwhm": fwhm, "height": height, "eta": eta}
+        if shape == "la":
+            eta["fixed"] = True
+            for name, (default, bounds) in _LA_DEFAULTS.items():
+                params[name] = _param(item, name, default, bounds)
         if shape == "split_pseudo_voigt":
             for side in ("low", "high"):
                 params["fwhm_" + side] = _param(
@@ -207,6 +234,8 @@ def fit_peaks(x, y, spec):
     window = (lo, hi)
     height_limit = max(float(np.max(ys - background)), 1e-9)
     components, by_id = _prepare_components(spec, window, height_limit)
+    for component in components:
+        component["_window_x"] = xs
     component_by_id = {component["id"]: component for component in components}
     constraints = spec.get("constraints") or []
     if not isinstance(constraints, list):
@@ -222,7 +251,9 @@ def fit_peaks(x, y, spec):
         if kind == "tie":
             dep = (rule.get("component"), rule.get("parameter"))
             ref = (rule.get("reference"), rule.get("parameter"))
-            if dep[0] not in by_id or ref[0] not in by_id or dep[1] not in _PARAMS:
+            if (dep[0] not in by_id or ref[0] not in by_id or dep[1] not in _PARAMS or
+                    dep[1] not in component_by_id[dep[0]]["params"] or
+                    ref[1] not in component_by_id[ref[0]]["params"]):
                 raise ValueError("tie 指向无效的 component/parameter")
             if dep in relation_keys or dep in deps:
                 raise ValueError("同一组件参数不能重复约束")
@@ -267,7 +298,9 @@ def fit_peaks(x, y, spec):
             except (TypeError, ValueError):
                 raise ValueError("relation 的 value/tolerance 必须是有限数值")
             if (component not in by_id or reference not in by_id or
-                    parameter not in ("center", "fwhm", "eta", "area")):
+                    parameter not in _PARAMS + ("area",) or
+                    (parameter != "area" and (parameter not in component_by_id[component]["params"] or
+                                               parameter not in component_by_id[reference]["params"]))):
                 raise ValueError("relation 指向无效的 component/parameter")
             if component == reference:
                 raise ValueError("relation 不允许自引用")
@@ -328,6 +361,12 @@ def fit_peaks(x, y, spec):
             if component["shape"] == "split_pseudo_voigt" and param == "fwhm":
                 continue
             if (key, param) in deps:
+                continue
+            if param == "center" and any(second == key for _, second, *_ in delta_rules):
+                continue
+            if param == "height" and any(second == key for _, second, *_ in area_rules):
+                continue
+            if param == "eta" and component["shape"] in ("gaussian", "lorentzian"):
                 continue
             if cfg["fixed"]:
                 continue
@@ -395,7 +434,7 @@ def fit_peaks(x, y, spec):
         params = expand(q)
         return [ _curve(c, params[c["id"]], xs) for c in components ]
 
-    vectorizable = not any(
+    vectorizable = not any(c["shape"] == "la" for c in components) and not any(
         component_by_id[key]["shape"] == "split_pseudo_voigt"
         for first, second, _, _ in area_rules for key in (first, second)
     )
@@ -524,7 +563,7 @@ def fit_peaks(x, y, spec):
         if covariance is None:
             return output
         base = params[key]
-        for param in ("center", "fwhm", "height", "eta"):
+        for param in base:
             gradient = np.zeros(len(q))
             for i in range(len(q)):
                 step = math.sqrt(np.finfo(float).eps) * max(1.0, abs(q[i]))
@@ -573,6 +612,7 @@ def fit_peaks(x, y, spec):
                 "effective_value": effective_relation_value(relation, component, p)
             } for relation in relations_by_component.get(key, [])],
             "fwhm_low": p.get("fwhm_low"), "fwhm_high": p.get("fwhm_high"),
+            **{name: p[name] for name in _LA_DEFAULTS if name in p},
             "curve": component_curves[index].tolist()
         })
     total_area = sum(item["area"] for item in results)

@@ -2272,6 +2272,56 @@ class WizardUITest(unittest.TestCase):
         finally:
             page.context.close()
 
+    def test_41_la_shape_calibration_locks_parameters(self):
+        page = self.open_page(1280, 900)
+        try:
+            self.open_wizard(page)
+            page.locator('[data-wizard-quick]').click()
+            self.wait_overlays(page, 0, timeout=20000)
+            chart_id = page.evaluate("""() => {
+              const el = App.doc.elements.find(e => e.type === 'chart');
+              el.name = 'C 1s';
+              el.chart.data = {inline: {columns:['x','y'], rows: Array.from({length:241}, (_,i) => {
+                const x = 280 + 16*i/240;
+                return [x, 2 + 100*Math.exp(-4*Math.LN2*((x-284.5)/0.9)**2) +
+                  20*Math.exp(-4*Math.LN2*((x-286.4)/1.1)**2)];
+              })},source_info:{block_label:'C1s', instrument:{technique:'xps',model:'test instrument'},
+                 acquisition:{pass_energy:{value:20,unit:'eV'}}}};
+              el.chart.mapping={x:'x',y:'y'};
+              el.chart.characterization={technique:'XPS',x_reverse:true};
+              return el.id;
+            }""")
+            page.evaluate("id => PeakFitting.open(id)", chart_id)
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]')
+            page.locator('[data-testid="peak-fit-template"]').select_option('xps-c1s-carbon')
+            self.assertIn('默认初值，未经标样标定',page.locator('.peak-fit-components').inner_text())
+            self.assertEqual(page.locator('.peak-fit-component-row select').first.input_value(),'la')
+            page.locator('[data-testid="peak-fit-auto"]').click()
+            page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR')")
+            page.get_by_role('button',name='保存为峰形标定',exact=True).click()
+            page.locator('[data-testid="peak-fit-calibration-component"]').select_option('peak-1')
+            page.locator('.ui-modal-overlay').last.get_by_role('button',name='保存',exact=True).click()
+            use=page.locator('[data-testid="peak-fit-calibration-peak-1"]')
+            use.wait_for()
+            use.check()
+            self.assertIn('已标定',page.locator('.peak-fit-components').inner_text())
+            requests=[]
+            page.on('request',lambda r: requests.append(json.loads(r.post_data)) if r.url.endswith('/api/fit/peaks') else None)
+            page.get_by_role('button',name='重新拟合',exact=True).click()
+            page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR') && !document.querySelector('.peak-fit-status').textContent.includes('正在拟合')")
+            self.assertTrue(requests)
+            locked=requests[-1]['spec']['components'][0]
+            for key in ('fwhm','alpha','beta','gauss_fwhm'):
+                self.assertTrue(locked[key]['fixed'],key)
+            page.get_by_role('button',name='确认并写入图表',exact=True).click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',state='detached')
+            fit=page.evaluate("id => App.doc.elements.find(e => e.id === id).chart.fit",chart_id)
+            self.assertTrue(fit['components'][0]['calibration'])
+            for key in ('fwhm','alpha','beta','gauss_fwhm'):
+                self.assertEqual(fit['components'][0][key],locked[key]['value'])
+        finally:
+            page.context.close()
+
     def test_28_legacy_spectra_and_battery_csvs_use_instrument_flow(self):
         fixtures = ROOT / "docs" / "optimization" / "instruments" / "fixtures"
         cases = [

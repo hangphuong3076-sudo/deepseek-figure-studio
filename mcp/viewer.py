@@ -937,7 +937,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
         if host not in allowed_hosts:
             self._send_json({"ok": False, "error": "非法 Host：%s" % host}, 403)
             return False
-        if self.command == "POST":
+        if self.command in ("POST", "DELETE"):
             origin = self.headers.get("Origin")
             if origin is not None:
                 allowed_origins = {"http://127.0.0.1:%d" % port,
@@ -1029,7 +1029,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
             self._safe_json({"ok": False, "error": "服务内部错误：%s" % exc}, 500)
 
     def _route_api_get(self, path: str):
-        if path == "/api/health":
+        if path == "/api/xps/shape-calibrations":
+            self._handle_shape_calibrations("GET")
+        elif path == "/api/health":
             doc = _get_current_doc()
             self._send_json({
                 "ok": True, "viewer": True, "version": VERSION,
@@ -1399,6 +1401,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if not self._guard_request():
                 return
             path = urllib.parse.urlparse(self.path).path
+            if path == "/api/xps/shape-calibrations":
+                self._handle_shape_calibrations("POST")
+                return
             if path == "/api/client-log":
                 self._handle_client_log()
                 return
@@ -1576,6 +1581,27 @@ class ViewerHandler(BaseHTTPRequestHandler):
                   if path.endswith("/detect")
                   else tool_figure_open_instrument(body))
         self._send_json(result)
+
+    def do_DELETE(self):
+        try:
+            if not self._guard_request():
+                return
+            if urllib.parse.urlparse(self.path).path != "/api/xps/shape-calibrations":
+                self._send_json({"ok": False, "error": "未找到接口"}, 404)
+                return
+            self._handle_shape_calibrations("DELETE")
+        except (ValueError, TypeError) as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+
+    def _handle_shape_calibrations(self, method):
+        from fitting.calibrations import shape_calibrations
+        if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            self._send_json({"ok": False, "error": "峰形标定仅允许本机请求"}, 403)
+            return
+        body = None if method == "GET" else self._read_json_body()
+        with _STATE_LOCK:
+            result = shape_calibrations(FIGPATHS.data_dir() / "xps_shape_calibrations.json", method, body)
+        self._send_json({"ok": True, "calibrations" if method == "GET" else "calibration": result})
 
     def _handle_peak_fit(self):
         if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):

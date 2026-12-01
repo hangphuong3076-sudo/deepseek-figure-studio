@@ -1512,7 +1512,7 @@
           !c.fwhm_bounds.every(function (v) { return typeof v === "number" && isFinite(v); }) ||
           c.fwhm_bounds[0] <= 0 || c.fwhm_bounds[0] > c.fwhm ||
           c.fwhm_bounds[1] < c.fwhm) throw new Error("AI fwhm_bounds 无效");
-      if (["gaussian", "lorentzian", "pseudo_voigt", "split_pseudo_voigt"]
+      if (["gaussian", "lorentzian", "pseudo_voigt", "split_pseudo_voigt", "la"]
           .indexOf(c.shape) < 0) throw new Error("AI shape 无效");
       if (c.eta !== undefined && (typeof c.eta !== "number" || c.eta < 0 || c.eta > 1)) {
         throw new Error("AI eta 必须在 [0,1]");
@@ -1571,7 +1571,7 @@
       var width = item.fwhm_eV || item.fwhm_cm1;
       if (!Array.isArray(center) || !Array.isArray(width)) return;
       var id = "peak-" + (components.length + 1);
-      var shape = item.shape === "asymmetric" ? "split_pseudo_voigt" :
+      var shape = item.shape === "asymmetric" ? "la" :
         (item.shape || "pseudo_voigt");
       var first = {
         id: id, label: item.label,

@@ -100,7 +100,7 @@
     var match;
     if (parameter === "center") {
       match = input.match(new RegExp("^([A-Za-z])([+-])(" + number + ")(?:#(" + number + "))?$"));
-    } else if (parameter === "fwhm" || parameter === "area") {
+    } else if (["fwhm", "area", "alpha", "beta", "gauss_fwhm", "eta"].indexOf(parameter) >= 0) {
       match = input.match(new RegExp("^([A-Za-z])\\*(" + number + ")(?:#(" + number + "))?$"));
     }
     if (!match) throw new Error("约束表达式格式无效");
@@ -261,6 +261,81 @@
     var expressionErrors = [];
     var result = null;
     var writeSpecOverride = null;
+    var laDefaults = { alpha: [1, 0.5, 3], beta: [1, 0.3, 3], gauss_fwhm: [0.5, 0.05, 3] };
+    var calibrations = [];
+    var calibrationControls = node("div");
+    function acquisitionValue(key) {
+      var value = (sourceInfo.acquisition || {})[key];
+      if (value == null) value = (sourceInfo.instrument || {})[key];
+      return value && typeof value === "object" && value.value !== undefined ? value.value : value;
+    }
+    function calibrationMatches(item) {
+      return normalizeRegion(item.region) === normalizeRegion(region) &&
+        ["instrument", "pass_energy"].every(function (key) {
+          var current = key === "instrument" ? acquisitionValue("model") || acquisitionValue("instrument") : acquisitionValue(key);
+          return current == null || item[key] == null || JSON.stringify(current) === JSON.stringify(item[key]);
+        });
+    }
+    function loadCalibrations() {
+      return fetch("/api/xps/shape-calibrations").then(function (response) { return response.json(); })
+        .then(function (payload) {
+          if (!payload.ok) throw new Error(payload.error);
+          calibrations = payload.calibrations.filter(calibrationMatches);
+          renderCalibrations();
+        }).catch(function (err) { status.textContent = "读取峰形标定失败：" + err.message; });
+    }
+    function renderCalibrations() {
+      calibrationControls.replaceChildren();
+      calibrations.forEach(function (item) {
+        var component = components.find(function (c) { return c.label === item.component || c.id === item.component; });
+        if (!component) return;
+        var use = node("input", { type: "checkbox", "data-testid": "peak-fit-calibration-" + component.id });
+        use.checked = component.calibration === item.id;
+        use.addEventListener("change", function () {
+          if (use.checked) {
+            component._beforeCalibration = JSON.parse(JSON.stringify(component));
+            component.shape = item.shape;
+            Object.keys(item.params).forEach(function (key) {
+              component[key] = item.params[key]; component[key + "_fixed"] = true;
+              if (component[key + "_bounds"]) component[key + "_bounds"] = [item.params[key], item.params[key]];
+              component.expressions = component.expressions || {};
+              if (key !== "eta") component.expressions[key] = "fix";
+            });
+            component.calibration = item.id;
+          } else if (component._beforeCalibration) {
+            var previous = component._beforeCalibration;
+            Object.keys(component).forEach(function (key) { delete component[key]; });
+            Object.assign(component, previous);
+          }
+          result = null; draw();
+        });
+        calibrationControls.appendChild(field("使用标定峰形（锁定） · " + item.component, use));
+      });
+    }
+    function saveCalibration() {
+      if (!result) { status.textContent = "请先完成拟合"; return false; }
+      var select = node("select", { "data-testid": "peak-fit-calibration-component" }, result.components.map(function (c) {
+        return node("option", { value: c.id, text: c.label });
+      }));
+      return global.Ui.modal({ title: "保存为峰形标定", body: field("组分", select), actions: [
+        { label: "保存", primary: true, onClick: function () {
+          var c = result.components.find(function (item) { return item.id === select.value; });
+          var params = {};
+          ["fwhm", "alpha", "beta", "gauss_fwhm", "eta", "fwhm_low", "fwhm_high"].forEach(function (key) {
+            if (c[key] != null) params[key] = c[key];
+          });
+          return fetch("/api/xps/shape-calibrations", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ region: region, component: c.label, shape: c.shape, params: params,
+              pass_energy: acquisitionValue("pass_energy") == null ? null : acquisitionValue("pass_energy"),
+              instrument: acquisitionValue("model") || acquisitionValue("instrument") || null,
+              source: sourceInfo.file_name || chartEl.name })
+          }).then(function (r) { return r.json(); }).then(function (payload) {
+            if (!payload.ok) throw new Error(payload.error);
+            return loadCalibrations().then(function () { return true; });
+          }).catch(function (err) { status.textContent = err.message; return false; });
+        } }
+      ] });
+    }
     var activeDelta = 0;
     var manualChargeMeasured = false;
     var pickingChargePosition = false;
@@ -408,6 +483,7 @@
     componentSection.appendChild(node("summary", { text: "组分表" }));
     componentSection.appendChild(rulesPanel);
     componentSection.appendChild(peakList);
+    componentSection.appendChild(calibrationControls);
     var resultSection = node("details", { className: "peak-fit-section" });
     resultSection.open = true;
     resultSection.appendChild(node("summary", { text: "结果" }));
@@ -711,7 +787,7 @@
       expressionErrors = [];
       var ids = components.map(function (item) { return item.id; });
       components.forEach(function (component, index) {
-        [["center", "position"], ["fwhm", "width-rule"], ["area", "area-rule"]]
+        [["center", "position"], ["fwhm", "width-rule"], ["area", "area-rule"], ["alpha", "alpha"], ["beta", "beta"], ["gauss_fwhm", "gauss_fwhm"]]
           .forEach(function (pair) {
             var input = body.querySelector('[data-testid="peak-fit-' + pair[1] + '-' + index + '"]');
             if (!input) return;
@@ -722,8 +798,9 @@
               var parsed = global.PeakFitting.parseConstraintExpression(value, pair[0], ids, component.id);
               if (parsed.kind === "relation") expressionErrors.push(parsed.relation);
               if (parsed.kind === "bounds") {
-                component[pair[0] === "center" ? "center_bounds" : "fwhm_bounds"] = parsed.bounds;
+                component[pair[0] + "_bounds"] = parsed.bounds;
               }
+              if (laDefaults[pair[0]]) component[pair[0] + "_fixed"] = parsed.kind === "fixed";
               if (pair[0] === "center") {
                 if (parsed.kind === "fixed") component.center_fixed = true;
                 else if (component._expressionCenterFixed) component.center_fixed = false;
@@ -1005,6 +1082,7 @@
       draw();
     }
     function draw() {
+      renderCalibrations();
       var tableEl = node("table", { className: "peak-fit-table" });
       var head = node("thead");
       var headRow = node("tr");
@@ -1024,8 +1102,8 @@
         var center = valueInput(component.center, "any");
         var width = valueInput(component.fwhm, "any", 0.001);
         var shape = node("select", { "aria-label": "峰形" });
-        ["gaussian", "lorentzian", "pseudo_voigt", "split_pseudo_voigt"].forEach(function (s) {
-          shape.appendChild(node("option", { value: s, text: s.replace(/_/g, " ") }));
+        ["gaussian", "lorentzian", "pseudo_voigt", "split_pseudo_voigt", "la"].forEach(function (s) {
+          shape.appendChild(node("option", { value: s, text: s === "la" ? "LA 不对称" : s.replace(/_/g, " ") }));
         });
         shape.value = component.shape;
         var eta = valueInput(component.eta == null ? 0.5 : component.eta, 0.01, 0);
@@ -1090,6 +1168,7 @@
         row.appendChild(cell(node("span", { className: "peak-fit-color-chip",
           title: color, style: "background:" + color })));
         row.appendChild(cell(label));
+        if (component.calibration) label.parentNode.appendChild(node("span", { text: "已标定" }));
         row.appendChild(cell(center));
         row.appendChild(cell(node("span", { className: "peak-fit-range" }, [cLo, cHi])));
         row.appendChild(cell(width));
@@ -1114,6 +1193,19 @@
           if (/低侧|高侧/.test(entry.textContent) &&
               component.shape !== "split_pseudo_voigt") entry.hidden = true;
         });
+        if (component.shape === "la") {
+          advanced.open = true;
+          advanced.appendChild(node("div", { text: component.calibration ? "已标定" : "默认初值，未经标样标定" }));
+          Object.keys(laDefaults).forEach(function (key) {
+            var input = valueInput(component[key] == null ? laDefaults[key][0] : component[key]);
+            input.setAttribute("aria-label", key);
+            var expr = node("input", { type: "text", value: component.expressions[key] || "",
+              placeholder: "fix / A*1", "data-testid": "peak-fit-" + key + "-" + index, "aria-label": key + " 约束" });
+            input.addEventListener("change", function () { component[key] = Number(input.value); result = null; });
+            expr.addEventListener("input", function () { component.expressions[key] = expr.value; result = null; syncExpressionValidity(); });
+            advanced.appendChild(field(key, node("span", {}, [input, expr])));
+          });
+        }
         var advancedRow = node("tr", { className: "peak-fit-advanced-row" });
         advancedRow.appendChild(node("td", { colspan: "14" }, [advanced]));
         tbody.append(row, advancedRow);
@@ -1131,7 +1223,7 @@
               component.fwhm = Number(input.value);
               syncDependentValues(index, "fwhm");
             }
-            if (inputIndex === 3) component.shape = input.value;
+            if (inputIndex === 3) { component.shape = input.value; result = null; draw(); return; }
             if (inputIndex === 4) component.eta = Number(input.value);
             if (inputIndex === 5) component.height = Number(input.value);
             result = null;
@@ -1488,6 +1580,10 @@
               fixed: c.fwhm_fixed === true },
             fwhm_high: { value: Number(c.fwhm_high || c.fwhm), bounds: fb,
               fixed: c.fwhm_fixed === true },
+            alpha: { value: c.alpha == null ? 1 : c.alpha, bounds: c.alpha_bounds || [0.5, 3], fixed: c.alpha_fixed === true },
+            beta: { value: c.beta == null ? 1 : c.beta, bounds: c.beta_bounds || [0.3, 3], fixed: c.beta_fixed === true },
+            gauss_fwhm: { value: c.gauss_fwhm == null ? 0.5 : c.gauss_fwhm, bounds: c.gauss_fwhm_bounds || [0.05, 3], fixed: c.gauss_fwhm_fixed === true },
+            calibration: c.calibration || null,
             sources: (c.source_ids || []).slice(),
             evidence: c.evidence,
             expressions: Object.assign({}, c.expressions || {})
@@ -1537,6 +1633,7 @@
           components[index].fwhm = fitComponent.fwhm;
           components[index].height = fitComponent.height;
           components[index].eta = fitComponent.eta;
+          Object.keys(laDefaults).forEach(function (key) { if (fitComponent[key] != null) components[index][key] = fitComponent[key]; });
           if (fitComponent.fwhm_low != null) components[index].fwhm_low = fitComponent.fwhm_low;
           if (fitComponent.fwhm_high != null) components[index].fwhm_high = fitComponent.fwhm_high;
         });
@@ -2113,6 +2210,7 @@
           var source = components.find(function (item) { return item.id === c.id; }) || {};
           return { id: c.id, label: c.label, center: c.center, fwhm: c.fwhm,
             height: c.height, area: c.area, area_percent: c.area_percent,
+            shape: c.shape, alpha: c.alpha, beta: c.beta, gauss_fwhm: c.gauss_fwhm, calibration: source.calibration || (spec.components.find(function (item) { return item.id === c.id; }) || {}).calibration,
             eta: c.eta, bounds_hit: reportedBounds(c), standard_errors: c.standard_errors,
             signal_to_noise: result.quality && result.quality.sigma
               ? c.height / result.quality.sigma : null,
@@ -2389,7 +2487,9 @@
         var component = components.find(function (item) { return item.id === saved.id; }) ||
           components.find(function (item) { return item.label === saved.label; });
         if (!component) return;
-        ["center", "fwhm", "height", "eta"].forEach(function (key) {
+        if (saved.shape) component.shape = saved.shape;
+        component.calibration = saved.calibration;
+        ["center", "fwhm", "height", "eta", "alpha", "beta", "gauss_fwhm"].forEach(function (key) {
           if (isFinite(Number(saved[key]))) component[key] = Number(saved[key]);
         });
       });
@@ -2434,12 +2534,14 @@
           title: "σ = 1.4826 × MAD(原始 y 的二阶差分) / √6" }), storedTableWrap);
       }
     }
+    if (technique === "xps") loadCalibrations();
     if (!global.Ui || typeof global.Ui.modal !== "function") throw new Error("Ui.modal 不可用");
     var modalResult = global.Ui.modal({
       title: "分峰拟合 · " + (region || chartEl.name || technique.toUpperCase()),
       className: "ui-modal-wide peak-fit-modal",
       body: body,
       actions: [
+        { label: "保存为峰形标定", onClick: function () { saveCalibration(); return false; } },
         { label: "导出拟合参数 CSV", onClick: function () { downloadCsv(); return false; } },
         { label: "重新拟合", onClick: function () { return performFit().then(function () { return false; }); } },
         { label: "确认并写入图表", primary: true, onClick: function () { return writeFit(); } }
