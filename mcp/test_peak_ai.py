@@ -44,6 +44,37 @@ const xps = FigAI.templatePeakProposal(
 if (xps.constraints.length !== 3 || xps.constraints[0].area_ratio !== 0.5) {
   throw Error('doublet template constraints');
 }
+let checkedTemplates = 0;
+refs.templates.filter(item => !item.guidance_only).forEach(template => {
+  const proposal = FigAI.templatePeakProposal(
+    template, template.window_eV || template.window_cm1);
+  let cursor = 0;
+  (template.components || []).forEach(source => {
+    const first = proposal.components[cursor++];
+    if (!first) throw Error('missing component from ' + template.id);
+    const expectedSources = source.sources || template.sources;
+    if (JSON.stringify(first.source_ids) !== JSON.stringify(expectedSources) ||
+        first.evidence !== source.evidence) {
+      throw Error('component provenance mismatch: ' + template.id + '/' + source.label);
+    }
+    if (source.doublet) {
+      const partner = proposal.components[cursor++];
+      const rule = proposal.constraints.find(item => item.reference === first.id);
+      const ratio = template.doublet.area_ratio;
+      if (!partner || !rule ||
+          Math.abs(partner.center - first.center - template.doublet.splitting_eV) > 1e-9 ||
+          rule.splitting_eV !== template.doublet.splitting_eV ||
+          Math.abs(rule.area_ratio - ratio[1] / ratio[0]) > 1e-9) {
+        throw Error('doublet constraint mismatch: ' + template.id + '/' + source.label);
+      }
+    }
+  });
+  if (cursor !== proposal.components.length) throw Error('unexpected component in ' + template.id);
+  checkedTemplates++;
+});
+if (checkedTemplates !== refs.templates.filter(item => !item.guidance_only).length) {
+  throw Error('not all non-guidance templates were tested');
+}
 const c1s = FigAI.templatePeakProposal(
   refs.templates.find(item => item.id === 'xps-c1s-carbon'), [282, 294]);
 if (c1s.components[0].shape !== 'split_pseudo_voigt') throw Error('split PV approximation');
@@ -63,6 +94,37 @@ const correctedPrompt = FigAI.buildPeakProposalMessages({
 });
 if (correctedPrompt[0].content.includes('尚未荷电校正')) {
   throw Error('corrected C1s incorrectly requests another charge reference');
+}
+const feMessages = FigAI.buildPeakProposalMessages({
+  technique: 'xps', region: 'Fe 2p', templateId: 'xps-fe2p-guidance',
+  references: refs, data_summary: {window: [700, 740]}
+});
+const feReferences = JSON.parse(feMessages[1].content).references;
+if (!feMessages[0].content.includes('guidance_only=true') ||
+    feReferences.templates.length !== 1 ||
+    !feReferences.templates[0].elements) throw Error('guidance-only AI context missing');
+const feProposal = {
+  background: 'shirley', window: [700, 740],
+  components: [{
+    label: 'Fe 2p3/2', center: 710.7, center_bounds: [710, 711],
+    fwhm: 1, fwhm_bounds: [0.5, 1.5], shape: 'pseudo_voigt',
+    source_ids: ['sadezky2005']
+  }]
+};
+const checkedFe = FigAI.validatePeakProposal(feProposal, {
+  technique: 'xps', region: 'Fe 2p', templateId: 'xps-fe2p-guidance',
+  references: refs, data_summary: {window: [700, 740]}
+});
+if (checkedFe.components[0].source_ids[0] !== 'model_inference') {
+  throw Error('guidance proposal accepted a source outside its template');
+}
+feProposal.components[0].source_ids = ['biesinger2011'];
+const citedFe = FigAI.validatePeakProposal(feProposal, {
+  technique: 'xps', region: 'Fe 2p',
+  references: refs, data_summary: {window: [700, 740]}
+});
+if (citedFe.components[0].source_ids[0] !== 'biesinger2011') {
+  throw Error('guidance proposal rejected a template source');
 }
 const chargeReply = Object.assign({}, valid, {charge_reference: {
   component: 'C-C/C-H', measured_eV: 291.5, target_eV: 284.8
@@ -127,7 +189,8 @@ if (!missingChargeRejected) throw Error('uncorrected C1s without charge referenc
   if (corrected.charge_reference || calls !== 1) throw Error('corrected C1s proposal path');
   console.log(JSON.stringify({source: checked.components[0].source_ids[0],
     offline: offline.components.length, doublets: xps.constraints.length,
-    repaired: repairedCalls, scopedTemplates: promptData.references.templates.length}));
+    repaired: repairedCalls, scopedTemplates: promptData.references.templates.length,
+    templates: checkedTemplates}));
 })().catch(err => { console.error(err); process.exitCode = 1; });
 """
         result = subprocess.run(
@@ -139,6 +202,7 @@ if (!missingChargeRejected) throw Error('uncorrected C1s without charge referenc
         self.assertGreaterEqual(payload["offline"], 2)
         self.assertEqual(payload["doublets"], 3)
         self.assertEqual(payload["repaired"], 2)
+        self.assertGreaterEqual(payload["templates"], 20)
 
 
 if __name__ == "__main__":

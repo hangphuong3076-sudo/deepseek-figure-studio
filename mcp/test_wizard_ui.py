@@ -1542,6 +1542,8 @@ class WizardUITest(unittest.TestCase):
                 self.assertLessEqual(max(state["window"][0], state["min"]),
                                      min(state["window"][1], state["max"]), region)
                 if region == "n1s":
+                    self.assertIn("单篇报道",
+                                  page.locator(".peak-fit-evidence-badge").all_inner_texts())
                     self.assertEqual(state["source"], "none")
                     self.assertEqual(state["warning"],
                         "该区域可能未做荷电校正：建议先在 C 1s 子图完成校正并勾选“同时应用到同一文件的其他区域”，或在此手动输入 Δ",
@@ -1602,12 +1604,19 @@ class WizardUITest(unittest.TestCase):
                                            state="detached", timeout=10000)
                     stored = page.evaluate("""chartId => {
                       const chart = App.doc.elements.find(item => item && item.id === chartId).chart;
+                      const fit = chart.fit || {};
                       const correction = chart.fit && chart.fit.spec.charge_correction;
-                      return correction && {shift: correction.shift,
-                        source: correction.reference_component};
+                      return {shift: correction && correction.shift,
+                        source: correction && correction.reference_component,
+                        citations: (fit.components || []).map(item => item.sources || []),
+                        evidence: (fit.components || []).map(item => item.evidence),
+                        specSources: (fit.spec.components || []).map(item => item.sources || [])};
                     }""", chart["id"])
                     self.assertAlmostEqual(stored["shift"], -6.7, places=2)
                     self.assertEqual(stored["source"], "Manual Δ")
+                    self.assertTrue(any(stored["citations"]))
+                    self.assertIn("single_paper", stored["evidence"])
+                    self.assertTrue(any(stored["specSources"]))
                     continue
                 page.locator(".peak-fit-modal .ui-modal-close").click()
                 page.wait_for_selector('[data-testid="peak-fit-dialog"]',
@@ -1734,13 +1743,19 @@ class WizardUITest(unittest.TestCase):
                         normalized = state["label"].replace(" ", "").lower()
                         self.assertTrue(state["path"], state["label"])
                         self.assertNotIn("窗口内没有数据点", state["preview"], state["label"])
-                        if normalized.startswith(("ti2p", "al2p", "f1s", "survey")):
+                        if normalized.startswith(("al2p", "survey")):
                             self.assertEqual(state["template"], "__manual__", state["label"])
                             self.assertEqual(state["rows"], 0, state["label"])
                             self.assertAlmostEqual(state["window"][0], state["min"],
                                                    delta=0.1, msg=state["label"])
                             self.assertAlmostEqual(state["window"][1], state["max"],
                                                    delta=0.1, msg=state["label"])
+                        elif normalized.startswith("ti2p"):
+                            self.assertEqual(state["template"], "xps-ti2p-supported",
+                                             state["label"])
+                        elif normalized.startswith("f1s"):
+                            self.assertEqual(state["template"], "xps-f1s-doped",
+                                             state["label"])
                         page.locator(".peak-fit-modal .ui-modal-close").click()
                         page.wait_for_selector('[data-testid="peak-fit-dialog"]',
                                                state="detached", timeout=5000)
@@ -1749,10 +1764,23 @@ class WizardUITest(unittest.TestCase):
                         chart = charts[0]
                         page.evaluate("""id => {
                           const el = App.doc.elements.find(item => item && item.id === id);
-                          el.chart.data.source_info.block =
-                            el.chart.data.source_info.block || {};
                           el.name = 'Fe 2p';
-                          el.chart.data.source_info.block.label = 'Fe 2p';
+                          const xs = Array.from({length: 401}, (_, index) =>
+                            700 + 40 * index / 400);
+                          el.chart.data = {
+                            inline: {columns: ['Binding energy (eV)', 'Intensity (counts)'],
+                              rows: xs.map(x => [x, 5 + 35 * Math.exp(
+                                -4 * Math.LN2 * ((x - 710.7) / 1.2) ** 2)])},
+                            source_info: {block: {label: 'Fe 2p'},
+                              instrument: {technique: 'xps'}}
+                          };
+                          el.chart.mapping = {x: 'Binding energy (eV)',
+                            y: 'Intensity (counts)'};
+                          el.chart.axes = {xLabel: 'Binding energy (eV)',
+                            yLabel: 'Intensity (counts)'};
+                          el.chart.characterization = Object.assign(
+                            {}, el.chart.characterization || {},
+                            {technique: 'xps', x_reverse: true});
                         }""", chart["id"])
                         page.locator("#tab-layers").click()
                         page.locator('.layer-row[data-id="%s"]' % chart["id"]).click()
@@ -1761,10 +1789,22 @@ class WizardUITest(unittest.TestCase):
                         page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
                         self.assertEqual(page.locator(
                             '[data-testid="peak-fit-template"]').input_value(),
-                            "xps-transition-metal-2p")
+                            "xps-fe2p-guidance")
                         self.assertEqual(page.locator(".peak-fit-component-row").count(), 0)
+                        self.assertGreater(
+                            page.locator('[data-testid="peak-fit-guidance-table"] tr').count(), 0)
                         self.assertTrue(page.locator(
                             '[data-testid="peak-fit-template-note"]').inner_text())
+                        shots = Path(tempfile.gettempdir()) / "fig_e2e"
+                        shots.mkdir(parents=True, exist_ok=True)
+                        page.locator(
+                            '[data-testid="peak-fit-guidance-table"]').scroll_into_view_if_needed()
+                        page.evaluate("""() => {
+                          const toast = document.querySelector('#toast-root');
+                          if (toast) toast.replaceChildren();
+                        }""")
+                        page.screenshot(
+                            path=str(shots / "xps_fe2p_guidance_view.png"), full_page=True)
                         page.locator(".peak-fit-modal .ui-modal-close").click()
                         page.wait_for_selector('[data-testid="peak-fit-dialog"]',
                                                state="detached", timeout=5000)
@@ -1804,6 +1844,114 @@ class WizardUITest(unittest.TestCase):
                                                state="detached", timeout=5000)
                 finally:
                     page.context.close()
+
+    def test_37_xps_metal_template_picker_and_provenance(self):
+        page = self.open_page(1280, 900)
+        shots = Path(tempfile.gettempdir()) / "fig_e2e"
+        shots.mkdir(parents=True, exist_ok=True)
+        try:
+            self.open_wizard(page)
+            page.locator("[data-wizard-quick]").click()
+            self.wait_overlays(page, 0, timeout=20000)
+            chart_id = page.evaluate("""() => {
+              const chart = App.doc.elements.find(el => el && el.type === 'chart');
+              if (!chart) throw new Error('wizard did not create a chart');
+              return chart.id;
+            }""")
+
+            def set_region(region, lo, hi):
+                page.evaluate("""args => {
+                  const chart = App.doc.elements.find(el => el && el.id === args.id);
+                  const points = 401;
+                  const rows = Array.from({length: points}, (_, i) => {
+                    const x = args.lo + (args.hi - args.lo) * i / (points - 1);
+                    const peak = (center, width, height) =>
+                      height * Math.exp(-4 * Math.LN2 * ((x - center) / width) ** 2);
+                    return [x, 5 + 0.02 * (x - args.lo) +
+                      peak((args.lo + args.hi) / 2, 1.2, 40)];
+                  });
+                  chart.name = args.region;
+                  chart.chart.data = {
+                    inline: {
+                      columns: ['Binding energy (eV)', 'Intensity (counts)'],
+                      rows: rows
+                    },
+                    source_info: {block: {label: args.region},
+                      instrument: {technique: 'xps'}}
+                  };
+                  chart.chart.mapping = {x: 'Binding energy (eV)',
+                    y: 'Intensity (counts)'};
+                  chart.chart.axes = {xLabel: 'Binding energy (eV)',
+                    yLabel: 'Intensity (counts)'};
+                  chart.chart.characterization = Object.assign(
+                    {}, chart.chart.characterization || {},
+                    {technique: 'xps', x_reverse: true});
+                }""", {"id": chart_id, "region": region, "lo": lo, "hi": hi})
+
+            def mouse_click(locator):
+                target = page.locator(locator)
+                target.wait_for(state="visible", timeout=10000)
+                target.scroll_into_view_if_needed()
+                box = target.bounding_box()
+                self.assertIsNotNone(box, locator)
+                page.mouse.click(box["x"] + box["width"] / 2,
+                                 box["y"] + box["height"] / 2)
+
+            def open_fit(region, lo, hi):
+                set_region(region, lo, hi)
+                mouse_click("#tab-layers")
+                mouse_click('.layer-row[data-id="%s"]' % chart_id)
+                mouse_click("#tab-props")
+                mouse_click('button:has-text("分峰拟合")')
+                page.wait_for_selector('[data-testid="peak-fit-dialog"]', timeout=10000)
+                return page.locator('[data-testid="peak-fit-template"]')
+
+            template = open_fit("Pt 4f", 65, 82)
+            self.assertEqual(template.input_value(), "xps-pt4f-supported")
+            c1s_options = template.locator('optgroup[label="C 1s"] option')
+            self.assertEqual(c1s_options.count(), 3)
+            c1s_titles = c1s_options.all_text_contents()
+            self.assertTrue(any("碳材料" in title for title in c1s_titles), c1s_titles)
+            self.assertTrue(any("碳载金属" in title for title in c1s_titles), c1s_titles)
+            self.assertTrue(any("氟化碳" in title for title in c1s_titles), c1s_titles)
+            self.assertEqual(page.locator(".peak-fit-component-row").count(), 6)
+            first_sources = page.locator(
+                ".peak-fit-component-row:first-child .peak-fit-citation")
+            self.assertEqual(set(first_sources.all_inner_texts()),
+                             {"thermo_xps", "nist_srd20", "xpsfitting"})
+            self.assertIn("Thermo Fisher", first_sources.first.get_attribute("title"))
+            self.assertEqual(page.locator(
+                ".peak-fit-component-row:first-child .peak-fit-evidence-badge").count(), 0)
+            page.evaluate("""() => {
+              const toast = document.querySelector('#toast-root');
+              if (toast) toast.replaceChildren();
+              const right = document.querySelector('.peak-fit-right');
+              if (right) right.scrollTop = 0;
+            }""")
+            page.screenshot(path=str(shots / "xps_pt4f_fit_dialog.png"), full_page=True)
+            mouse_click(".peak-fit-modal .ui-modal-close")
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                   state="detached", timeout=5000)
+
+            template = open_fit("Pt4f", 65, 82)
+            self.assertEqual(template.input_value(), "xps-pt4f-supported")
+            mouse_click(".peak-fit-modal .ui-modal-close")
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                   state="detached", timeout=5000)
+
+            template = open_fit("Ru3d", 276, 296)
+            self.assertEqual(template.input_value(), "xps-ru3d-c1s")
+            mouse_click(".peak-fit-modal .ui-modal-close")
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                   state="detached", timeout=5000)
+
+            template = open_fit("C1s", 280, 296)
+            self.assertEqual(template.input_value(), "xps-c1s-carbon")
+            mouse_click(".peak-fit-modal .ui-modal-close")
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',
+                                   state="detached", timeout=5000)
+        finally:
+            page.context.close()
 
     def test_28_legacy_spectra_and_battery_csvs_use_instrument_flow(self):
         fixtures = ROOT / "docs" / "optimization" / "instruments" / "fixtures"

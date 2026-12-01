@@ -13,3 +13,4 @@ mcp/projects/
 dist/
 docs/optimization/
 docs/review-*/
+.archify/

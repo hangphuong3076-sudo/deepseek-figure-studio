@@ -1,0 +1,2041 @@
+[
+ {
+  "region": "Mo 3d",
+  "element": "Mo",
+  "spin_orbit": {
+   "components": [
+    "3d5/2",
+    "3d3/2"
+   ],
+   "splitting_eV": 3.15,
+   "area_ratio": "3:2 (d-level theoretical; not stated by these sources)",
+   "source": [
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/molybdenum.html",
+     "quote": "Mo3d region has well separated spin-orbit components (Δ=3.15eV).",
+     "charge_ref": "not stated on Thermo page for this element"
+    },
+    {
+     "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+     "quote": "Mo 3d5/2-3/2 splitting is ~3.13 eV.",
+     "charge_ref": "standards; oxides C 1s 284.8"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Mo(0) metal",
+    "peak": "3d5/2",
+    "be_eV": 228.0,
+    "be_range_eV": [
+     227.8,
+     228.18
+    ],
+    "fwhm_eV": "0.39 (3d5/2), 0.61 (3d3/2) at 10 eV pass energy (Biesinger standard)",
+    "line_shape": "asymmetric; Biesinger LA(1.1,2.3,2)",
+    "notes": "TF 228.0; Biesinger standard 228.18 (3d3/2 231.33); NIST average 227.8 ± 0.5 (22 refs).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/molybdenum.html",
+      "quote": "Mo metal | 228.0 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/molybdenum.html",
+      "quote": "Mo3d peaks are asymmetric for molybdenum metal.",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "Mo Metal | Mo3d5/2 | 228.18 | 0.39 | 10 | LA(1.1,2.3,2) Lineshape",
+      "charge_ref": "metal standard (instrument calibration)",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "Mo(0) | 227.8 | 0.5 | 22",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     }
+    ]
+   },
+   {
+    "label": "Mo2C (Mo–C, carbidic Mo, formal Mo(II))",
+    "peak": "3d5/2",
+    "be_eV": 228.4,
+    "be_range_eV": [
+     227.4,
+     228.5
+    ],
+    "fwhm_eV": "1.3 (β-Mo2C), 1.5 (2D-Mo2C) per Nat. Commun. 2021 SI Table 1 (search extract)",
+    "line_shape": "asymmetric (LA) in Nat. Commun. 2021",
+    "notes": "Only ~0.2-0.5 eV above Mo(0); confirm carbide with C 1s (~283 eV) and stoichiometry. 228.4 (2D-Mo2C, air-free) and 228.5 (β-Mo2C ref), Nat. Commun. 2021; 228.1 (c-Mo2C film, AdC 284.8), JPCC 2026; 227.4 (sonochemical Mo2C, Catal. Today 2004, older calibration).",
+    "sources": [
+     {
+      "url": "https://www.nature.com/articles/s41467-021-25784-0",
+      "quote": "2D-Mo2C contains only carbidic Mo sites (Mo 3d5/2 binding energy of 228.4 eV) and its spectrum matches that of the bulk β-Mo2C reference",
+      "charge_ref": "not stated in main text (air-tight transfer; samples on carbon tape)",
+      "doi": "10.1038/s41467-021-25784-0"
+     },
+     {
+      "url": "https://www.nature.com/articles/s41467-021-25784-0",
+      "quote": "leading to Mo4+ and carbidic Mo states (Mo 3d5/2 binding energies at 229.3 and 228.5 eV, respectively)",
+      "charge_ref": "not stated in main text",
+      "doi": "10.1038/s41467-021-25784-0"
+     },
+     {
+      "url": "https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-021-25784-0/MediaObjects/41467_2021_25784_MOESM1_ESM.pdf",
+      "quote": "b-Mo2C | Carb. | 228.5 | 3.1 | 1.3 | LA | 100",
+      "charge_ref": "not stated",
+      "doi": "10.1038/s41467-021-25784-0",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://sites.chemistry.unt.edu/~sqma/pages/pictures/Publications/P_415.pdf",
+      "quote": "significant Mo 3d5/2 components at 228.1 eV (Mo-(II)) ... and corresponding carbidic C 1s features at 283.1 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV",
+      "doi": "10.1021/acs.jpcc.5c07904",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://suslick.illinois.edu/documents/cataltoday.04.139.pdf",
+      "quote": "Mo (3d5/2, 3d3/2) doublet at respective binding energies of 227.4 and 230.5 eV",
+      "charge_ref": "not checked",
+      "doi": "10.1016/j.cattod.2003.11.010",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "MoO2 (Mo(IV))",
+    "peak": "3d5/2",
+    "be_eV": 229.5,
+    "be_range_eV": [
+     229.27,
+     229.7
+    ],
+    "fwhm_eV": "screened 0.60; unscreened 2.14 (Scanlon et al. via Biesinger)",
+    "line_shape": "complex: sharp slightly asymmetric screened peak + broad unscreened peak at +1.73 eV",
+    "notes": "TF 229.5; NIST avg 229.7 ± 0.9 (15). Biesinger (from Scanlon 2010): 3d5/2 screened 229.27, 3d3/2 screened 232.47; 3d5/2 unscreened 231.00 (weight 1.25), 3d3/2 unscreened 234.21. In mixed oxides this structure is lost and Mo(IV) shifts to higher BE.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/molybdenum.html",
+      "quote": "MoO2 | 229.5 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "MoO2 | 229.7 | 0.9 | 15",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "Mo 3d5/2 screened: 229.27 eV (a), FWHM 0.60 eV, weight 1",
+      "charge_ref": "not stated (Scanlon et al., J. Phys. Chem. C 114 (2010) 4636)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "Mo 3d5/2 unscreened: 231.00 eV (a+1.73), FWHM 2.14 eV, weight 1.25",
+      "charge_ref": "not stated"
+     }
+    ]
+   },
+   {
+    "label": "Mo(V) (only together with Mo(VI))",
+    "peak": "3d5/2",
+    "be_eV": null,
+    "be_range_eV": [
+     231.6,
+     231.9
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "MoO3 photoreduces to Mo(V) under X-rays.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "This and other references [3] show the Mo 3d5/2 for Mo(V) to range from 231.6 to 231.9 eV.",
+      "charge_ref": "literature (Spevack & McIntyre 1992; Clayton & Lu 1989)"
+     }
+    ]
+   },
+   {
+    "label": "MoO3 (Mo(VI))",
+    "peak": "3d5/2",
+    "be_eV": 233.1,
+    "be_range_eV": [
+     232.6,
+     233.15
+    ],
+    "fwhm_eV": "0.86 (3d5/2), 0.90 (3d3/2) at 20 eV pass energy (Biesinger standard)",
+    "line_shape": "symmetric simple doublet",
+    "notes": "TF 233.1; Biesinger standard 233.15 (3d3/2 236.28, C 1s 284.8); NIST avg 232.6 ± 0.2 (19).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/molybdenum.html",
+      "quote": "MoO3 | 233.1 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/molybdenum.html",
+      "quote": "Peaks are symmetric for Mo oxides.",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "MoO3 | Mo3d5/2 | 233.15 | 0.86 | 20 | Corr. to C1 s at 284.8eV",
+      "charge_ref": "C 1s 284.8 eV",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "MoO3 | 232.6 | 0.2 | 19",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "MoO3 will reduce to Mo(V) species under the X-ray beam",
+      "charge_ref": "n/a"
+     }
+    ]
+   },
+   {
+    "label": "MoS2 (Mo(IV) sulfide)",
+    "peak": "3d5/2",
+    "be_eV": 229.5,
+    "be_range_eV": [
+     229.5,
+     229.81
+    ],
+    "fwhm_eV": "0.42 (3d5/2), 0.63 (3d3/2) at 10 eV pass energy (Biesinger molybdenite standard)",
+    "line_shape": null,
+    "notes": "NIST avg 3d5/2 229.5 ± 0.4 (27), 3d3/2 232.9 ± 0.5; standard 229.81/232.94. Overlaps MoO2 - use S 2p (~162.4-162.7) to discriminate.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "MoS2 | 229.5 | 0.4 | 27",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "MoS2 (Molybdenite) | Mo3d5/2 | 229.81 | 0.42 | 10",
+      "charge_ref": "standard (ref not stated in table)",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "MoS2 | 3d3/2 | 232.9 | 0.5",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "MoO2 'unscreened' final-state component (broad), +1.73 eV from screened 3d5/2.",
+    "position": "231.00 eV (3d5/2), 234.21 eV (3d3/2)",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "Mo 3d3/2 unscreened: 234.21 eV (a+4.94), FWHM 2.21 eV, weight 0.83",
+      "charge_ref": "not stated"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "S 2s",
+    "note": "S 2s sits under the low-BE side of Mo 3d5/2: sulfide S 2s ~227.0-227.2 eV (MoS2). TF notes strong overlap when S is sulfate. Fit S 2s explicitly, constrained from S 2p.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/molybdenum.html",
+      "quote": "S2s region strongly overlaps Mo3d when sulfur is present as sulfate.",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "MoS2 (Molybdenite) | S 2s | 226.99 | 1.87 | 10",
+      "charge_ref": "standard",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "MoS2 | S 2s | 227.2 | 0.2",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "MoS2 | S 2p3/2 | 162.4 | 0.6",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Mo(0) asymmetric (LA(1.1,2.3,2), Biesinger); oxides symmetric except the MoO2 screened/unscreened structure.",
+   "Mo(V) only with Mo(VI); MoO3 photoreduces to Mo(V) during analysis - minimise dose / check time series.",
+   "Ar+ sputtering reduces Mo oxides to lower oxides and metal (TF).",
+   {
+    "source": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/molybdenum.html",
+      "quote": "Argon sputtering reduces oxides to mixtures of lower oxidation state oxides and metal.",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Molybdenum",
+      "quote": "Mo(V) oxide can only be present if MoO3 is also present.",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "open_questions": [
+   "Mo2C Mo 3d5/2 spread 227.4-228.5 eV (calibration / charge-reference differences; 2004 value lowest). No Thermo/Biesinger Mo2C value found.",
+   "MoO3: TF 233.1 / Biesinger standard 233.15 vs NIST average 232.6.",
+   "Nat. Commun. 2021 SI table, JPCC 2026 and Catal. Today 2004 values were read from search-engine extracts, not from downloaded PDFs."
+  ]
+ },
+ {
+  "region": "W 4f",
+  "element": "W",
+  "spin_orbit": {
+   "components": [
+    "4f7/2",
+    "4f5/2"
+   ],
+   "splitting_eV": 2.18,
+   "area_ratio": "4:3",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/search/label/Tungsten",
+     "quote": "fit with a 4f7/2 – 4f5/2 doublet separation of 2.18 eV and with area ratios of 4:3",
+     "charge_ref": "standards"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/tungsten.html",
+     "quote": "W4f region has well-separated spin-orbit components (Δmetel=2.17eV).",
+     "charge_ref": "not stated on Thermo page for this element"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "W(0) metal",
+    "peak": "4f7/2",
+    "be_eV": 31.3,
+    "be_range_eV": [
+     31.3,
+     31.6
+    ],
+    "fwhm_eV": "0.38-0.46 (Biesinger; depends on line shape and pass energy)",
+    "line_shape": "asymmetric",
+    "notes": "Biesinger standard ~31.3; NIST avg 31.3 ± 0.2 (13); TF 31.6.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "The metal peak is found at ~31.3 eV [2] and has an asymmetric peak-shape with a FWHM ... of 0.38 to 0.46 eV",
+      "charge_ref": "metal standard (instrument calibration)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "W Metal | 31.3 | 0.2 | 13",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/tungsten.html",
+      "quote": "W metal | 31.6 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   },
+   {
+    "label": "WC (tungsten monocarbide)",
+    "peak": "4f7/2",
+    "be_eV": 31.9,
+    "be_range_eV": [
+     31.5,
+     32.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "NIST avg 31.9 ± 0.4 (only 3 refs). Biesinger links a CasaXPS example fitting metal+carbide+oxide (not opened).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "WC | 31.9 | 0.4 | 3",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     }
+    ]
+   },
+   {
+    "label": "W2C",
+    "peak": "4f7/2",
+    "be_eV": null,
+    "be_range_eV": [
+     31.2,
+     31.7
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "31.7 (W2C/MWNT, Nat. Commun. 2016); ≈31.6 (β-W2C/SiO2, OSTI); 31.2 (sonochemical W2C, Catal. Today 2004). Overlaps WC and W(0) within ~0.5 eV.",
+    "sources": [
+     {
+      "url": "https://www.nature.com/articles/ncomms13216",
+      "quote": "W 4f ... spectrum is featured with two pronounced peaks centered at 31.7 eV and 33.8 eV, typical to tungsten carbides",
+      "charge_ref": "not checked",
+      "doi": "10.1038/ncomms13216",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://www.osti.gov/pages/servlets/purl/3029093",
+      "quote": "W2C (4f7/2 BE ≈ 31.6 eV)",
+      "charge_ref": "not checked",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://suslick.illinois.edu/documents/cataltoday.04.139.pdf",
+      "quote": "W (4f7/2, 4f5/2) doublet at respective binding energies of 31.2 and 33.2 eV",
+      "charge_ref": "not checked",
+      "doi": "10.1016/j.cattod.2003.11.010",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "WS2",
+    "peak": "4f7/2",
+    "be_eV": 32.4,
+    "be_range_eV": [
+     32.4,
+     32.6
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "TF 32.4 (C 1s 284.8); NIST avg 32.6 ± 0.7 (5).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/tungsten.html",
+      "quote": "WS2 | 32.4 eV",
+      "charge_ref": "C 1s 284.8 eV (adventitious)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "WS2 | 32.6 | 0.7 | 5",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     }
+    ]
+   },
+   {
+    "label": "WO2 (W(IV))",
+    "peak": "4f7/2",
+    "be_eV": 33.1,
+    "be_range_eV": [
+     32.9,
+     33.1
+    ],
+    "fwhm_eV": null,
+    "line_shape": "symmetric",
+    "notes": "TF 33.1 (C 1s 284.8); NIST avg 32.9 ± 0.8 (8). O 1s of WO2 530.7 ± 0.3 (4 refs).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/tungsten.html",
+      "quote": "WO2 | 33.1 eV",
+      "charge_ref": "C 1s 284.8 eV (adventitious)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "WO2 | 32.9 | 0.8 | 8",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     }
+    ]
+   },
+   {
+    "label": "W(V) (use with caution)",
+    "peak": "4f7/2",
+    "be_eV": 34.4,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Some papers report W(V) ~34.4; W has no stable pentoxide (Biesinger).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "a W(V) species may be found (binding energy~ 34.4 eV) in some spectra",
+      "charge_ref": "literature (Alov 2005)"
+     }
+    ]
+   },
+   {
+    "label": "WO3 (W(VI))",
+    "peak": "4f7/2",
+    "be_eV": 35.8,
+    "be_range_eV": [
+     35.8,
+     36.1
+    ],
+    "fwhm_eV": null,
+    "line_shape": "symmetric",
+    "notes": "NIST avg 35.8 ± 0.4 (17); TF 36.1 (C 1s 284.8). O 1s of WO3 530.5 ± 0.2 (18 refs).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "WO3 | 35.8 | 0.4 | 17",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/tungsten.html",
+      "quote": "WO3 | 36.1 eV",
+      "charge_ref": "C 1s 284.8 eV (adventitious)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "O 1s values for WO3 and WO2 are 530.5 eV +/-0.2 eV (18 references) and 530.7 eV +/- 0.3 eV (4 references).",
+      "charge_ref": "literature averages"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "Energy-loss features: W metal loss ~37 eV (overlaps WO3 4f); WO3 loss ~42 eV.",
+    "position": "37 eV (W metal), 42 eV (WO3)",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/tungsten.html",
+      "quote": "Loss feature for W metal appears at 37eV and 42eV for WO3. W metal loss feature overlaps WO3 4f peaks.",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "W 5p3/2",
+    "note": "For metallic W include W 5p3/2 at +5.5 eV above W 4f7/2 (≈36.8 eV), RSF 0; it overlaps oxide components. For oxide species the 5p3/2 lies outside the 4f envelope and can be ignored.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "The W 5p3/2 peak is set at 5.5 eV above the W 4f7/2 peak.",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "the metal W 5p3/2 component which overlaps with the oxide components",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "W(IV) and W(VI) 4f7/2 and 4f5/2 generally constrained to equal FWHM (Biesinger).",
+   "TF: Smart background for WO3-on-W profiles; Linear/Shirley suitable for WO3 is not suitable for W metal.",
+   "Ar+ beam reduces WO3 to a continuum of oxidation states (TF).",
+   {
+    "source": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "The W(IV) and W(VI) - 4f7/2 and 4f5/2 peaks are generally all constrained to have equal FWHM.",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/tungsten.html",
+      "quote": "Tungsten oxide is reduced by an argon ion beam to form a continuum of oxidation states.",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "open_questions": [
+   "W(0): Biesinger/NIST 31.3 vs TF 31.6.",
+   "WO3: NIST avg 35.8 vs TF 36.1.",
+   "WC vs W2C not reliably separable by W 4f BE (31.2-31.9); no Thermo/Biesinger W2C value."
+  ]
+ },
+ {
+  "region": "Ti 2p",
+  "element": "Ti",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": "6.05 (Ti0), 5.72-5.77 (TiO2), ~6.0 (TiN); state-dependent",
+   "area_ratio": "2:1 constrained (Biesinger); 2p1/2 broader (Coster-Kronig)",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/search/label/Titanium",
+     "quote": "splitting (Δ=6.05 eV for Ti(0), Δ=5.72 eV for Ti(IV))",
+     "charge_ref": "standards"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/titanium.html",
+     "quote": "Splitting -value varies with chemical state (Δnitride=6.0eV, Δoxide=5.7eV).",
+     "charge_ref": "not stated on Thermo page for this element"
+    },
+    {
+     "url": "http://www.xpsfitting.com/search/label/Titanium",
+     "quote": "The intensity ratio of the Ti 2p3/2 and Ti 2p1/2 peaks are also constrained to 2:1.",
+     "charge_ref": "n/a"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Ti(0) metal",
+    "peak": "2p3/2",
+    "be_eV": 453.74,
+    "be_range_eV": [
+     453.7,
+     454.1
+    ],
+    "fwhm_eV": "0.59 (2p3/2) / 0.78 (2p1/2) at 10 eV PE; 0.69 / 0.83 at 20 eV PE",
+    "line_shape": "asymmetric; Biesinger LA(1.1,5,7)",
+    "notes": "Biesinger standard 453.74 (2p1/2 459.79); NIST avg 453.9 ± 0.3 (8); TF 454.1.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "Ti(0) (a) | 453.74 | 0.02 | 459.79 | 0.03 | 6.05 | 0.59 | 0.78 | 0.69 | 0.83",
+      "charge_ref": "metal standard",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "Ti(0) | 453.9 | 0.3 | 8 | 6.1 | 0.06 | 2",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/titanium.html",
+      "quote": "Ti metal | 454.1 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   },
+   {
+    "label": "TiC",
+    "peak": "2p3/2",
+    "be_eV": null,
+    "be_range_eV": [
+     454.9,
+     455.1
+    ],
+    "fwhm_eV": null,
+    "line_shape": "asymmetric (conductive); Ti-metal line shape works",
+    "notes": "C 1s carbide 281.7-281.9 eV (Biesinger).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/2008/10/titanium-carbide.html",
+      "quote": "The Ti 2p3/2 binding energy for the carbide is around 454.9 to 455.1 eV",
+      "charge_ref": "literature (Krzanowski 1997; Luthin 2001; Chang 2002)"
+     }
+    ]
+   },
+   {
+    "label": "Ti3C2Tx MXene (C–Ti–Tx)",
+    "peak": "2p3/2",
+    "be_eV": 455.0,
+    "be_range_eV": null,
+    "fwhm_eV": "0.8 (2p3/2), 1.5 (2p1/2)",
+    "line_shape": null,
+    "notes": "Halim 2016: 455.0 (2p1/2 461.2); Ti2+ 455.8, Ti3+ 457.2, TiO2 458.6, C–Ti–Fx 460.2. Fermi-edge referenced.",
+    "sources": [
+     {
+      "url": "https://research.coe.drexel.edu/mse/layeredsolids/wp-content/uploads/Halim_XPS_of_MXenes-2016.pdf",
+      "quote": "455.0 (461.2) 0.8 (1.5) 0.28 Ti (I, II or IV)",
+      "charge_ref": "Fermi edge set to 0 eV",
+      "doi": "10.1016/j.apsusc.2015.11.089"
+     }
+    ]
+   },
+   {
+    "label": "TiN",
+    "peak": "2p3/2",
+    "be_eV": 455.5,
+    "be_range_eV": [
+     454.9,
+     455.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": "apparent asymmetry = shake-ups/plasmons (Jaeger & Patscheider 2012)",
+    "notes": "NIST avg 455.5 ± 0.4 (via Biesinger); TF 454.9; N 1s 397.1 ± 0.3.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "Ti 2p3/2 = 455.5 eV +/-0.4 eV",
+      "charge_ref": "NIST average"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/titanium.html",
+      "quote": "TiN | 454.9 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   },
+   {
+    "label": "Ti(II) (TiO)",
+    "peak": "2p3/2",
+    "be_eV": 455.4,
+    "be_range_eV": [
+     455.4,
+     455.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Biesinger fit value 455.4; NIST avg 455.5 ± 0.6 (2), split 5.6.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "Ti(II) (at a BE of 455.4 eV)",
+      "charge_ref": "Ti metal 453.7 / TiO2 458.6 internal reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "Ti(II) Oxide | 455.5 | 0.6 | 2 | 5.6",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     }
+    ]
+   },
+   {
+    "label": "Ti2O3 (Ti(III))",
+    "peak": "2p3/2",
+    "be_eV": 457.2,
+    "be_range_eV": [
+     457.2,
+     457.3
+    ],
+    "fwhm_eV": "tied to Ti(II); slightly broader than Ti(IV) (Biesinger)",
+    "line_shape": null,
+    "notes": "Biesinger fit value 457.2; NIST avg 457.3 ± 0.7 (2), split 5.2.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "Ti(III) (at a BE of 457.2 eV)",
+      "charge_ref": "Ti metal 453.7 / TiO2 458.6 internal reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "Ti(III) Oxide | 457.3 | 0.7 | 2 | 5.2",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     }
+    ]
+   },
+   {
+    "label": "TiO2 (Ti(IV))",
+    "peak": "2p3/2",
+    "be_eV": 458.6,
+    "be_range_eV": [
+     458.46,
+     458.7
+    ],
+    "fwhm_eV": "0.99 (rutile) / 0.98 (anatase) at 10 eV PE; 1.04 at 20 eV PE; 2p1/2 ~1.97-2.01",
+    "line_shape": "symmetric",
+    "notes": "Rutile 458.46, anatase 458.59 (Biesinger standards); internal reference TiO2 458.6; NIST avg 458.7 ± 0.2 (13); TF 458.5.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "Ti(IV) Oxide (Rutile) | 458.46 | 0.09 | 464.23 | 0.13 | 5.77 | 0.99 | 1.97 | 1.04 | 2.01",
+      "charge_ref": "standard",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "Ti(IV) Oxide (Anatase) | 458.59 | 0.00 | 464.31 | 0.00 | 5.72 | 0.98 | 1.97 | 1.04 | 1.98",
+      "charge_ref": "standard",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "the clearly defined Ti(IV) (TiO2) 2p3/2 peak set at 458.6 eV",
+      "charge_ref": "internal reference option"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "Ti(IV) Oxide | 458.7 | 0.2 | 13 | 5.7 | 0.08 | 4",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/titanium.html",
+      "quote": "TiO2 | 458.5 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "TiN Ti 2p has satellite features (positions not given in opened sources).",
+    "position": null,
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/titanium.html",
+      "quote": "TiN has a complex peak shape, involving satellite features.",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Ru 3p3/2, In 3d3/2",
+    "note": "Listed by TF as overlapping Ti 2p.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/titanium.html",
+      "quote": "Overlapping regions: Ru3p3/2, In3d3/2",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Ti 2p1/2 much broader than 2p3/2 (Coster-Kronig): do not force equal doublet FWHM.",
+   "Per state: fixed 2p1/2 offset and 2:1 area; Ti(II)/Ti(III) FWHMs tied (Biesinger).",
+   "Internal references: Ti metal 453.7 eV or TiO2 458.6 eV instead of adventitious C.",
+   "TiO2 is readily reduced by Ar+ monomer sputtering (TF).",
+   {
+    "source": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/titanium.html",
+      "quote": "Ti2p1/2 component is much broader than the Ti2p3/2 peak",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Titanium",
+      "quote": "use the Ti 2p3/2 metal peak set at 453.7 eV or the clearly defined Ti(IV) (TiO2) 2p3/2 peak set at 458.6 eV",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "open_questions": [
+   "TiN: NIST avg 455.5 vs TF 454.9. TiC (454.9-455.1) overlaps TiN/Ti(II); use C 1s 281.7-282.0 to identify carbide.",
+   "Ti(II)/Ti(III) NIST averages rest on only 2 citations each."
+  ]
+ },
+ {
+  "region": "V 2p",
+  "element": "V",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": "7.50-7.62 (V0); 7.33-7.48 (V2O5); state-dependent",
+   "area_ratio": "~2:1 only if V 2p + O 1s share one background; 2p1/2 broader",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/search/label/Vanadium",
+     "quote": "V(0) | 512.4 | 0.2 | 10 | 7.62 | 0.06 | 5",
+     "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+     "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/vanadium.html",
+     "quote": "V2p peak has significantly split spin-orbit components (Δmetal=7.6eV).",
+     "charge_ref": "not stated on Thermo page for this element"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/vanadium.html",
+     "quote": "Splitting Δ-value varies with chemical state (e.g., ΔV2O5=7.4eV).",
+     "charge_ref": "not stated on Thermo page for this element"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "V(0) metal",
+    "peak": "2p3/2",
+    "be_eV": 512.22,
+    "be_range_eV": [
+     512.22,
+     512.4
+    ],
+    "fwhm_eV": "0.77 (2p3/2) / 1.11 (2p1/2) at 10 eV PE; 0.83 / 1.16 at 20 eV",
+    "line_shape": "asymmetric; Biesinger LA(1.2,5,8)",
+    "notes": "Biesinger standard 512.22 (2p1/2 519.75); Silversmit 512.35 (Fermi-referenced); NIST avg 512.4 ± 0.2 (10); TF 512.3.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(0) | 512.22 | 0.02 | 519.75 | 0.02 | 7.53 | 0.77 | 1.11 | 0.83 | 1.16",
+      "charge_ref": "Biesinger Table 2 (C 1s 284.8 eV)",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(0) | 512.35 | 0.20 | 7.50 | ... a) Corrected to E(Fermi)",
+      "charge_ref": "Fermi level (Silversmit et al. 2004 via Biesinger Table 3)",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/vanadium.html",
+      "quote": "V metal | 512.3 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   },
+   {
+    "label": "V2O3 (V(III))",
+    "peak": "2p3/2",
+    "be_eV": 515.29,
+    "be_range_eV": [
+     515.29,
+     515.4
+    ],
+    "fwhm_eV": "3.3-3.4 (2p3/2, single species, Silversmit); 2.7-4.0 in mixed oxides",
+    "line_shape": null,
+    "notes": "Silversmit (O 1s 530.0) 515.29; NIST avg V(III) oxide 515.4 ± 1.6 (4). Broadened by unresolved multiplet splitting. TF table lists 'V2O3 517.1 eV' - inconsistent with all other V(III) values (close to V2O5): treat as probable TF table error.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(III) Oxide | 515.29 | 0.20 | 7.33 | 3.3 to 3.4 | 4.0 to 4.4 | 2.7 to 4.0 | 3.1 to 4.7",
+      "charge_ref": "O 1s 530.0 eV (Silversmit)",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(III) Oxide | 515.4 | 1.6 | 4",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/vanadium.html",
+      "quote": "V2O3 | 517.1 eV",
+      "charge_ref": "not stated on Thermo page for this element",
+      "note": "flagged as suspicious"
+     }
+    ]
+   },
+   {
+    "label": "VO2 (V(IV))",
+    "peak": "2p3/2",
+    "be_eV": 516.35,
+    "be_range_eV": [
+     515.6,
+     516.4
+    ],
+    "fwhm_eV": "1.37 (2p3/2, 10 eV PE, Biesinger); 1.2 single species (Silversmit)",
+    "line_shape": null,
+    "notes": "Reference-dependent: 516.35 ± 0.07 (Biesinger, C 1s 284.8); 515.84 (Silversmit, O 1s 530.0); Biesinger data re-referenced to O 1s 530.0 = 515.6; NIST avg 516.3 ± 0.4 (3); TF 'V(IV)' 516.4.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(IV) Oxide | 516.35 | 0.07 | ... | 7.35 b) | 1.37",
+      "charge_ref": "C 1s 284.8 eV",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(IV) Oxide | 515.84 | 0.20 | 7.33 | 1.2 | 2.6 to 3.0",
+      "charge_ref": "O 1s 530.0 eV",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(V) = 517.16 eV +/- 0.01 eV and V(IV) = 515.6 eV +/- 0.07 eV from this work",
+      "charge_ref": "O 1s 530.0 eV"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(IV) Oxide | 516.3 | 0.4 | 3",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/vanadium.html",
+      "quote": "V (IV) | 516.4 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   },
+   {
+    "label": "V2O5 (V(V))",
+    "peak": "2p3/2",
+    "be_eV": 517.2,
+    "be_range_eV": [
+     517.16,
+     517.91
+    ],
+    "fwhm_eV": "0.94 (2p3/2) / 2.47 (2p1/2) at 10 eV PE; 1.01 / 2.49 at 20 eV",
+    "line_shape": "symmetric; no multiplet splitting (d0)",
+    "notes": "517.91 ± 0.11 (Biesinger, C 1s 284.8; 2p1/2 525.26); 517.20 (Silversmit, O 1s 530.0); 517.16 (Biesinger re-referenced to O 1s 530.0); NIST avg 517.3 ± 0.6 (23). Biesinger: O 1s ~530.75 is consistent with C 1s 284.8 for V oxides.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(V) Oxide | 517.91 | 0.11 | 525.26 | 0.13 | 7.35 | 0.94 | 2.47 | 1.01 | 2.49",
+      "charge_ref": "C 1s 284.8 eV",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(V) Oxide | 517.20 | 0.10 | 7.33 | 0.9 b) | 2.4 b) | 1.0 to 1.5 | 2.6",
+      "charge_ref": "O 1s 530.0 eV",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "V(V) Oxide | 517.3 | 0.6 | 23 | 7.48 | | 1",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "530.75+/-0.1 eV may be a more suitable O 1s reference value (in line with C 1s at 284.8 eV)",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "O 1s (and its satellites)",
+    "note": "V 2p (512-525 eV) sits just below O 1s (~530 eV). Acquire 507-540 eV together; fit V 2p + O 1s with a single Shirley/Smart background, else 2p3/2:2p1/2 deviates from ~2:1. At low V loading look for the V 2p doublet on the low-BE side of O 1s. With non-monochromatic sources O 1s X-ray satellites can fall in this window (general knowledge; no opened source gives positions).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/vanadium.html",
+      "quote": "Collect both the V2p and O1s regions together (507eV–540eV).",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/vanadium.html",
+      "quote": "the V2p and O1s regions should be fitted together, using a single Shirley or Smart background across both regions.",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "A Shirley background extended to include the O 1s portion of the spectrum is used here",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "V(III)/V(IV) broadened by unresolved multiplet splitting; V(V) and V(0) narrow.",
+   "V2O5 photoreduces: 8-10% V(V)->V(IV) seen with 210 W source over timed scans.",
+   "Charge reference: bulk V oxides may use O 1s (530.0 Silversmit / ~530.75 Biesinger); minor V -> adventitious C; strong V(V) or V(0) peak also possible.",
+   "V 2p1/2 much broader than 2p3/2 (appears shorter).",
+   {
+    "source": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "upwards of 8 to 10% conversion of V(V) to V(IV) was found",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Vanadium",
+      "quote": "In systems where vanadium is a minor oxide component, charge correction to adventitious carbon would be a superior choice.",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/vanadium.html",
+      "quote": "for V2p the V2p1/2 component is much broader than the V2p3/2 peak.",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "open_questions": [
+   "~0.5-0.7 eV systematic offset between C 1s 284.8 (Biesinger) and O 1s 530.0 (Silversmit) referenced V-oxide values - store reference with each value.",
+   "TF V2O3 517.1 eV contradicts V(III) 515.3-515.4 (Silversmit/NIST). TF also lists V(II) 513.6, V(IV) 516.4.",
+   "O 1s X-ray satellite positions (non-monochromatic) not sourced."
+  ]
+ },
+ {
+  "region": "Ce 3d",
+  "element": "Ce",
+  "spin_orbit": {
+   "components": [
+    "3d5/2 (v series)",
+    "3d3/2 (u series)"
+   ],
+   "splitting_eV": "~18.6 (Ce(IV)); ~18.2 (Ce(III), Bêche)",
+   "area_ratio": "3:2 (Bêche fixed I(3d5/2)/I(3d3/2) = 1.5)",
+   "source": [
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/lanthanide-rare-earth/cerium.html",
+     "quote": "Ce3d region has well separated spin-orbit components (Δ=18.6eV).",
+     "charge_ref": "not stated on Thermo page for this element"
+    },
+    {
+     "url": "https://doi.org/10.1002/sia.2686",
+     "quote": "The spin-orbit splitting is about 18.6 eV. The intensity ratio I 3d 5/2 /I 3d 3/2 was fixed to 1.5.",
+     "charge_ref": "C 1s adventitious 285.0 eV (not 284.8)",
+     "doi": "10.1002/sia.2686",
+     "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+    },
+    {
+     "url": "https://doi.org/10.1002/sia.2686",
+     "quote": "The spin-orbit splitting is about 18.2 eV.",
+     "charge_ref": "C 1s 285.0 eV (Ce(III), CePO4)",
+     "doi": "10.1002/sia.2686",
+     "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Ce(IV) CeO2 - v",
+    "peak": "3d5/2 v",
+    "be_eV": 882.5,
+    "be_range_eV": [
+     882.1,
+     882.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Morgan 882.5; CeO2(111) film 882.1 (OSTI review); TF Ce(IV) oxide ~882.",
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "peaks u, v, u ii, and v ii (901.2, 882.5, 907.8 and 889.2 eV, respectively)",
+      "charge_ref": "O 1s 529.7 eV (carbon-free CeO2 single crystal)",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/lanthanide-rare-earth/cerium.html",
+      "quote": "Ce(IV) oxide [1] | ~882 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "https://www.osti.gov/servlets/purl/1822077",
+      "quote": "six peaks at 916.2, 907.2, 900.8, 898.0, 888.9 and 882.1 eV indicate the presence of Ce 4+",
+      "charge_ref": "not checked",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "Ce(IV) CeO2 - v''",
+    "peak": "3d5/2 v''",
+    "be_eV": 889.2,
+    "be_range_eV": [
+     888.9,
+     889.2
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "u, v, u ii, and v ii (901.2, 882.5, 907.8 and 889.2 eV, respectively)",
+      "charge_ref": "O 1s 529.7 eV (carbon-free CeO2 single crystal)",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "Ce(IV) CeO2 - v''' (4f0 final state)",
+    "peak": "3d5/2 v'''",
+    "be_eV": 898.3,
+    "be_range_eV": [
+     898.0,
+     898.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Morgan 898.3; Bêche 898.3 ± 0.1 (C 1s 285.0); film 898.0.",
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "u iii and v iii peaks (917.0 and 898.3 eV, respectively) come from a Ce 3d9 4f0 O 2p6 final state",
+      "charge_ref": "O 1s 529.7 eV (carbon-free CeO2 single crystal)",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://doi.org/10.1002/sia.2686",
+      "quote": "u and v respectively located at about 916.9 and 898.3 ± 0.1 eV",
+      "charge_ref": "C 1s 285.0 eV",
+      "doi": "10.1002/sia.2686",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "Ce(IV) CeO2 - u",
+    "peak": "3d3/2 u",
+    "be_eV": 901.2,
+    "be_range_eV": [
+     900.8,
+     901.2
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "u, v, u ii, and v ii (901.2, 882.5, 907.8 and 889.2 eV, respectively)",
+      "charge_ref": "O 1s 529.7 eV (carbon-free CeO2 single crystal)",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "Ce(IV) CeO2 - u''",
+    "peak": "3d3/2 u''",
+    "be_eV": 907.8,
+    "be_range_eV": [
+     907.2,
+     907.8
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "u, v, u ii, and v ii (901.2, 882.5, 907.8 and 889.2 eV, respectively)",
+      "charge_ref": "O 1s 529.7 eV (carbon-free CeO2 single crystal)",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "Ce(IV) CeO2 - u''' (Ce(IV) fingerprint)",
+    "peak": "3d3/2 u'''",
+    "be_eV": 917.0,
+    "be_range_eV": [
+     916.2,
+     917.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Absent for pure Ce(III). Bêche 916.9; film 916.2.",
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "u iii and v iii peaks (917.0 and 898.3 eV, respectively)",
+      "charge_ref": "O 1s 529.7 eV (carbon-free CeO2 single crystal)",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/lanthanide-rare-earth/cerium.html",
+      "quote": "Ce(IV) has peak at 917eV, which is absent in Ce(III) spectrum.",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   },
+   {
+    "label": "Ce(III) - v0",
+    "peak": "3d5/2 v0",
+    "be_eV": 880.7,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Morgan: sputtered CeO2 used to mimic Ce2O3 (non-stoichiometric). TF Ce(III) oxide ~880.",
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "the peaks u 0 and v 0 at 899.2 and 880.7, respectively, are a consequence of a Ce 3d9 4f2 O 2p5 final state",
+      "charge_ref": "O 1s 529.7 eV (carbon-free CeO2 single crystal)",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/lanthanide-rare-earth/cerium.html",
+      "quote": "Ce(III) oxide | ~880 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   },
+   {
+    "label": "Ce(III) - v'",
+    "peak": "3d5/2 v'",
+    "be_eV": 885.6,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "those labelled u i and v i have binding energies of 903.9 and 885.6 eV",
+      "charge_ref": "O 1s 529.7 eV (carbon-free CeO2 single crystal)",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "Ce(III) - u0",
+    "peak": "3d3/2 u0",
+    "be_eV": 899.2,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "the peaks u 0 and v 0 at 899.2 and 880.7, respectively",
+      "charge_ref": "O 1s 529.7 eV (carbon-free CeO2 single crystal)",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "Ce(III) - u'",
+    "peak": "3d3/2 u'",
+    "be_eV": 903.9,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "those labelled u i and v i have binding energies of 903.9 and 885.6 eV",
+      "charge_ref": "O 1s 529.7 eV (carbon-free CeO2 single crystal)",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "Extra v/u features are final-state (charge-transfer) components of single states: CeO2 6 peaks (v/u, v''/u'', v'''/u'''); Ce(III) 4 peaks (v0/u0, v'/u'). Burroughs nomenclature.",
+    "position": "see states",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/lanthanide-rare-earth/cerium.html",
+      "quote": "the Ce3d spectrum from a pure CeO2 sample will have six visible components, even though there is only one chemical state.",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Ba MNN",
+    "note": "Listed by TF as overlapping Ce 3d.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/lanthanide-rare-earth/cerium.html",
+      "quote": "Overlapping regions: Ba MNN",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Collect the whole Ce 3d region (~875-925 eV) and compare the full envelope with references.",
+   "Morgan 2023: the high-BE O 1s component of ceria is not an 'oxygen vacancy' peak; quantify reduction via Ce(III) with O 1s.",
+   {
+    "source": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/lanthanide-rare-earth/cerium.html",
+      "quote": "Collecting the entire Ce3d region makes data interpretation as straightforward as possible.",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "https://doi.org/10.1002/sia.7254",
+      "quote": "it is shown that this peak cannot be due to vacancies",
+      "charge_ref": "n/a",
+      "doi": "10.1002/sia.7254",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   }
+  ],
+  "open_questions": [
+   "Morgan's Ce(III) reference is sputtered CeO2, not bulk Ce2O3.",
+   "References differ: Morgan O 1s 529.7; Bêche C 1s 285.0 (≈0.2 eV vs 284.8 convention).",
+   "Morgan/Bêche numbers read via search-engine full-text extracts (Cardiff/Wiley PDFs returned 403).",
+   "FWHM / constraint set for a 10-peak Ce 3d model not sourced."
+  ]
+ },
+ {
+  "region": "Sn 3d",
+  "element": "Sn",
+  "spin_orbit": {
+   "components": [
+    "3d5/2",
+    "3d3/2"
+   ],
+   "splitting_eV": 8.41,
+   "area_ratio": "3:2 (d-level; not stated by sources)",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/search/label/Tin",
+     "quote": "Sn 3d5/2-3d1/2 splitting: 8.41 eV [3]",
+     "charge_ref": "Handbook (Moulder 1992)"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/tin.html",
+     "quote": "Sn3d region has well-separated spin-orbit components (Δmetal=8.4eV).",
+     "charge_ref": "not stated on Thermo page for this element"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Sn(0) metal",
+    "peak": "3d5/2",
+    "be_eV": 484.9,
+    "be_range_eV": [
+     484.9,
+     485.2
+    ],
+    "fwhm_eV": "0.59 at 10 eV PE (Biesinger standard)",
+    "line_shape": "slightly asymmetric, LA(1.2,1.5,5); loss features above 3d3/2",
+    "notes": "Biesinger standard 484.90; NIST avg 485.0 ± 0.5 (23); TF 485.2.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tin",
+      "quote": "Sn(0): 484.90 eV, 0.59 eV FWHM at 10 eV pass energy, slightly asymmetric peak-shape defined by LA(1.2,1.5,5).",
+      "charge_ref": "standard"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tin",
+      "quote": "Sn(0) | 485.0 | 0.5 | 23",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/tin.html",
+      "quote": "Sn metal | 485.2 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   },
+   {
+    "label": "SnO (Sn(II))",
+    "peak": "3d5/2",
+    "be_eV": 486.5,
+    "be_range_eV": [
+     486.0,
+     486.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "NIST avg 486.5 ± 0.6 (6); TF ~486 (C 1s 284.8).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tin",
+      "quote": "SnO | 486.5 | 0.6 | 6",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/tin.html",
+      "quote": "SnO | ~486 eV",
+      "charge_ref": "C 1s 284.8 eV (adventitious)"
+     }
+    ]
+   },
+   {
+    "label": "SnO2 (Sn(IV))",
+    "peak": "3d5/2",
+    "be_eV": 486.7,
+    "be_range_eV": [
+     486.6,
+     486.77
+    ],
+    "fwhm_eV": "1.61 at 10 eV PE (air-formed oxide on Sn, Biesinger)",
+    "line_shape": null,
+    "notes": "NIST avg 486.7 ± 0.3 (19); TF ~486.6; air-formed oxide 486.77; ITO 486.8.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tin",
+      "quote": "SnO2 | 486.7 | 0.3 | 19",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/tin.html",
+      "quote": "SnO2 | ~486.6 eV",
+      "charge_ref": "C 1s 284.8 eV (adventitious)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tin",
+      "quote": "Air formed oxide on polished Sn metal: 486.77 eV, 1.61 eV FWHM at 10 eV pass energy",
+      "charge_ref": "standard"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "Loss features on the high-BE side of Sn metal 3d3/2.",
+    "position": null,
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/tin.html",
+      "quote": "Loss features are observed to higher binding energy side of 3d3/2 spin-orbit component for Sn metal.",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Na KLL",
+    "note": "Listed by TF as overlapping Sn 3d.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/tin.html",
+      "quote": "Overlapping regions: Na KLL",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "SnO vs SnO2 differ by ~0.2-0.6 eV only; use valence band (TF) or Sn MNN Auger parameter (Biesinger).",
+   {
+    "source": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/tin.html",
+      "quote": "SnO and SnO2 have similar binding energies.",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/tin.html",
+      "quote": "Collect XPS valence band spectrum to distinguish between SnO and SnO2.",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tin",
+      "quote": "The Auger parameter and Auger spectral shapes may be helpful here",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "open_questions": [
+   "Sn Auger parameter values exist in a Biesinger table image (not transcribed)."
+  ]
+ },
+ {
+  "region": "Bi 4f",
+  "element": "Bi",
+  "spin_orbit": {
+   "components": [
+    "4f7/2",
+    "4f5/2"
+   ],
+   "splitting_eV": 5.31,
+   "area_ratio": "4:3 (f-level; not stated by sources)",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/search/label/Bismuth",
+     "quote": "Bi 4f7/2 - 4f5/2 splitting: 5.31 eV [2]",
+     "charge_ref": "Handbook (Moulder 1992)"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/bismuth.html",
+     "quote": "Bi4f region has well-separated spin-orbit components (Δ=5.3eV).",
+     "charge_ref": "not stated on Thermo page for this element"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Bi(0) metal",
+    "peak": "4f7/2",
+    "be_eV": 156.9,
+    "be_range_eV": [
+     156.9,
+     157.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": "asymmetric",
+    "notes": "NIST avg 156.9 ± 0.1 (12); TF 157.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Bismuth",
+      "quote": "Bi(0) | 156.9 | 0.1 | 12",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/bismuth.html",
+      "quote": "Bi metal | 157 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/bismuth.html",
+      "quote": "Peaks in the Bi4f region have an asymmetric peak shape for bismuth metal.",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   },
+   {
+    "label": "Bi2O3 (Bi(III))",
+    "peak": "4f7/2",
+    "be_eV": 159.3,
+    "be_range_eV": [
+     159.0,
+     159.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": "symmetric",
+    "notes": "NIST avg 159.3 ± 0.9 (9) - large spread; TF 159. Bi2S3 158.8 ± 0.5 (same table) is close.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Bismuth",
+      "quote": "Bi2O3 | 159.3 | 0.9 | 9",
+      "charge_ref": "Biesinger table of NIST SRD 20 (v3.4) literature averages; underlying entries use mixed charge references",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/bismuth.html",
+      "quote": "Bi2O3 | 159 eV",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "Si 2s loss features",
+    "note": "TF lists Si 2s loss features as overlapping Bi 4f (relevant on SiO2/Si). S 2p overlap with Bi 4f5/2 is commonly cited but not stated by an opened source.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/other-metal/bismuth.html",
+      "quote": "Overlapping regions: Si2s loss features",
+      "charge_ref": "not stated on Thermo page for this element"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Metal asymmetric; compounds symmetric (TF)."
+  ],
+  "open_questions": [
+   "Bi2O3 NIST spread ±0.9 eV (9 refs)."
+  ]
+ },
+ {
+  "region": "C 1s (with metals: carbides, carbonate, K 2p overlap)",
+  "element": "C",
+  "spin_orbit": null,
+  "states": [
+   {
+    "label": "Metal carbide (generic)",
+    "peak": "1s",
+    "be_eV": 283.0,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "TF generic value.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "quote": "Metal carbide | ~283 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV"
+     }
+    ]
+   },
+   {
+    "label": "TiC (C–Ti)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     281.7,
+     281.9
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/2008/10/titanium-carbide.html",
+      "quote": "the C 1s peak for the carbide is around 281.7 to 281.9 eV",
+      "charge_ref": "literature"
+     }
+    ]
+   },
+   {
+    "label": "Ti3C2Tx MXene (C–Ti–Tx)",
+    "peak": "1s",
+    "be_eV": 282.0,
+    "be_range_eV": null,
+    "fwhm_eV": "0.6",
+    "line_shape": null,
+    "notes": "Halim 2016: 282.0, unchanged by sputtering; slightly above Ti3AlC2 (281.5-281.8). Fermi-referenced. NSF-PAR critical analysis recommends C–Ti at 282.0 as internal reference when Fermi edge unusable.",
+    "sources": [
+     {
+      "url": "https://research.coe.drexel.edu/mse/layeredsolids/wp-content/uploads/Halim_XPS_of_MXenes-2016.pdf",
+      "quote": "C 1s 282.0 0.6 0.54 C Ti Tx (I, II,III, or IV)",
+      "charge_ref": "Fermi edge = 0 eV",
+      "doi": "10.1016/j.apsusc.2015.11.089"
+     },
+     {
+      "url": "https://par.nsf.gov/servlets/purl/10226431",
+      "quote": "in cases where the Fermi edge is not sharp enough to use for calibration, we recommend setting the BE in the C 1s spectra to 282.0 eV",
+      "charge_ref": "proposed internal reference (Ti3C2Tz)",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "Mo2C (C–Mo)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     282.8,
+     283.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "283.1 (c-Mo2C, AdC 284.8, JPCC 2026); 283.3 (ALD, Adv. Mater. Interfaces 2024); 282.8 (MoC-Mo2C, Nat. Commun. 2021); 283.5 and 282.7 (Catal. Today 2004).",
+    "sources": [
+     {
+      "url": "https://sites.chemistry.unt.edu/~sqma/pages/pictures/Publications/P_415.pdf",
+      "quote": "corresponding carbidic C 1s features at 283.1 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV",
+      "doi": "10.1021/acs.jpcc.5c07904",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://doi.org/10.1002/admi.202400270",
+      "quote": "the carbon within the film is predominantly carbidic at 283.3 eV",
+      "charge_ref": "not checked",
+      "doi": "10.1002/admi.202400270",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://www.nature.com/articles/s41467-021-27118-6",
+      "quote": "The peak at a BE of 282.8 eV is assigned to the Mo-C species",
+      "charge_ref": "not checked",
+      "doi": "10.1038/s41467-021-27118-6",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://suslick.illinois.edu/documents/cataltoday.04.139.pdf",
+      "quote": "Characteristic of Mo2C, the carbidic C1s peak was observed at a binding energy of 283.5 eV",
+      "charge_ref": "not checked",
+      "doi": "10.1016/j.cattod.2003.11.010",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "WC / W2C (C–W)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     282.7,
+     283.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "WC 282.7-283.0 (Biesinger standard). W2C: Catal. Today 2004 carbidic 282.7 (deconvoluted) - sparse.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Tungsten",
+      "quote": "The C 1s peak for WC (tungsten carbide) is at 282.7 - 283.0 eV [2].",
+      "charge_ref": "standards (Biesinger 2009)"
+     },
+     {
+      "url": "https://suslick.illinois.edu/documents/cataltoday.04.139.pdf",
+      "quote": "the C1s peaks of both catalysts are dominated by carbidic (282.7 eV) and polymeric carbon (∼ 284.3 eV)",
+      "charge_ref": "not checked",
+      "doi": "10.1016/j.cattod.2003.11.010",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "Fe3C / Fe carbide (C–Fe)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     283.1,
+     283.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "283.1 (J. Catal. 2022, quasi-in-situ FTS); 283.1-283.3 (Angew. 2026 model surfaces). Fe3C vs χ-Fe5C2 not separated.",
+    "sources": [
+     {
+      "url": "https://doi.org/10.1016/j.jcat.2022.11.002",
+      "quote": "The C 1 s signal at 283.1 eV due to Fe-carbide decreases in parallel with the Fe intensity.",
+      "charge_ref": "not checked",
+      "doi": "10.1016/j.jcat.2022.11.002",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     },
+     {
+      "url": "https://www.uni-ulm.de/fileadmin/website_uni_ulm/nawi.inst.250/publications/AngewChemIntEd_2026_e5104870_Fischer-Tropsch.pdf",
+      "quote": "XP spectra show a narrow C 1s peak at 283.1 eV, which is assigned to carbide",
+      "charge_ref": "not checked",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "SiC (C–Si)",
+    "peak": "1s",
+    "be_eV": 283.0,
+    "be_range_eV": [
+     282.2,
+     283.8
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Biesinger (NIST avg) 283.0 ± 0.8; also 282.8 (C–C at 285).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/2012/01/silicon.html",
+      "quote": "C 1s for SiC (silicon carbide) is at 283.0 eV +/- 0.8 eV.",
+      "charge_ref": "NIST literature average"
+     },
+     {
+      "url": "https://doi.org/10.4236/jmmce.2016.41007",
+      "quote": "the C-Si bonds at 282.8 eV [16] characteristic of the silicon carbide phase and the C-C bonds at 285 eV",
+      "charge_ref": "C–C 285 eV",
+      "doi": "10.4236/jmmce.2016.41007",
+      "note": "text obtained from a search-engine full-text extract of this URL; direct download blocked (403) or not parsed - re-verify before relying"
+     }
+    ]
+   },
+   {
+    "label": "Carbonate CO3(2-)",
+    "peak": "1s",
+    "be_eV": 289.3,
+    "be_range_eV": [
+     288.7,
+     289.9
+    ],
+    "fwhm_eV": "narrower than ester O–C=O (TF)",
+    "line_shape": null,
+    "notes": "Average of 18 carbonates 289.3 ± 0.6 (+4.5 eV above AdC); CaCO3 289.5 ± 0.1; Ag2CO3 ~288.5; TF 288-290. Overlaps AdC ester O–C=O; check metal:CO3 stoichiometry.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/2011/03/c-1s-carbonates.html",
+      "quote": "The C 1s binding energy average for carbonate ((CO3)2-) is 289.3 +/- 0.6 eV (average of 18 carbonates",
+      "charge_ref": "C 1s adventitious 284.8 eV"
+     },
+     {
+      "url": "http://www.xpsfitting.com/2011/03/c-1s-carbonates.html",
+      "quote": "Calcium carbonate is at 289.5 eV +/-0.1 eV",
+      "charge_ref": "C 1s 284.8 eV"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "quote": "Metal carbonate | 288–290 eV",
+      "charge_ref": "C 1s 284.8 eV"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "quote": "Metal carbonate peak tends to be narrower than typical ester peak.",
+      "charge_ref": "n/a"
+     }
+    ]
+   },
+   {
+    "label": "Adventitious C–C/C–H (charge reference)",
+    "peak": "1s",
+    "be_eV": 284.8,
+    "be_range_eV": [
+     284.5,
+     285.2
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "See fitting_notes for caveats.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/2008/10/using-adventitious-carbon-for-charge.html",
+      "quote": "the C 1s signal generally ranges from 284.7 eV to as high as 285.2 eV",
+      "charge_ref": "conductive samples, calibrated instrument"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/carbon",
+      "quote": "the average C–C/C–H AdC aliphatic peak position was shown to be 284.81 eV (+/- 0.25 eV)",
+      "charge_ref": "secondary internal reference (Grey et al. 2024)"
+     }
+    ]
+   },
+   {
+    "label": "Graphitic sp2 C=C (carbon support)",
+    "peak": "1s",
+    "be_eV": 284.5,
+    "be_range_eV": [
+     284.1,
+     284.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": "asymmetric (LA) + π–π* shake-up ~290.9 eV",
+    "notes": "Biesinger 284.5 (284.46 ± 0.14, 21 NIST refs); TF sp2 ~284.1 (sp3 +1 eV) - disagreement.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/2022/06/graphiticgraphenecarbon-nanotube-c-1s.html",
+      "quote": "An average of values for graphite from 21 references from the NIST database [1] is 284.46 eV with a standard deviation of 0.14 eV.",
+      "charge_ref": "graphite C=C 284.5 used as reference"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "quote": "sp2 carbon | ~284.1 eV",
+      "charge_ref": "sp3 at 284.8"
+     },
+     {
+      "url": "http://www.xpsfitting.com/2008/12/graphite.html",
+      "quote": "structure related to the pi to pi* transition (shake-up) at around 290.9 eV",
+      "charge_ref": "graphite 284.5"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "Graphitic π–π* shake-up ~290.9 eV; π–π* satellites can be confused with K 2p3/2.",
+    "position": "~290.9 eV (graphite)",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "quote": "π-π* satellite can be confused with potassium’s K2p3/2 peak.",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "K 2p",
+    "note": "K 2p3/2 ~292.2-293.2 eV for common salts (KCl 292.7-292.9, KBr 293.0-293.2, KF 292.8, K2SO4 292.9, K3PO4 292.5; K metal 294.7, 1 ref); K 2p1/2 at +2.77-2.8 eV. Overlaps carbonate tail / π–π* / CF region. Confirm with K 2p1/2 and K 2s (~380 eV); extend C 1s window to 305 eV.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/alkali-metal/potassium.html",
+      "quote": "KCl | 292.9 eV",
+      "charge_ref": "C 1s 284.8 eV (adventitious)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/alkali-metal/potassium.html",
+      "quote": "KBr | 293.2 eV",
+      "charge_ref": "C 1s 284.8 eV"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/alkali-metal/potassium.html",
+      "quote": "K2p peak has clearly spaced spin-orbit components (Δchloride=2.8eV).",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/alkali-metal/potassium.html",
+      "quote": "extend range to 305eV to capture the K2p region.",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Potassium",
+      "quote": "KCl | 292.7 | 0.2 | 4",
+      "charge_ref": "Biesinger literature table",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Potassium",
+      "quote": "KBr | 293.0 | 0.1 | 4",
+      "charge_ref": "Biesinger literature table",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Potassium",
+      "quote": "K2SO4 | 292.9 | 0.6 | 2",
+      "charge_ref": "Biesinger literature table",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Potassium",
+      "quote": "K | 294.7 | | 1",
+      "charge_ref": "Biesinger literature table",
+      "note": "value transcribed from a table image embedded in the page (not machine-readable text)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Potassium",
+      "quote": "K 2p3/2-1/2 splitting is 2.77 to 2.8 eV.",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Potassium",
+      "quote": "it is often easier to use the K 2s peak (~380 eV)",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "quote": "Check for presence of K2p1/2 and K2s peaks for confirmation of potassium.",
+      "charge_ref": "n/a"
+     }
+    ]
+   },
+   {
+    "with": "Ru 3d",
+    "note": "Ru 3d3/2 directly overlaps C 1s; constrain from Ru 3d5/2 (TF).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "quote": "Direct overlap between Ru3d3/2 and C1s peaks.",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "AdC (Biesinger): C–C/C–H 284.8 eV conventional, error ±0.2-0.3 eV; 5-year multi-user study 284.91 ± 0.25; literature uses 284.5-285.0 - always record the source's reference.",
+   "Polymers/organics often referenced to 285.0 (Beamson & Briggs); graphitic C=C at 284.5 - 284.5 is NOT appropriate for AdC (Biesinger).",
+   "TF: 284.8 is not always valid (AdC on native Al oxide ~286 eV); varies with hydrocarbon type, film thickness, sample.",
+   "Carbon-supported catalysts: graphitic C=C (284.5, asymmetric) and AdC (284.8) coexist; carbide components (281.7-283.5) lie below both; carbonate/ester 288.5-290.",
+   "Ar+ sputtering can create artefact carbides (TF).",
+   {
+    "source": [
+     {
+      "url": "http://www.xpsfitting.com/2008/10/using-adventitious-carbon-for-charge.html",
+      "quote": "binding of 284.91 eV ±0.25eV",
+      "charge_ref": "multi-user facility, insulating samples"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/carbon",
+      "quote": "values ranging from 285.0 eV to 284.5 eV have been used in some cases, remember to check for this value",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "http://www.xpsfitting.com/2022/06/graphiticgraphenecarbon-nanotube-c-1s.html",
+      "quote": "this value is not appropriate as a value to use for AdC charge referencing",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "quote": "Not always a valid charge reference value (e.g., C1s peak for adventitious carbon on native oxide of aluminum appears at ~286eV).",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "quote": "Metal carbides may be inadvertently formed during argon sputtering of metal-containing compounds",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "open_questions": [
+   "Greczynski & Hultman AdC-referencing critique (work-function dependence) not opened in this pass.",
+   "Graphitic sp2: TF ~284.1 vs Biesinger 284.5.",
+   "Mo2C, Fe3C, W2C C 1s from individual papers via search extracts (not Thermo/Biesinger); spread ~0.7 eV.",
+   "NIST SRD 20 web app (Blazor) not scraped; NIST numbers here are only Biesinger-tabulated NIST v3.4 averages."
+  ]
+ }
+]

@@ -87,7 +87,8 @@
       chart.data.source_info.block.label) || chartEl.name || "";
     var MANUAL_TEMPLATE = "__manual__";
     function normalizeRegion(value) {
-      return String(value || "").toLowerCase().replace(/\s+/g, "");
+      return String(value || "").toLowerCase().replace(/\s+/g, "")
+        .replace(/[‐‑‒–—−]/g, "-");
     }
     function xpsRegionMatch(template, value) {
       var target = normalizeRegion(template.region);
@@ -99,7 +100,9 @@
     }
     var isC1s = technique === "xps" && xpsRegionMatch({ region: "C 1s" }, region);
     var suggested = technique === "xps"
-      ? templates.find(function (item) { return xpsRegionMatch(item, region); })
+      ? (templates.find(function (item) {
+        return normalizeRegion(item.region) === normalizeRegion(region);
+      }) || templates.find(function (item) { return xpsRegionMatch(item, region); }))
       : templates.find(function (item) {
         return region && new RegExp(item.id.indexOf("raman") === 0 ? "raman" :
           item.id.split("-")[1], "i").test(region);
@@ -120,8 +123,21 @@
       templateSelect.appendChild(node("option", { value: MANUAL_TEMPLATE,
         text: "不使用模板（手动添加组分）" }));
     }
+    var templateGroups = [];
     templates.forEach(function (item) {
-      templateSelect.appendChild(node("option", { value: item.id, text: item.name || item.id }));
+      var label = item.region || "其他";
+      var group = templateGroups.find(function (entry) { return entry.label === label; });
+      if (!group) {
+        group = { label: label, items: [] };
+        templateGroups.push(group);
+      }
+      group.items.push(item);
+    });
+    templateGroups.forEach(function (group) {
+      var options = group.items.map(function (item) {
+        return node("option", { value: item.id, text: item.title || item.name || item.id });
+      });
+      templateSelect.appendChild(node("optgroup", { label: group.label }, options));
     });
     if (suggested) templateSelect.value = suggested.id;
     else if (technique === "xps") templateSelect.value = MANUAL_TEMPLATE;
@@ -311,6 +327,41 @@
       }
       return chargeSource.value === "manual" ? Number(manualDelta.value) : 0;
     }
+    function renderTemplateInfo(template) {
+      templateNote.replaceChildren();
+      if (!template) return;
+      if (template.elements && typeof template.elements === "object") {
+        var tableEl = node("table", { className: "peak-fit-guidance-table",
+          "data-testid": "peak-fit-guidance-table" });
+        var bodyEl = node("tbody");
+        function displayValue(value) {
+          return Array.isArray(value) ? value.join("–") :
+            (value && typeof value === "object" ? JSON.stringify(value) : String(value));
+        }
+        Object.keys(template.elements).forEach(function (group) {
+          var entries = template.elements[group];
+          if (entries && typeof entries === "object" && !Array.isArray(entries)) {
+            Object.keys(entries).forEach(function (key) {
+              bodyEl.appendChild(node("tr", {}, [
+                node("th", { text: group + " · " + key }),
+                node("td", { text: displayValue(entries[key]) })
+              ]));
+            });
+          } else {
+            bodyEl.appendChild(node("tr", {}, [
+              node("th", { text: group }),
+              node("td", { text: displayValue(entries) })
+            ]));
+          }
+        });
+        tableEl.appendChild(bodyEl);
+        templateNote.appendChild(tableEl);
+      }
+      if (template.notes) {
+        templateNote.appendChild(node("div", { className: "peak-fit-template-notes",
+          text: template.notes }));
+      }
+    }
     function updateChargeNote() {
       if (!isC1s && chargeSource.value === "c1s" && reusedCorrection) {
         chargeNote.textContent = "沿用 C 1s 的荷电校正 Δ=" +
@@ -405,7 +456,7 @@
       var template = templates.find(function (item) { return item.id === templateSelect.value; });
       manualWindow = false;
       if (technique === "xps" && templateSelect.value === MANUAL_TEMPLATE) {
-        templateNote.textContent = "";
+        templateNote.replaceChildren();
         activeTemplateWindow = null;
         constraintRules = [];
         components = [];
@@ -443,10 +494,9 @@
         }
         activeTemplateWindow = Array.isArray(templateWindow) ? templateWindow : null;
         setTemplateWindow(activeTemplateWindow);
-        templateNote.textContent = template.notes || "";
+        renderTemplateInfo(template);
       }
-      var guidanceOnly = technique === "xps" &&
-        (!Array.isArray(template.components) || !template.components.length);
+      var guidanceOnly = technique === "xps" && template.guidance_only === true;
       if (guidanceOnly) {
         constraintRules = [];
         components = [];
@@ -455,7 +505,7 @@
         activeTemplateWindow = null;
         setTemplateWindow(null);
         result = null;
-        status.textContent = template.notes || "该模板仅作参考，不会自动添加组分";
+        status.textContent = "该模板仅作参考，不会自动添加组分";
         updateChargeLabel();
         draw();
         return;
@@ -560,17 +610,27 @@
         var splitHigh = valueInput(component.fwhm_high || component.fwhm, "any", 0.001);
         var constraints = node("input", { type: "text",
           value: JSON.stringify(component.constraints || []), placeholder: "约束 JSON" });
-        var citation = (component.source_ids || []).map(function (id) {
+        var sourceIds = Array.isArray(component.source_ids) ? component.source_ids : [];
+        var citation = sourceIds.map(function (id) {
           var source = refs.sources[id];
           return id === "model_inference" ? "模型推断" :
             id + ": " + (typeof source === "string" ? source :
               (source && (source.title || source.reference || source.url) || ""));
         }).join("\n") || "模型推断";
-        var sourceId = (component.source_ids || []).filter(function (id) {
-          return id !== "model_inference";
-        })[0];
-        var chip = node("span", { className: "peak-fit-citation",
-          title: citation, text: sourceId || "模型推断" });
+        var citations = node("span", { className: "peak-fit-citations" });
+        (sourceIds.length ? sourceIds : ["model_inference"]).forEach(function (id) {
+          var source = refs.sources[id];
+          var reference = typeof source === "string" ? source :
+            (source && (source.title || source.reference || source.url) || "");
+          citations.appendChild(node("span", { className: "peak-fit-citation",
+            title: id === "model_inference" ? "模型推断，未引用参考文献" :
+              id + ": " + reference, text: id }));
+        });
+        var evidenceLabels = { extract: "摘录待核对", single_paper: "单篇报道" };
+        if (evidenceLabels[component.evidence]) {
+          citations.appendChild(node("span", { className: "peak-fit-evidence-badge",
+            title: "证据类型：" + component.evidence, text: evidenceLabels[component.evidence] }));
+        }
         var cell = function (child, className) {
           return node("td", { className: className || "" }, [child]);
         };
@@ -584,7 +644,7 @@
         row.appendChild(cell(shape));
         row.appendChild(cell(eta));
         row.appendChild(cell(fixedCenter));
-        row.appendChild(cell(chip));
+        row.appendChild(cell(citations));
         row.appendChild(cell(remove));
         var advanced = node("details", { className: "peak-fit-advanced" });
         advanced.appendChild(node("summary", { text: "高级参数" }));
@@ -926,6 +986,8 @@
               fixed: c.fwhm_fixed === true },
             fwhm_high: { value: Number(c.fwhm_high || c.fwhm), bounds: fb,
               fixed: c.fwhm_fixed === true },
+            sources: (c.source_ids || []).slice(),
+            evidence: c.evidence,
             constraints: c.constraints || []
           };
         }),
@@ -1060,9 +1122,11 @@
           reduced_chi2: result.reduced_chi2, converged: result.converged,
           charge_correction: spec.charge_correction },
         components: result.components.map(function (c) {
+          var source = components.find(function (item) { return item.id === c.id; }) || {};
           return { id: c.id, label: c.label, center: c.center, fwhm: c.fwhm,
             height: c.height, area: c.area, area_percent: c.area_percent,
-            eta: c.eta, bounds_hit: c.bounds_hit, standard_errors: c.standard_errors };
+            eta: c.eta, bounds_hit: c.bounds_hit, standard_errors: c.standard_errors,
+            sources: (source.source_ids || []).slice(), evidence: source.evidence };
         }),
         references_used: spec.references_used, created_at: new Date().toISOString() };
       var curves = [

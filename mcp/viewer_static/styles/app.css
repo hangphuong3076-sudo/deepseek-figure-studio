@@ -1597,8 +1597,18 @@ body[data-variant="c"] #variant-badge { background: #7c4dff; }
 .peak-fit-table td:nth-child(2) input { width: 112px; }
 .peak-fit-range { display: inline-flex; gap: 2px; }
 .peak-fit-color-chip { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+.peak-fit-citations { display: flex; flex-wrap: wrap; gap: 3px; white-space: normal; }
 .peak-fit-citation { display: inline-block; max-width: 90px; overflow: hidden; text-overflow: ellipsis;
   border-radius: 9px; background: #edf2f8; padding: 2px 5px; cursor: help; }
+.peak-fit-evidence-badge { display: inline-block; border-radius: 9px; background: #fff1d6;
+  color: #7a4b00; padding: 2px 5px; font-size: 10px; }
+.peak-fit-guidance-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+.peak-fit-guidance-table th, .peak-fit-guidance-table td {
+  border-bottom: 1px solid #e1e6ed; padding: 3px 5px; text-align: left;
+  white-space: normal;
+}
+.peak-fit-guidance-table th { color: #40536b; font-weight: 600; }
+.peak-fit-template-notes { margin-top: 5px; white-space: pre-wrap; }
 .peak-fit-advanced-row > td { padding: 0 8px 8px; }
 .peak-fit-advanced-grid { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .peak-fit-advanced-grid .peak-fit-field > span { min-width: auto; }

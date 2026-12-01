@@ -1,0 +1,1659 @@
+[
+ {
+  "region": "Fe 2p",
+  "element": "Fe",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": 13.1,
+   "area_ratio": "2:1 (theoretical; not stated in sources opened)",
+   "source": {
+    "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iron.html",
+    "doi": null,
+    "quote": "Fe2p region has significantly split spin-orbit components (Δmetal=13.1eV).",
+    "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+   }
+  },
+  "states": [
+   {
+    "label": "Fe(0) metal",
+    "peak": "2p3/2",
+    "be_eV": 706.6,
+    "be_range_eV": null,
+    "fwhm_eV": "0.88 (10 eV PE)",
+    "line_shape": "asymmetric LA(1.2,4.8,3) (CasaXPS), defined by Fe metal standard",
+    "notes": "Thermo lists 706.7 eV.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 4: Fe(0) 706.6 | 0.88 | 100.0"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iron.html",
+      "doi": null,
+      "quote": "Fe metal │706.7 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Fe(II) FeO",
+    "peak": "2p3/2 (multiplet; Peak 1 listed)",
+    "be_eV": 708.4,
+    "be_range_eV": [
+     708.4,
+     712.1
+    ],
+    "fwhm_eV": "1.4/1.3/1.2/1.2 for multiplets 1-4 (10 eV PE)",
+    "line_shape": "Gupta-Sen multiplet (4 peaks) + satellite",
+    "notes": "Biesinger 2011 multiplets: 708.4 (24.2%), 709.7 (30.1%), 710.9 (14.5%), 712.1 (25.6%), satellite 715.4 (5.6%). Thermo gives single value 709.6 eV. xpsfitting.com notes FeO parameters were updated in Hughes et al. JVST A 42 (2024) 053205 (not opened; table there is an image).",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 4: FeO 708.4 1.4 24.2 709.7 ... 710.9 ... 712.1 ... 715.4 3.3 2.5 5.6"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iron.html",
+      "doi": null,
+      "quote": "FeO │709.6 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Fe(III) Fe2O3 (alpha/gamma average)",
+    "peak": "2p3/2 (Peak 1 of multiplet)",
+    "be_eV": 709.8,
+    "be_range_eV": [
+     709.8,
+     713.7
+    ],
+    "fwhm_eV": "1.1 (Peak 1, 10 eV PE)",
+    "line_shape": "Gupta-Sen multiplet (5 peaks) + satellite ~719.3",
+    "notes": "Ave. Fe2O3 multiplets 709.8, 710.8, 711.6, 712.7, 713.7; satellite 719.3. Thermo: 710.8 eV (single value; basis not stated).",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 4: Ave. Fe2O3 709.8 1.1 26.8 710.8 ... 711.6 ... 712.7 ... 713.7 ... 719.3"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iron.html",
+      "doi": null,
+      "quote": "Fe2O3 │710.8 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Fe(III) FeOOH (alpha/gamma average)",
+    "peak": "2p3/2 (Peak 1 of multiplet)",
+    "be_eV": 710.3,
+    "be_range_eV": [
+     710.3,
+     714.4
+    ],
+    "fwhm_eV": "1.4 (Peak 1, 10 eV PE)",
+    "line_shape": "multiplet + satellite 719.7",
+    "notes": "Ave. FeOOH multiplets 710.3, 711.3, 712.2, 713.3, 714.4; satellite 719.7. Updated parameters in Hughes et al. 2024 (not opened).",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 4: Ave. FeOOH 710.3 1.4 27.0 711.3 ... 712.2 ... 713.3 ... 714.4 ... 719.7"
+     }
+    ]
+   },
+   {
+    "label": "Fe3O4 - Fe2+ component",
+    "peak": "2p3/2",
+    "be_eV": 708.4,
+    "be_range_eV": [
+     708.4,
+     709.2
+    ],
+    "fwhm_eV": "1.2 / 1.2",
+    "line_shape": "2-peak multiplet",
+    "notes": "Fe3O4 2+ portion: 708.4 (16.6%), 709.2 (14.8%); sum of 2+ and 3+ areas = 100.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 4: Fe3O4 2+c 708.4 1.2 16.6 709.2 0.8 1.2 14.8"
+     }
+    ]
+   },
+   {
+    "label": "Fe3O4 - Fe3+ component",
+    "peak": "2p3/2",
+    "be_eV": 710.2,
+    "be_range_eV": [
+     710.2,
+     714.5
+    ],
+    "fwhm_eV": "1.4",
+    "line_shape": "5-peak multiplet; Fe3+ satellite buried under Fe2+ 2p1/2",
+    "notes": "Fe3O4 3+ portion: 710.2, 711.2, 712.3, 713.4, 714.5.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 4: Fe3O4 3+c,d 710.2 1.4 23.7 711.2 ... 712.3 ... 713.4 ... 714.5"
+     }
+    ]
+   },
+   {
+    "label": "FeCl2 (Thermo only)",
+    "peak": "2p3/2",
+    "be_eV": 710.4,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "High-spin Fe(II) with strong satellite.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iron.html",
+      "doi": null,
+      "quote": "FeCl2 │710.4 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "Fe(II) FeO satellite",
+    "position": "715.4 eV (5.6 % of 2p3/2 area, FWHM 2.5)",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 4: FeO ... 715.4 3.3 2.5 5.6"
+     }
+    ]
+   },
+   {
+    "description": "Fe(III) Fe2O3 / FeOOH satellite",
+    "position": "719.3 eV (Fe2O3), 719.7 eV (FeOOH), ~8-9 % area",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 4: Ave. Fe2O3 ... 719.3 5.6 2.6 9.3"
+     }
+    ]
+   },
+   {
+    "description": "Low-spin Fe(II) (e.g. FeS2) shows no multiplet splitting or satellite; Fe(III) always high-spin (multiplet note)",
+    "position": "n/a",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iron.html",
+      "doi": null,
+      "quote": "Spectra from low-spin compounds (e.g., FeS2) do not show multiplet splitting or satellite features.",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Ni LMM, Cu LMM",
+    "note": "Fe 2p overlaps strongly with Ni LMM Auger; use Fe 3p/3s for quantification",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iron.html",
+      "doi": null,
+      "quote": "Fe2p overlaps strongly with Ni LMM Auger peaks",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Biesinger 2011: Shirley background over 2p3/2 only; FWHM given for 10 eV pass energy; slightly broader for lower resolution.",
+   "Fe(III) satellite overlaps Fe(0)/Fe(II) 2p1/2, so in mixed systems the Fe(III) satellite must be omitted from the envelope (xpsfitting.com Iron page).",
+   "xpsfitting.com: two species fit reliably, three much less so, four+ 'indicative but unreliable'; corroborate with O 1s.",
+   "Metal 2p3/2 second multiplet component (~0.9 eV above main) can be neglected for typical mixed oxide/metal fits (Thermo).",
+   "Ar+ sputtering reduces Fe oxides.",
+   {
+    "source": {
+     "url": "http://www.xpsfitting.com/search/label/Iron",
+     "doi": null,
+     "quote": "A sample with two distinct species can likely be fitted accurately, three species much less so",
+     "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+    }
+   }
+  ],
+  "open_questions": [
+   "Thermo single-value BEs (FeO 709.6, Fe2O3 710.8) vs Biesinger Peak-1 multiplet positions (708.4, 709.8) describe different things (envelope vs lowest multiplet); do not mix.",
+   "Hughes et al. 2024 (JVST A 42, 053205/053206) updated FeO/FeOOH/Fe3O4 parameters; not opened.",
+   "Fe 2p of single-atom Fe-Nx sites: see 'Single-atom M-N-C' entry."
+  ]
+ },
+ {
+  "region": "Co 2p",
+  "element": "Co",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": 14.99,
+   "area_ratio": "2:1 (theoretical; not stated in sources opened)",
+   "source": {
+    "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/cobalt.html",
+    "doi": null,
+    "quote": "Co2p peak has significantly split spin-orbit components (Δmetal=14.99eV)",
+    "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+   }
+  },
+  "states": [
+   {
+    "label": "Co(0) metal",
+    "peak": "2p3/2",
+    "be_eV": 778.1,
+    "be_range_eV": null,
+    "fwhm_eV": "0.70 (10 eV) / 0.75 (20 eV)",
+    "line_shape": "asymmetric LA(1.2,5,5)",
+    "notes": "Loss features at 781.1 (11%) and 783.1 (8%). Metal 2p1/2 at 793.1 eV. Thermo: 778.2 eV.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 5: Co(0)b 778.1 81.0 0.70 0.75 781.1 3.00 11.0 ... 783.1"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/cobalt.html",
+      "doi": null,
+      "quote": "Co metal │778.2 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Cobalt",
+      "doi": null,
+      "quote": "the metal 2p1/2 peak at 793.1 eV",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     }
+    ]
+   },
+   {
+    "label": "Co(II) CoO",
+    "peak": "2p3/2 (Peak 1)",
+    "be_eV": 780.0,
+    "be_range_eV": [
+     780.0,
+     786.5
+    ],
+    "fwhm_eV": "2.23 (10 eV) / 2.24 (20 eV)",
+    "line_shape": "multiplet + strong satellite",
+    "notes": "Peaks 780.0 (46.6%), 782.1 (25.7%), 785.5 (1.6%), 786.5 (26.1%, satellite). Thermo lists 779.7 for CoO, identical to Co3O4 - Biesinger warns commercial CoO surfaces are oxidized to Co3O4 and two databases show this.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 5: CoO 780.0 46.6 2.23 2.24 782.1 ... 785.5 ... 786.5 1.00 26.1"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/cobalt.html",
+      "doi": null,
+      "quote": "CoO │779.7 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Cobalt",
+      "doi": null,
+      "quote": "two published databases [4,5] showing similar Co3O4 oxidized surfaces for CoO",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     }
+    ]
+   },
+   {
+    "label": "Co(II) Co(OH)2",
+    "peak": "2p3/2 (Peak 1)",
+    "be_eV": 780.4,
+    "be_range_eV": [
+     780.4,
+     790.4
+    ],
+    "fwhm_eV": "2.01 (10 eV) / 2.04 (20 eV)",
+    "line_shape": "multiplet + satellite",
+    "notes": "Peaks 780.4 (38.1%), 782.2 (26.6%), 786.0 (33.0%), 790.4 (2.4%).",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 5: Co(OH)2 780.4 38.1 2.01 2.04 782.2 ... 786.0 ... 790.4"
+     }
+    ]
+   },
+   {
+    "label": "Co(II,III) Co3O4",
+    "peak": "2p3/2 (Peak 1)",
+    "be_eV": 779.6,
+    "be_range_eV": [
+     779.6,
+     789.5
+    ],
+    "fwhm_eV": "1.38 (10 eV) / 1.39 (20 eV)",
+    "line_shape": "narrower main line, weak satellites",
+    "notes": "Peaks 779.6 (40.5%), 780.9 (29.1%), 782.2 (15.2%), 785.2 (8.1%), 789.5 (7.2%). Thermo: 779.7 eV.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 5: Co3O4 779.6 40.5 1.38 1.39 780.9 ... 782.2 ... 785.2 ... 789.5"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/cobalt.html",
+      "doi": null,
+      "quote": "Co3O4 │779.7 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Co(III) CoOOH",
+    "peak": "2p3/2 (Peak 1)",
+    "be_eV": 780.1,
+    "be_range_eV": [
+     780.1,
+     790.1
+    ],
+    "fwhm_eV": null,
+    "line_shape": "from digitized literature spectrum (Yang et al. 2010)",
+    "notes": "Peaks 780.1, 781.4, 783.1, 790.1.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 5: CoOOHc 780.1 61.4 ... 781.4 ... 783.1 ... 790.1"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "Co(II) shake-up satellite (CoO, Co(OH)2)",
+    "position": "~786 eV (CoO 786.5 eV, 26% of 2p3/2 area; Co(OH)2 786.0 eV, 33%)",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/cobalt.html",
+      "doi": null,
+      "quote": "Co(II) has observable satellite features ~786eV.",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     },
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 5: CoO ... 786.5 1.00 26.1"
+     }
+    ]
+   },
+   {
+    "description": "Co3O4 shows weaker satellites from both 2+ and 3+",
+    "position": "785.2 and 789.5 eV (Biesinger)",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 5: Co3O4 ... 785.2 3.00 8.1 ... 789.5 4.30 7.2"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Ba 3d; Co LMM (self)",
+    "note": "Strong Ba 3d overlap; Co 2p region contains weak Co LMM Auger peaks (LMM B at 766.2 eV, Al Ka) - do not misassign",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/cobalt.html",
+      "doi": null,
+      "quote": "Strong overlap between Ba3d and Co2p XPS peaks.",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     },
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "LMM B Auger peak seen at 766.2 eV, 2.2 eV FWHM"
+     }
+    ]
+   },
+   {
+    "with": "Fe 2p region (Co LMM ~713 eV)",
+    "note": "Thermo: check Co LMM at 713 eV",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/cobalt.html",
+      "doi": null,
+      "quote": "Check for Co LMM Auger peak (713eV)",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Oxide/hydroxide multiplets overlap metal 2p1/2 (793.1 eV): use offset high-BE background endpoint as for Ni (xpsfitting Cobalt).",
+   "Co oxides reduced by Ar+ sputtering; carbon may form carbides in Co during depth profiling (Thermo).",
+   {
+    "source": {
+     "url": "http://www.xpsfitting.com/search/label/Cobalt",
+     "doi": null,
+     "quote": "requires the use of an offset for the higher binding energy background endpoint",
+     "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+    }
+   }
+  ],
+  "open_questions": [
+   "CoO vs Co3O4 main-line BE nearly identical (779.6-780.0); discrimination relies on satellite ~786 eV and FWHM.",
+   "Co-Nx single-atom values: see SAC entry."
+  ]
+ },
+ {
+  "region": "Ni 2p",
+  "element": "Ni",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": 17.3,
+   "area_ratio": "2:1 (theoretical; not stated in sources opened)",
+   "source": {
+    "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/nickel.html",
+    "doi": null,
+    "quote": "Ni2p peak has significantly split spin-orbit components (Δmetal=17.3eV).",
+    "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+   }
+  },
+  "states": [
+   {
+    "label": "Ni(0) metal",
+    "peak": "2p3/2",
+    "be_eV": 852.6,
+    "be_range_eV": null,
+    "fwhm_eV": "0.94-1.00 (10 eV) / 0.95-1.02 (20 eV)",
+    "line_shape": "asymmetric A(0.4,0.55,10)GL(30) or LA(1.1,2.2,10)",
+    "notes": "Plasmon/loss satellites at 856.3 (+3.65 eV) and 858.7 eV. Metal referenced to Au 4f7/2 83.95 eV. Thermo also 852.6.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 6: Ni Metal from [5] 852.6 79.6 1.00 1.02 856.3 3.65 ... 858.7"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/nickel.html",
+      "doi": null,
+      "quote": "Ni metal │852.6 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Ni(II) NiO",
+    "peak": "2p3/2 (Peak 1)",
+    "be_eV": 853.7,
+    "be_range_eV": [
+     853.7,
+     866.3
+    ],
+    "fwhm_eV": "0.98 (10 eV) / 1.02 (20 eV) for Peak 1",
+    "line_shape": "multiplet: sharp 853.7 + broad 855.4 + satellites",
+    "notes": "Peaks 853.7 (14.3%), 855.4 (44.2%), 860.9 (34.0%), 864.0 (3.6%), 866.3 (3.9%). Thermo 853.7.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 6: NiO 853.7 14.3 0.98 1.02 855.4 1.71 44.2 ... 860.9 ... 864.0 ... 866.3"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/nickel.html",
+      "doi": null,
+      "quote": "NiO │853.7 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Ni(II) Ni(OH)2",
+    "peak": "2p3/2 (Peak 1)",
+    "be_eV": 854.9,
+    "be_range_eV": [
+     854.9,
+     866.5
+    ],
+    "fwhm_eV": "1.12 (10 eV) / 1.16 (20 eV)",
+    "line_shape": "multiplet + intense satellite ~861.5",
+    "notes": "Peaks 854.9 (7.4%), 855.7 (45.3%), 857.7 (3.0%), 860.5 (1.4%), 861.5 (39.2%), 866.5 (3.7%). Thermo gives 855.6 (close to the dominant 855.7 component).",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 6: Ni(OH)2 854.9 7.4 1.12 1.16 855.7 0.77 45.3 ... 861.5 1.00 39.2"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/nickel.html",
+      "doi": null,
+      "quote": "Ni(OH)2 │855.6 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Ni(III) gamma-NiOOH",
+    "peak": "2p3/2 (Peak 1)",
+    "be_eV": 854.6,
+    "be_range_eV": [
+     854.6,
+     864.4
+    ],
+    "fwhm_eV": "1.40",
+    "line_shape": "multiplet",
+    "notes": "Peaks 854.6, 855.3, 855.7, 856.5, 857.8, 861.0, 864.4.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 6: Gamma NiOOH 854.6 13.8 1.40 855.3 ..."
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "Ni metal plasmon/loss satellites (not oxidized Ni)",
+    "position": "856.3 and 858.7 eV (~+3.7 and +6.1 eV)",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/nickel.html",
+      "doi": null,
+      "quote": "Satellite features not to be confused with oxidized nickel peaks.",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     },
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 6: Ni Metal ... 856.3 3.65 ... 858.7"
+     }
+    ]
+   },
+   {
+    "description": "NiO broad satellite",
+    "position": "860.9 eV (34 % of 2p3/2)",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 6: NiO ... 860.9 5.44 34.0"
+     }
+    ]
+   },
+   {
+    "description": "Ni(OH)2 satellite",
+    "position": "861.5 eV (39 %)",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 6: Ni(OH)2 ... 861.5 1.00 39.2"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Fe LMM",
+    "note": "Ni 2p overlaps Fe LMM",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/nickel.html",
+      "doi": null,
+      "quote": "Overlapping regions: Fe LMM",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "with": "I 3p3/2",
+    "note": "for NiI2",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Nickel",
+      "doi": null,
+      "quote": "Note the overlap of I 3p3/2 with the Ni 2p spectrum for NiI2",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Shirley background across entire 2p (2p3/2+2p1/2) with iterative offset, while fitting only 2p3/2; acquire 848-890 eV window.",
+   "Absolute BEs allowed to float +/-0.1-0.2 eV for C 1s charge-ref error; BE differences, FWHM and area ratios constrained.",
+   {
+    "source": {
+     "url": "http://www.xpsfitting.com/search/label/Nickel",
+     "doi": null,
+     "quote": "necessary during spectral acquisition to use a window of sufficient width (848.0 to 890.0 eV)",
+     "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+    }
+   }
+  ],
+  "open_questions": [
+   "Ni-Nx single-atom Ni 2p3/2 lies at 854.6-855.7 eV, overlapping Ni(OH)2 / NiO main multiplet; see SAC entry."
+  ]
+ },
+ {
+  "region": "Cu 2p / Cu LMM",
+  "element": "Cu",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": 19.75,
+   "area_ratio": "intensity ratio 0.508 (Thermo)",
+   "source": {
+    "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/copper.html",
+    "doi": null,
+    "quote": "Cu2p peak has significantly split spin-orbit components (Δ=19.75eV, intensity ratio=0.508).",
+    "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+   }
+  },
+  "states": [
+   {
+    "label": "Cu(0) metal",
+    "peak": "2p3/2",
+    "be_eV": 932.63,
+    "be_range_eV": [
+     932.4,
+     932.8
+    ],
+    "fwhm_eV": "0.79 (10 eV) / 0.83 (20 eV)",
+    "line_shape": "GL(90)",
+    "notes": "ISO calibration line 932.62 (mono Al) / 932.63 (non-mono). Lit. ave (NIST compiled) 932.6+/-0.2 (27 citations); range = ave +/- 1 sd. Thermo: 933 eV (rounded). Modified Auger parameter 1851.24 (standard), lit. 1851.2+/-0.2.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 2: Cu(0) 932.63a 0.025b 1851.24 0.025b"
+     },
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 1: Cu(0)a 932.6 0.2 27 1851.2 0.2 23"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/copper.html",
+      "doi": null,
+      "quote": "Cu metal │933 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Cu(I) Cu2O",
+    "peak": "2p3/2",
+    "be_eV": 932.18,
+    "be_range_eV": [
+     932.2,
+     932.6
+    ],
+    "fwhm_eV": "0.88 (10 eV) / 0.98 (20 eV); Thermo: broader than metal",
+    "line_shape": "GL(80)",
+    "notes": "Lit. ave 932.4+/-0.2 (18). alpha' 1849.17 (std), lit 1849.2+/-0.3. Cu(0)/Cu(I) 2p3/2 statistically overlap in literature; use Cu LMM / alpha'.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 2: Cu2O 932.18 0.12 1849.17 0.03"
+     },
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 1: Cu2O 932.4 0.2 18 1849.2 0.3 10"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/copper.html",
+      "doi": null,
+      "quote": "Cu2p3/2 peak in Cu(I) oxide is NOT shifted, but is broader compared to Cu metal.",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Cu(II) CuO",
+    "peak": "2p3/2 main (2 components) + shake-up",
+    "be_eV": 933.76,
+    "be_range_eV": [
+     933.11,
+     934.48
+    ],
+    "fwhm_eV": "3.00 (main envelope, 10/20 eV)",
+    "line_shape": "GL(30); main = 933.11 + 934.48 eV components",
+    "notes": "Main-peak-only value 933.76 (std); full fit: 933.11 (31%), 934.48 (33%), sat 940.52, 941.66, 943.71. Lit. ave 933.6+/-0.4. alpha' 1851.33 (std), lit 1851.5+/-0.4. Thermo ~933.5.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 2: CuO 933.76 0.11 1851.33 0.05"
+     },
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 4: CuO 933.11 31 2.07 30 934.48 33 1.37 3.05 940.52"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/copper.html",
+      "doi": null,
+      "quote": "Cu(II) oxide │~933.5 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Cu(II) Cu(OH)2",
+    "peak": "2p3/2 + shake-up",
+    "be_eV": 934.67,
+    "be_range_eV": [
+     934.67,
+     944.12
+    ],
+    "fwhm_eV": "2.74 (10 eV) / 2.85 (20 eV)",
+    "line_shape": "GL(30)",
+    "notes": "Full fit 934.67 (60%), sat 939.30, 942.20, 944.12. Lit. ave 934.8+/-0.5 (only 2 citations). alpha' 1850.92 (std), lit 1851.3 (1 citation). X-ray induced reduction of Cu(OH)2 - collect Cu 2p/LMM first, cool sample.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 2: Cu(OH)2 934.67 0.02 1850.92 0.09"
+     },
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 4: Cu(OH)2 934.67 60 2.85 30 939.30 6 4.63 2.80 942.20"
+     }
+    ]
+   },
+   {
+    "label": "Cu(0) Cu L3M45M45 (kinetic energy)",
+    "peak": "Cu LMM KE",
+    "be_eV": 918.61,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": "multi-component LMM line (Table 5 of Biesinger 2017)",
+    "notes": "DERIVED: KE = alpha' - BE(2p3/2) = 1851.24 - 932.63. Not a directly quoted number.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 2: Cu(0) 932.63 ... 1851.24 (KE derived)"
+     }
+    ]
+   },
+   {
+    "label": "Cu(I) Cu2O Cu L3M45M45 (KE)",
+    "peak": "Cu LMM KE",
+    "be_eV": 916.99,
+    "be_range_eV": [
+     916.5,
+     917.95
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "DERIVED from alpha' - BE = 1849.17 - 932.18. Goh et al. (via xpsfitting) note a distinctive Cu2O LMM peak at 916.5 eV; Biesinger 2017 Table 5 Cu2O largest component at 917.95 eV KE (55%).",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 5: Cu2O 921.74 5 2.20 30 917.95 55"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Copper",
+      "doi": null,
+      "quote": "distinctive Cu L3M4,5M4,5 peak at 916.5 eV for Cu2O",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     }
+    ]
+   },
+   {
+    "label": "Cu(II) CuO Cu L3M45M45 (KE)",
+    "peak": "Cu LMM KE",
+    "be_eV": 917.57,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "DERIVED: 1851.33 - 933.76.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 2: CuO 933.76 ... 1851.33 (KE derived)"
+     }
+    ]
+   },
+   {
+    "label": "Cu(II) Cu(OH)2 Cu L3M45M45 (KE)",
+    "peak": "Cu LMM KE",
+    "be_eV": 916.25,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "DERIVED: 1850.92 - 934.67.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 2: Cu(OH)2 934.67 ... 1850.92 (KE derived)"
+     }
+    ]
+   }
+  ],
+  "auger_parameter": {
+   "definition": "modified Auger parameter alpha' = BE(Cu 2p3/2) + KE(Cu L3M45M45)",
+   "values_eV": {
+    "Cu0": {
+     "standard": 1851.24,
+     "lit_ave": "1851.2+/-0.2 (23)"
+    },
+    "Cu+ (Cu2O)": {
+     "standard": 1849.17,
+     "lit_ave": "1849.2+/-0.3 (10)"
+    },
+    "Cu2+ (CuO)": {
+     "standard": 1851.33,
+     "lit_ave": "1851.5+/-0.4 (10)"
+    },
+    "Cu2+ (Cu(OH)2)": {
+     "standard": 1850.92,
+     "lit_ave": "1851.3 (1)"
+    }
+   },
+   "sources": [
+    {
+     "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+     "doi": "10.1002/sia.6239",
+     "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+     "quote": "Table 1/Table 2 modified Auger parameter columns"
+    },
+    {
+     "url": "https://drive.google.com/file/d/1YYw7O1JVW4Ni_3GJv72uTE9KVE4Cg1S9/view (linked from xpsfitting.com)",
+     "doi": "10.1016/j.apsusc.2010.07.086",
+     "charge_ref": "Insulators: adventitious C 1s = 284.8 eV; metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV (ISO); Kratos Axis Ultra",
+     "quote": "Table 8: Cu(I) oxide 932.18 0.12 0.88 0.98 1849.17"
+    }
+   ]
+  },
+  "satellites": [
+   {
+    "description": "Cu(II) shake-up (d9); absent for d10 Cu(0)/Cu(I)",
+    "position": "~939-945 eV; Thermo: 'collection of satellite features at 943eV'; CuO 940.5-943.7, Cu(OH)2 939.3-944.1",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/copper.html",
+      "doi": null,
+      "quote": "Cu(II) has an observable collection of satellite features at 943eV.",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     },
+     {
+      "url": "https://drive.google.com/file/d/14JELx5sS7Mo4Ecv3jHOKu-zLZqmb7kJd/view (linked from xpsfitting.com)",
+      "doi": "10.1002/sia.6239",
+      "charge_ref": "adventitious C 1s = 284.8 eV (+/-0.1-0.2 eV); metals Au 4f7/2 = 83.95 eV; Cu(0) 932.63 eV ISO standard",
+      "quote": "Table 4: CuO ... 940.52 ... 941.66 ... 943.71"
+     }
+    ]
+   },
+   {
+    "description": "Cu(I) very weak satellite",
+    "position": "~945 eV",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/copper.html",
+      "doi": null,
+      "quote": "In Cu(I) oxide, there is only a very weak satellite at 945eV.",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Pr 3d",
+    "note": "Cu 2p overlaps Pr 3d",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/copper.html",
+      "doi": null,
+      "quote": "Overlapping regions: Pr3d",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "with": "Fe 2p, Mn 2p",
+    "note": "Cu LMM overlaps Fe 2p and Mn 2p regions (Al Ka)",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iron.html",
+      "doi": null,
+      "quote": "Overlapping regions: Cu LMM, Ni LMM",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "[Cu(0)+Cu(I)]:Cu(II) ratio from main/shake-up area ratio using Cu(OH)2-derived A1s/Bs (Biesinger 2017).",
+   "Cu(II) degrades under X-ray/ion exposure; minimise exposure or use Ar clusters (Thermo).",
+   {
+    "source": {
+     "url": "http://www.xpsfitting.com/search/label/Copper",
+     "doi": null,
+     "quote": "statistically similar BE values for the Cu metal and Cu(I) oxide species",
+     "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+    }
+   }
+  ],
+  "open_questions": [
+   "Cu LMM KE values above are derived (alpha' - BE), not directly quoted.",
+   "Thermo rounding (933 eV for both Cu0 and Cu2O) less precise than Biesinger standards.",
+   "NIST SRD 20 entries were not inspected directly (Biesinger Table 1 is a NIST compilation)."
+  ]
+ },
+ {
+  "region": "Mn 2p / Mn 3s",
+  "element": "Mn",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": 11.1,
+   "area_ratio": "2:1 (theoretical; not stated)",
+   "source": {
+    "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+    "doi": "10.1016/j.apsusc.2010.10.051",
+    "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+    "quote": "main metal peak is found at 638.64 ± 0.06 eV with a 2p3/2 to 2p1/2 splitting of 11.10 ± 0.02 eV",
+    "note": "Thermo gives Δmetal=11.2 eV; NIST average 11.15+/-0.15 quoted by Biesinger"
+   }
+  },
+  "states": [
+   {
+    "label": "Mn(0) metal",
+    "peak": "2p3/2",
+    "be_eV": 638.6,
+    "be_range_eV": null,
+    "fwhm_eV": "0.74 (10 eV) / 0.79 (20 eV)",
+    "line_shape": "asymmetric LA(1.1,3.2,3); second peak +1.0 eV (13%)",
+    "notes": "Metal: 638.6 (87%) + 639.6 (13%, intra-atomic multiplet). Thermo 638.7. Biesinger notes NIST average 639.7+/-1.0.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 3: Mn(0)b 638.6 87.0 639.6 1.00 13.0 0.74 0.79"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/manganese.html",
+      "doi": null,
+      "quote": "Mn metal │638.7 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Mn(II) MnO",
+    "peak": "2p3/2 (Peak 1 of multiplet)",
+    "be_eV": 640.2,
+    "be_range_eV": [
+     640.2,
+     645.9
+    ],
+    "fwhm_eV": "1.21 (10 eV) / 1.23 (20 eV)",
+    "line_shape": "5-peak multiplet + shake-up (645.9, FWHM 3.5)",
+    "notes": "Peaks 640.2, 641.1, 642.1, 643.0, 644.2, shake-up 645.9 (9.1%). Thermo: 641.4 (single value).",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 3: Mn(II) MnOc 640.2 24.0 641.1 ... 642.1 ... 643.0 ... 644.2 ... 645.9 1.75 9.1 1.21 1.23"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/manganese.html",
+      "doi": null,
+      "quote": "MnO │641.4 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Mn(III) Mn2O3",
+    "peak": "2p3/2 (Peak 1)",
+    "be_eV": 640.8,
+    "be_range_eV": [
+     640.8,
+     646.2
+    ],
+    "fwhm_eV": "1.65 (10 eV) / 1.75 (20 eV)",
+    "line_shape": "5-peak multiplet, broad",
+    "notes": "Peaks 640.8, 641.9, 643.1, 644.6, 646.2. Thermo: 641.4 (same as MnO).",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 3: Mn(III) Mn2O3 640.8 18.9 641.9 ... 643.1 ... 644.6 ... 646.2 ... 1.65 1.75"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/manganese.html",
+      "doi": null,
+      "quote": "Mn2O3 │641.4 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Mn(III) MnOOH (manganite)",
+    "peak": "2p3/2 (Peak 1)",
+    "be_eV": 641.0,
+    "be_range_eV": [
+     641.0,
+     644.9
+    ],
+    "fwhm_eV": "1.34/1.35",
+    "line_shape": null,
+    "notes": "",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 3: Mn(III) Manganite (MnOOH) 641.0 24.0 641.7 ..."
+     }
+    ]
+   },
+   {
+    "label": "Mn(IV) MnO2",
+    "peak": "2p3/2 (Peak 1)",
+    "be_eV": 641.9,
+    "be_range_eV": [
+     641.9,
+     646.0
+    ],
+    "fwhm_eV": "0.84 (10 eV) / 0.91 (20 eV)",
+    "line_shape": "6-peak multiplet; narrowest Mn oxide 2p3/2",
+    "notes": "Peaks 641.9, 642.7, 643.4, 644.2, 645.0, 646.0. Pyrolusite 641.8. Thermo: 641.8.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 3: Mn(IV) MnO2 641.9 41.7 642.7 ... 643.4 ... 644.2 ... 645.0 ... 646.0 ... 0.84 0.91"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/manganese.html",
+      "doi": null,
+      "quote": "MnO2 │641.8 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Mn 3s splitting - Mn(II) MnO",
+    "peak": "Mn 3s delta",
+    "be_eV": 6.0,
+    "be_range_eV": [
+     5.5,
+     6.2
+    ],
+    "fwhm_eV": null,
+    "line_shape": "two multiplet components",
+    "notes": "Thermo 6.0; Junta & Hochella oxides Mn(II) 5.7-6.2; NIST wider set MnO 5.5-6.1.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/manganese.html",
+      "doi": null,
+      "quote": "ΔE for MnO (Mn2+) = 6.0eV, Mn2O3 (Mn3+) ≥ 5.3eV, MnO2 (Mn4+) = 4.7eV.",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Manganese",
+      "doi": null,
+      "quote": "Mn(II) 5.7-6.2 eV",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     }
+    ]
+   },
+   {
+    "label": "Mn 3s splitting - Mn(III) Mn2O3",
+    "peak": "Mn 3s delta",
+    "be_eV": null,
+    "be_range_eV": [
+     5.2,
+     5.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo >=5.3; Junta & Hochella Mn(III) 4.6-5.4 (MnOOH 4.6, Mn2O3 5.2-5.4); NIST Mn2O3 5.4-5.5; Mn3O4 5.3-5.4.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Manganese",
+      "doi": null,
+      "quote": "Mn(III) 4.6-5.4 eV (4.6 for MnOOH, Mn2O3 selected values were 5.2-5.4 eV)",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Manganese",
+      "doi": null,
+      "quote": "Mn2O3 5.4-5.5 eV",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     }
+    ]
+   },
+   {
+    "label": "Mn 3s splitting - Mn(IV) MnO2",
+    "peak": "Mn 3s delta",
+    "be_eV": 4.7,
+    "be_range_eV": [
+     4.5,
+     5.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo 4.7; Junta & Hochella 4.5-4.7; NIST wider set MnO2 4.5-5.5 (overlaps Mn(III)).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Manganese",
+      "doi": null,
+      "quote": "Mn(IV) 4.5-4.7 eV",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Manganese",
+      "doi": null,
+      "quote": "MnO2 4.5-5.5 eV",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     }
+    ]
+   },
+   {
+    "label": "Mn 3s splitting - Mn(0)",
+    "peak": "Mn 3s delta",
+    "be_eV": null,
+    "be_range_eV": [
+     3.7,
+     4.2
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "NIST-derived range.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Manganese",
+      "doi": null,
+      "quote": "Mn(0) 3.7-4.2 eV",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "MnO shake-up satellite (absent in Mn2O3, MnO2)",
+    "position": "~647 eV (Thermo); 645.9 eV component in Biesinger fit",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/manganese.html",
+      "doi": null,
+      "quote": "MnO has a satellite feature (~647eV), which is not present for either Mn2O3 or MnO2.",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     },
+     {
+      "url": "https://drive.google.com/file/d/1Kxx_j2kCpj8Hrd3XwbmEcJ16qHpgDmuN/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.10.051",
+      "charge_ref": "Insulators: adventitious C 1s (C-C,C-H) = 284.8 eV (+/-0.1-0.2 eV); sputter-cleaned metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV dispersion; Kratos Axis Ultra, mono Al Ka",
+      "quote": "Table 3 footnote c: Peak 6 is a shake-up peak with FWHM of 3.5 eV"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Cu LMM, Au 4p1/2",
+    "note": "overlap with Mn 2p",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/manganese.html",
+      "doi": null,
+      "quote": "Overlapping regions: Cu LMM, Au4p1/2",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Biesinger 2011 Table 2 re-references Nesbitt & Banerjee data (original measured C 1s 284.24 eV) to C 1s 284.8 eV.",
+   "Mn 3s splitting is ligand/covalency dependent; Ilton et al. Appl. Surf. Sci. 366 (2016) 475 cast doubt on its usefulness for oxidation state.",
+   {
+    "source": {
+     "url": "http://www.xpsfitting.com/search/label/Manganese",
+     "doi": null,
+     "quote": "shows it to be not of great value (i.e. doubt is cast on its usefulness)",
+     "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+    }
+   }
+  ],
+  "open_questions": [
+   "Mn(III)/Mn(IV) 3s ranges overlap (4.5-5.5 eV).",
+   "Thermo single BE values (MnO = Mn2O3 = 641.4) cannot discriminate states; multiplet shape needed."
+  ]
+ },
+ {
+  "region": "Zn 2p / Zn LMM",
+  "element": "Zn",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": 23.01,
+   "area_ratio": "2:1 (theoretical; not stated)",
+   "source": {
+    "url": "https://drive.google.com/file/d/1YYw7O1JVW4Ni_3GJv72uTE9KVE4Cg1S9/view (linked from xpsfitting.com)",
+    "doi": "10.1016/j.apsusc.2010.07.086",
+    "charge_ref": "Insulators: adventitious C 1s = 284.8 eV; metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV (ISO); Kratos Axis Ultra",
+    "quote": "Table 10: Zn(0) 1021.65 0.01 1044.66 0.01 23.01",
+    "note": "ZnO splitting 23.11 eV; Thermo Δmetal=23 eV"
+   }
+  },
+  "states": [
+   {
+    "label": "Zn(0) metal",
+    "peak": "2p3/2",
+    "be_eV": 1021.65,
+    "be_range_eV": [
+     1021.24,
+     1022.0
+    ],
+    "fwhm_eV": "0.82 (10 eV) / 0.86 (20 eV)",
+    "line_shape": "asymmetric LA(1.4,2,2)",
+    "notes": "Lit. ave 1021.62+/-0.38 (15); range = lit ave +/- 1 sd. alpha' 2013.77 (std), lit 2013.85+/-0.25. Thermo 1021.7.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1YYw7O1JVW4Ni_3GJv72uTE9KVE4Cg1S9/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.07.086",
+      "charge_ref": "Insulators: adventitious C 1s = 284.8 eV; metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV (ISO); Kratos Axis Ultra",
+      "quote": "Table 10: Zn(0)a 1021.65 ... 2013.77 1021.62 0.38 15 2013.85 0.25 13"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/zinc.html",
+      "doi": null,
+      "quote": "Zn metal │1,021.7 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Zn(II) ZnO",
+    "peak": "2p3/2",
+    "be_eV": 1021.0,
+    "be_range_eV": [
+     1021.0,
+     1022.5
+    ],
+    "fwhm_eV": "1.55 (10 eV) / 1.60 (20 eV)",
+    "line_shape": "broader than metal",
+    "notes": "Biesinger standard 1021.00 (C 1s 284.8) vs lit. ave 1021.96+/-0.53 (16) - ~1 eV discrepancy, flag. Thermo ~1022 (C 1s 284.8). alpha' 2010.40 (std), lit 2010.14+/-0.39. Assign via alpha' or FWHM; differential charging of oxide on metal can separate peaks.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1YYw7O1JVW4Ni_3GJv72uTE9KVE4Cg1S9/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.07.086",
+      "charge_ref": "Insulators: adventitious C 1s = 284.8 eV; metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV (ISO); Kratos Axis Ultra",
+      "quote": "Table 10: Zn(II) oxide 1021.00 0.04 1044.11 ... 2010.40 1021.96 0.53 16 2010.14 0.39 9"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/zinc.html",
+      "doi": null,
+      "quote": "ZnO │~1,022 eV",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "label": "Zn(OH)2",
+    "peak": "2p3/2",
+    "be_eV": 1022.0,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "alpha' 2009.6 eV. X-ray induced conversion of Zn(OH)2 to ZnO reported.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Zinc",
+      "doi": null,
+      "quote": "Zinc (II) Hydroxide Zn 2p3/2 = 1022.0 eV, Modified Auger parameter = 2009.6 eV",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     }
+    ]
+   },
+   {
+    "label": "Zn(0) Zn L3M45M45 (KE)",
+    "peak": "Zn LMM KE",
+    "be_eV": 992.12,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "DERIVED: 2013.77 - 1021.65.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1YYw7O1JVW4Ni_3GJv72uTE9KVE4Cg1S9/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.07.086",
+      "charge_ref": "Insulators: adventitious C 1s = 284.8 eV; metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV (ISO); Kratos Axis Ultra",
+      "quote": "Table 10 (KE derived from alpha' and BE)"
+     }
+    ]
+   },
+   {
+    "label": "ZnO Zn L3M45M45 (KE)",
+    "peak": "Zn LMM KE",
+    "be_eV": 989.4,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "DERIVED: 2010.40 - 1021.00. Thermo: Auger at KE ~990 eV.",
+    "sources": [
+     {
+      "url": "https://drive.google.com/file/d/1YYw7O1JVW4Ni_3GJv72uTE9KVE4Cg1S9/view (linked from xpsfitting.com)",
+      "doi": "10.1016/j.apsusc.2010.07.086",
+      "charge_ref": "Insulators: adventitious C 1s = 284.8 eV; metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV (ISO); Kratos Axis Ultra",
+      "quote": "Table 10 (KE derived)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/zinc.html",
+      "doi": null,
+      "quote": "Zn2p peaks often accompanied by Auger peak at Kinetic Energy ~990eV.",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   }
+  ],
+  "auger_parameter": {
+   "definition": "alpha' = BE(Zn 2p3/2) + KE(Zn L3M45M45)",
+   "values_eV": {
+    "Zn0": {
+     "standard": 2013.77,
+     "lit_ave": "2013.85+/-0.25 (13)"
+    },
+    "ZnO": {
+     "standard": 2010.4,
+     "lit_ave": "2010.14+/-0.39 (9)"
+    },
+    "Zn(OH)2": {
+     "xpsfitting": 2009.6
+    }
+   },
+   "sources": [
+    {
+     "url": "https://drive.google.com/file/d/1YYw7O1JVW4Ni_3GJv72uTE9KVE4Cg1S9/view (linked from xpsfitting.com)",
+     "doi": "10.1016/j.apsusc.2010.07.086",
+     "charge_ref": "Insulators: adventitious C 1s = 284.8 eV; metals: Au 4f7/2 = 83.95 eV; Cu 2p3/2 = 932.63 eV (ISO); Kratos Axis Ultra",
+     "quote": "Table 10 modified Auger parameter columns"
+    }
+   ]
+  },
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "O KLL, V LMM",
+    "note": "",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/zinc.html",
+      "doi": null,
+      "quote": "Overlapping regions: O KLL, V LMM",
+      "charge_ref": "not stated on page (Thermo element pages give no charge reference except Zn: 'Oxide charge referenced to adventitious C1s peak at 284.8eV')"
+     }
+    ]
+   },
+   {
+    "with": "Na KLL",
+    "note": "Na KLL overlaps Zn LMM",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Zinc",
+      "doi": null,
+      "quote": "the Na KLL Auger peak overlaps with the Zn LMM region",
+      "charge_ref": "see linked Biesinger papers (C 1s 284.8 eV)"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Zn 2p chemical shifts small (1021-1023 eV modal range, Thermo); use Zn LMM / Wagner plot.",
+   "Most Zn compounds show some asymmetry; LA or DS line shapes best (Henderson, Buchanan, Grey, Biesinger, Appl. Surf. Sci. 730 (2026) 166284, via xpsfitting; tables are images, not extracted).",
+   "BE/alpha' for very thin films and small particles can shift (interface/particle-size effects) - relevant to catalysts (Biesinger 2010)."
+  ],
+  "open_questions": [
+   "ZnO 2p3/2: Biesinger standard 1021.00 vs literature 1021.96 vs Thermo ~1022 - ~1 eV spread.",
+   "Henderson et al. 2026 Zn tables not extracted (images)."
+  ]
+ },
+ {
+  "region": "Single-atom M-N-C (Fe/Co/Ni/Cu 2p3/2 and N 1s M-Nx)",
+  "element": "Fe, Co, Ni, Cu",
+  "spin_orbit": null,
+  "states": [
+   {
+    "label": "Fe-Nx (FeSA-N-C, MOF-derived)",
+    "peak": "Fe 2p3/2",
+    "be_eV": 710.7,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Assigned as 'partially oxidized Fe species'; weak signal.",
+    "sources": [
+     {
+      "url": "https://www.osti.gov/servlets/purl/1463675",
+      "doi": "10.1002/anie.201803262",
+      "quote": "two relatively weak peaks centered at 710.7 eV (Fe 2p3/2) and 723.1 eV (Fe 2p1/2) illustrates partially oxidized Fe species",
+      "charge_ref": "not stated in main text (accepted manuscript)"
+     }
+    ]
+   },
+   {
+    "label": "Fe(II)-N (Fe-N-C from FePc)",
+    "peak": "Fe 2p3/2",
+    "be_eV": 709.4,
+    "be_range_eV": [
+     708.6,
+     709.4
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "FePc precursor Fe(II)-N 708.6 eV (satellite 710.7); catalyst 709.4 eV. NOTE C 1s calibrated to 284.5 eV (0.3 eV below the 284.8 convention).",
+    "sources": [
+     {
+      "url": "https://www.mdpi.com/2227-9717/9/1/109",
+      "doi": "10.3390/pr9010109",
+      "quote": "The corresponding Fe(II) peak for Fe–N–C-f catalyst blue shifted to 709.4 eV",
+      "charge_ref": "C 1s = 284.5 eV ('energy calibration ... using C 1s peak at 284.5 eV')"
+     }
+    ]
+   },
+   {
+    "label": "Co-Nx (Co-NG, atomic Co on N-graphene)",
+    "peak": "Co 2p3/2",
+    "be_eV": 781.1,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Authors assign Co(III) from 15.1 eV 2p splitting - other SAC papers assign Co(II)/Co(II,III); illustrates debate.",
+    "sources": [
+     {
+      "url": "https://www.nature.com/articles/ncomms9668",
+      "doi": "10.1038/ncomms9668",
+      "quote": "two peaks at a binding energy of 781.1 and 796.2 eV ... indicates the presence of Co(III)",
+      "charge_ref": "C 1s = 284.8 eV"
+     }
+    ]
+   },
+   {
+    "label": "Ni-N4",
+    "peak": "Ni 2p3/2",
+    "be_eV": 854.6,
+    "be_range_eV": [
+     854.6,
+     855.7
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Ni-N4 (Nat Commun 2024): 854.6 eV, 'between Ni0 (853.0) and Ni2+ (855.7)'. SAs-Ni-N-C (Nano-Micro Lett 2020): fitted 855.2 (assigned Ni2+) and 855.7 (assigned Ni3+). Biesinger Ni(OH)2 dominant component 855.7 and NiO 855.4 overlap this range.",
+    "sources": [
+     {
+      "url": "https://www.nature.com/articles/s41467-024-45527-1",
+      "doi": "10.1038/s41467-024-45527-1",
+      "quote": "the binding energy of Ni 2p3/2 at 854.6 eV is in the range between Ni0 (853.0 eV) and Ni2+ (855.7 eV)",
+      "charge_ref": "not checked"
+     },
+     {
+      "url": "https://www.nmlett.org/index.php/nml/article/download/449/704/1291",
+      "doi": "10.1007/s40820-020-00443-z",
+      "quote": "fitted to be Ni2+ and Ni3+ according to the peaks located at binding energies of 855.2/872.3 and 855.7/872.9 eV",
+      "charge_ref": "not checked"
+     }
+    ]
+   },
+   {
+    "label": "Cu-N3 (Cu+) / Cu-N4 (Cu2+)",
+    "peak": "Cu 2p3/2",
+    "be_eV": null,
+    "be_range_eV": [
+     931.9,
+     934.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Same study: PSB-CuN3 dominated by Cu+ at 931.9 eV; PS-CuN4 dominated by Cu2+ at 934.3 eV. Cu(0)/Cu(I) discrimination requires Cu LMM.",
+    "sources": [
+     {
+      "url": "https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41467-023-42539-1/MediaObjects/41467_2023_42539_MOESM1_ESM.pdf",
+      "doi": "10.1038/s41467-023-42539-1",
+      "quote": "PSB-CuN3 is dominated by Cu1+ species (Cu 2p3/2 ... 931.9 eV ...), while PS-CuN4 is dominated by Cu2+ species (... 934.3 eV",
+      "charge_ref": "not checked"
+     }
+    ]
+   },
+   {
+    "label": "N 1s Fe-Nx component",
+    "peak": "N 1s",
+    "be_eV": 399.2,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Fitted between pyridinic (398.5) and pyrrolic (400.3).",
+    "sources": [
+     {
+      "url": "https://www.osti.gov/servlets/purl/1463675",
+      "doi": "10.1002/anie.201803262",
+      "quote": "pyridinic N (398.5 eV), Fe-Nx (399.2 eV), pyrrolic N (400.3 eV), graphitic N (401.2 eV)",
+      "charge_ref": "not stated in main text"
+     }
+    ]
+   },
+   {
+    "label": "N 1s Co-N (merged with pyridinic)",
+    "peak": "N 1s",
+    "be_eV": 398.4,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Authors explicitly did NOT separate N-Co from pyridinic N due to small BE difference.",
+    "sources": [
+     {
+      "url": "https://www.nature.com/articles/ncomms9668",
+      "doi": "10.1038/ncomms9668",
+      "quote": "pyridinic and N-Co (398.4 eV) ... The small difference in the binding energies between pyridinic N and N-Co prevents further deconvolution",
+      "charge_ref": "C 1s = 284.8 eV"
+     }
+    ]
+   },
+   {
+    "label": "N 1s 'metal-bound N' (Co-N4/NC, Fe-N4/NC)",
+    "peak": "N 1s",
+    "be_eV": 401.0,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Assigned at 401.0 eV, ABOVE graphitic N (400.5) - opposite ordering to most papers; illustrates assignment spread. C=C at 284.6 eV.",
+    "sources": [
+     {
+      "url": "https://nmlett.org/index.php/nml/article/download/824/1229/2290",
+      "doi": "10.1007/s40820-020-00581-4",
+      "quote": "three major peaks at 398.7, 400.5, and 401.0 eV, which corresponded to pyridinic, graphitic, and metal-bound nitrogen",
+      "charge_ref": "sp2 C=C at 284.6 eV (as reported)"
+     }
+    ]
+   }
+  ],
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "pyridinic / pyrrolic N",
+    "note": "M-Nx N 1s component (~399-400 eV) sits between pyridinic (~398.3-398.7) and pyrrolic (~399.4-400.3); some authors merge it with pyridinic, others place 'metal-bound N' at 401.0 eV.",
+    "sources": []
+   }
+  ],
+  "fitting_notes": [
+   "Spread of reported values (opened sources): Fe 2p3/2 709.4-710.7 eV; Co 2p3/2 781.1 eV (one paper; Co(III) assignment); Ni 2p3/2 854.6-855.7 eV; Cu 2p3/2 931.9 (Cu+, CuN3) to 934.3 (Cu2+, CuN4); N 1s M-Nx 398.4 (merged) / 399.2 / 401.0 eV.",
+   "Charge references differ (C 1s 284.5, 284.6, 284.8 eV, or unstated) - values are not directly comparable to +/-0.3 eV.",
+   "Assignments are debated: SAC metal BEs overlap oxide/hydroxide multiplets (e.g. Ni(OH)2 855.7, Fe(III) 709.8-711); oxidation state from BE shift alone is unreliable."
+  ],
+  "open_questions": [
+   "Artyushkova, JVST A 38 (2020) 031002 and Artyushkova et al. Chem. Commun. 2013 (DOI 10.1039/c3cc40324f) on Me-Nx N 1s and C 1s calibration: pages returned 403, NOT opened; values not used.",
+   "No opened source for a Cu-Nx N 1s component; no opened review compiling SAC ranges in a table.",
+   "Science Advances 2017 (DOI 10.1126/sciadv.1601945) Co-Nx ~781.2 eV appeared only in a search snippet; page blocked, not included as a value.",
+   "Pels et al. Carbon 1995 not consulted in this group."
+  ]
+ }
+]

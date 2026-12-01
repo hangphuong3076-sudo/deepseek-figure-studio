@@ -1,0 +1,1736 @@
+[
+ {
+  "region": "Pt 4f",
+  "element": "Pt",
+  "spin_orbit": {
+   "components": [
+    "4f7/2",
+    "4f5/2"
+   ],
+   "splitting_eV": 3.33,
+   "area_ratio": "4:3 (theoretical; not quoted by opened sources)",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Platinum",
+     "doi": null,
+     "quote": "Pt 4f7/2 - 4f5/2 splitting is 3.33 eV.",
+     "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/platinum.html",
+     "doi": null,
+     "quote": "Pt4f region has well separated spin-orbit components (Δmetal=3.35eV).",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Pt(0) metal",
+    "peak": "4f7/2",
+    "be_eV": 71.1,
+    "be_range_eV": [
+     70.61,
+     71.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": "asymmetric; CasaXPS LA(1.2,85,70) for sputter-cleaned Pt (Biesinger)",
+    "notes": "Thermo 71.0; NIST mean 71.1±0.1 (30 cit., Biesinger table); raw NIST 70.61-71.30 over 17 entries.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/platinum.html",
+      "doi": null,
+      "quote": "Pt metal │71.0 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Platinum",
+      "doi": null,
+      "quote": "Pt (Metal) 71.1 0.1 30 [Table 1 image]",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Platinum",
+      "doi": null,
+      "quote": "Pt metal peaks need to be fit with an asymmetric peak-shape (in CasaXPS we use LA(1.2,85,70))",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/3235",
+      "doi": null,
+      "quote": "platinum Pt 4f 7/2: 70.61 ... 71.30",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "17 values for this line (compound page lists 85 records)"
+     }
+    ]
+   },
+   {
+    "label": "Pt(II) PtO",
+    "peak": "4f7/2",
+    "be_eV": null,
+    "be_range_eV": [
+     72.4,
+     74.6
+    ],
+    "fwhm_eV": null,
+    "line_shape": "symmetric (compounds)",
+    "notes": "DISAGREEMENT: Thermo PtO 72.4 vs NIST mean 74.0±0.8 (6 cit.). Raw NIST: 72.4, 73.8, 74.2, 74.2, 74.6, 74.6.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/platinum.html",
+      "doi": null,
+      "quote": "PtO │72.4 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Platinum",
+      "doi": null,
+      "quote": "PtO 74.0 0.8 6",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/3155",
+      "doi": null,
+      "quote": "platinum(II) oxide PtO 4f 7/2: 72.4, 73.8, 74.2, 74.2, 74.6, 74.6",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "6 values for this line (compound page lists 7 records)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/platinum.html",
+      "doi": null,
+      "quote": "Platinum compounds, such as the oxide, have symmetric Pt4f peaks.",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     }
+    ]
+   },
+   {
+    "label": "Pt(II) Pt(OH)2",
+    "peak": "4f7/2",
+    "be_eV": 72.7,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": "symmetric",
+    "notes": "NIST mean of 2 citations (Biesinger table).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Platinum",
+      "doi": null,
+      "quote": "Pt(OH)2 72.7 0.1 2",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     }
+    ]
+   },
+   {
+    "label": "Pt(II) PtCl2",
+    "peak": "4f7/2",
+    "be_eV": null,
+    "be_range_eV": [
+     73.2,
+     73.6
+    ],
+    "fwhm_eV": null,
+    "line_shape": "symmetric",
+    "notes": "2 NIST entries",
+    "sources": [
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/907",
+      "doi": null,
+      "quote": "platinum(II) chloride PtCl 2 4f 7/2: 73.2, 73.6",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "2 values for this line (compound page lists 4 records)"
+     }
+    ]
+   },
+   {
+    "label": "Pt(IV) PtO2",
+    "peak": "4f7/2",
+    "be_eV": 74.9,
+    "be_range_eV": [
+     74.1,
+     75.6
+    ],
+    "fwhm_eV": null,
+    "line_shape": "symmetric",
+    "notes": "Thermo 74.9; NIST mean 74.9±0.5 (6 cit.); raw NIST 74.1-75.6 (7 values).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/platinum.html",
+      "doi": null,
+      "quote": "PtO2 │74.9 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Platinum",
+      "doi": null,
+      "quote": "PtO2 74.9 0.5 6",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/2830",
+      "doi": null,
+      "quote": "platinum dioxide PtO 2 4f 7/2: 74.1 ... 75.6",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "7 values for this line (compound page lists 11 records)"
+     }
+    ]
+   },
+   {
+    "label": "Pt(IV) PtCl4",
+    "peak": "4f7/2",
+    "be_eV": null,
+    "be_range_eV": [
+     75.5,
+     75.9
+    ],
+    "fwhm_eV": null,
+    "line_shape": "symmetric",
+    "notes": "2 NIST entries",
+    "sources": [
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/928",
+      "doi": null,
+      "quote": "platinum tetrachloride PtCl 4 4f 7/2: 75.5, 75.9",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "2 values for this line (compound page lists 4 records)"
+     }
+    ]
+   }
+  ],
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "Al 2p",
+    "note": "Thermo lists Al2p as overlapping Pt4f (relevant for Pt/Al2O3, not pure carbon supports).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/platinum.html",
+      "doi": null,
+      "quote": "Primary XPS region: Pt4f  Overlapping regions: Al2p",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Metal asymmetric; oxides/compounds symmetric.",
+   {
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/platinum.html",
+     "doi": null,
+     "quote": "Peaks in the Pt4f region have an asymmetric peak shape for platinum metal.",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   }
+  ],
+  "open_questions": [
+   "PtO: Thermo 72.4 vs NIST mean 74.0 eV (1.6 eV disagreement).",
+   "No sourced FWHM for Pt metal/oxides.",
+   "No Pt 4f satellite/loss data in opened sources.",
+   "4:3 ratio theoretical."
+  ]
+ },
+ {
+  "region": "Pd 3d",
+  "element": "Pd",
+  "spin_orbit": {
+   "components": [
+    "3d5/2",
+    "3d3/2"
+   ],
+   "splitting_eV": 5.26,
+   "area_ratio": "3:2 (theoretical; not quoted)",
+   "source": [
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/palladium.html",
+     "doi": null,
+     "quote": "Pd3d region has well-separated spin-orbit components (Δ=5.26eV).",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    },
+    {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Palladium",
+     "doi": null,
+     "quote": "5.31 +/- 0.12 eV (ave. of 8 Ref.), [2] specifies a splitting of 5.26 eV. Reference spectrum of the metal shows a splitting of 5.29 eV",
+     "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Pd(0) metal",
+    "peak": "3d5/2",
+    "be_eV": 335.0,
+    "be_range_eV": [
+     335.0,
+     335.6
+    ],
+    "fwhm_eV": "0.68 (10 eV PE) / 0.71 (20 eV PE), sputter-cleaned Pd",
+    "line_shape": "asymmetric; LA(1.9,7,2) (Biesinger)",
+    "notes": "Thermo 335.0; NIST mean 335.4±0.9 (38 cit.); raw NIST 335.00-335.60 (16 values).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/palladium.html",
+      "doi": null,
+      "quote": "Pd metal │335.0 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Palladium",
+      "doi": null,
+      "quote": "Pd(0) 335.4 0.9 38 [table image]",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Palladium",
+      "doi": null,
+      "quote": "Pd 3d5/2 lineshape of LA(1.9,7,2) and FWHM of 0.68 eV (10 eV pass energy) or 0.71 eV (20 eV pass energy)",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/3197",
+      "doi": null,
+      "quote": "palladium Pd 3d 5/2: 335.0 ... 335.6",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "16 values for this line (compound page lists 85 records)"
+     }
+    ]
+   },
+   {
+    "label": "Pd(II) PdO",
+    "peak": "3d5/2",
+    "be_eV": 336.7,
+    "be_range_eV": [
+     335.2,
+     337.2
+    ],
+    "fwhm_eV": null,
+    "line_shape": "symmetric",
+    "notes": "Thermo 'Native oxide' 336.7; NIST mean 336.4±0.7 (10 cit.); raw NIST 335.2-337.2 (10 values). PdO reduces under X-rays.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/palladium.html",
+      "doi": null,
+      "quote": "Native oxide  │336.7 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Palladium",
+      "doi": null,
+      "quote": "PdO 336.4 0.7 10",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/3154",
+      "doi": null,
+      "quote": "palladium(II) oxide PdO 3d 5/2: 335.2 ... 337.2",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "10 values for this line (compound page lists 26 records)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Palladium",
+      "doi": null,
+      "quote": "PdO is reduced relatively rapidly by X-rays.",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     }
+    ]
+   },
+   {
+    "label": "Pd(II) PdCl2",
+    "peak": "3d5/2",
+    "be_eV": 337.9,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": "symmetric",
+    "notes": "NIST mean 337.9±0.2 (8 cit.) via Biesinger; Na2PdCl4 one NIST entry 338.0. PdCl2 compound page itself not located in NIST scan.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Palladium",
+      "doi": null,
+      "quote": "PdCl2 337.9 0.2 8",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/2710",
+      "doi": null,
+      "quote": "sodium tetrachloropalladate(II) Na 2 PdCl 4 3d 5/2 338.0",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "1 values for this line (compound page lists 5 records)"
+     }
+    ]
+   },
+   {
+    "label": "Pd(IV) PdO2 / Pd4+",
+    "peak": "3d5/2",
+    "be_eV": null,
+    "be_range_eV": [
+     337.5,
+     338.6
+    ],
+    "fwhm_eV": null,
+    "line_shape": "symmetric",
+    "notes": "Poorly characterised. NIST: 2 entries 337.5, 337.9 (Shafeev et al. 1996, adventitious C ref). Kibis et al. JPCC 2012: Pd4+ ~338.6 (abstract via search extract only). Biesinger: PdO is the only well-characterised Pd oxide.",
+    "sources": [
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/2828",
+      "doi": null,
+      "quote": "palladium(IV) dioxide PdO 2 3d 5/2: 337.50, 337.90",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "2 values for this line (compound page lists 2 records)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/XPSDetailPage/112808",
+      "doi": "10.1116/1.579895",
+      "quote": "Binding Energy (eV) 337.50 ... Charge Reference: Adventitious carbon",
+      "charge_ref": "adventitious carbon"
+     },
+     {
+      "url": "https://doi.org/10.1021/jp305166k",
+      "doi": "10.1021/jp305166k",
+      "quote": "Eb(Pd3d5/2) at ~336.5 and 338.6 eV, which were assigned to Pd2+ and Pd4+ species",
+      "charge_ref": "not seen (abstract via search extract)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Palladium",
+      "doi": null,
+      "quote": "Some references quote B.E. values for PdO2, however PdO is the only well characterized oxide of palladium.",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "No PdO satellite data in opened sources; PdF2 satellite listed in NIST table",
+    "position": "340.2 eV (PdF2 only)",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Palladium",
+      "doi": null,
+      "quote": "PdF2 (Sat.) 340.2 0.4 2",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Au 4d5/2, Ca 2p",
+    "note": "Thermo lists Ca2p and Au4d5/2 overlapping Pd3d (relevant for Pd-Au).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/palladium.html",
+      "doi": null,
+      "quote": "Overlapping regions: Ca2p, Au4d5/2",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     }
+    ]
+   },
+   {
+    "with": "O 1s (via Pd 3p3/2)",
+    "note": "Pd 3p3/2 (~533 eV) directly overlaps O 1s; constrain via Pd 3p1/2.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/palladium.html",
+      "doi": null,
+      "quote": "Direct overlap between Pd3p3/2 and O1s peaks.",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Palladium",
+      "doi": null,
+      "quote": "Pd 3p3/2: 533 eV",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     }
+    ]
+   },
+   {
+    "with": "Zr 3p (requested)",
+    "note": "NOT sourced: Thermo Zr page lists only B1s as overlap for Zr3d; no Pd/Zr 3p statement found.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/zirconium.html",
+      "doi": null,
+      "quote": "Primary XPS region: Zr3d Overlapping regions: B1s",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Acquire Pd 3d first; minimise acquisition time.",
+   {
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/palladium.html",
+     "doi": null,
+     "quote": "Acquire Pd3d region before all others, if possible.",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   },
+   "Metal asymmetric; oxide symmetric.",
+   {
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/palladium.html",
+     "doi": null,
+     "quote": "Pd3d peaks have asymmetric peak shapes for metals.",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   }
+  ],
+  "open_questions": [
+   "PdO2/Pd4+ tentative (2 NIST entries + 1 abstract).",
+   "Pd-Zr 3p overlap unsourced.",
+   "PdO NIST range wide (335.2-337.2), partly mixed charge refs."
+  ]
+ },
+ {
+  "region": "Ru 3d",
+  "element": "Ru",
+  "spin_orbit": {
+   "components": [
+    "3d5/2",
+    "3d3/2"
+   ],
+   "splitting_eV": 4.17,
+   "area_ratio": "Morgan metal fit 59.99:40.01 %; 3d3/2 broader (FWHM 0.92 vs 0.48)",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+     "doi": null,
+     "quote": "Ru 3d5/2-3d3/2 splitting: 4.17 eV",
+     "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+    },
+    {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+     "doi": "10.1002/sia.5852",
+     "charge_ref": "not stated on reproduced table (Morgan 2015 tables reproduced as images on Biesinger page; paper paywalled, not opened). Cardiff practice per Freakley 2017 is Au 4f7/2 83.95 + C1s 284.8 for insulators - assumption, unverified for this paper",
+     "quote": "Ru 3d5/2 279.8(7) 59.99 ... Ru 3d3/2 284.0(3) 40.01 ... 4.17 [Table 2 image, metallic Ru]"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/ruthenium.html",
+     "doi": null,
+     "quote": "Ru3d region has significantly split spin-orbit components (D=4.2eV).",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Ru(0) metal",
+    "peak": "3d5/2",
+    "be_eV": 279.8,
+    "be_range_eV": [
+     279.0,
+     280.2
+    ],
+    "fwhm_eV": "0.48 (3d5/2), 0.92 (3d3/2) at 20 eV PE (Morgan)",
+    "line_shape": "asymmetric; LF(0.8,1.25,500,180) 3d5/2 / LF(1.01,1.25,500,50) 3d3/2 (Morgan); LA(1.01,1.8,11)/LA(1.2,1.8,11) FWHM 0.45/0.90 (Biesinger)",
+    "notes": "Morgan 279.8; Thermo 280.2; NIST mean 280.0±0.1 (14 cit.); raw NIST 279.0-280.2 (12 values).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": "10.1002/sia.5852",
+      "charge_ref": "not stated on reproduced table (Morgan 2015 tables reproduced as images on Biesinger page; paper paywalled, not opened). Cardiff practice per Freakley 2017 is Au 4f7/2 83.95 + C1s 284.8 for insulators - assumption, unverified for this paper",
+      "quote": "Ru 3d5/2 279.8(7) ... 0.48 LF(0.8,1.25,500,180)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/ruthenium.html",
+      "doi": null,
+      "quote": "Ru metal │280.2 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": null,
+      "quote": "Ru(0) 280.0 0.1 14 [table image]",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": null,
+      "quote": "Ru 3d5/2 peakshape LA(1.01,1.8,11), FWHM 0.45 eV",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/3254",
+      "doi": null,
+      "quote": "ruthenium Ru 3d 5/2: 279.0 ... 280.2",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "12 values for this line (compound page lists 42 records)"
+     }
+    ]
+   },
+   {
+    "label": "Ru(IV) RuO2 anhydrous",
+    "peak": "3d5/2",
+    "be_eV": 280.6,
+    "be_range_eV": [
+     280.3,
+     282.1
+    ],
+    "fwhm_eV": "0.57 (3d5/2), 0.91 (3d3/2) at 20 eV PE",
+    "line_shape": "asymmetric LF(0.25,1,45,280) (Morgan); Thermo: RuO2 asymmetric",
+    "notes": "Morgan 280.6 + satellites 282.5/286.7. Thermo 280.7; NIST mean 280.9±0.6 (7 cit.); raw NIST 280.3-282.1.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": "10.1002/sia.5852",
+      "charge_ref": "not stated on reproduced table (Morgan 2015 tables reproduced as images on Biesinger page; paper paywalled, not opened). Cardiff practice per Freakley 2017 is Au 4f7/2 83.95 + C1s 284.8 for insulators - assumption, unverified for this paper",
+      "quote": "Anhydrous 3d5/2 280.6(9) 34.85 ... 0.57 LF(0.25,1,45,280) [Table 3 image]"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/ruthenium.html",
+      "doi": null,
+      "quote": "RuO2          │280.7 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": null,
+      "quote": "RuO2 280.9 0.6 7",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/2833",
+      "doi": null,
+      "quote": "ruthenium dioxide RuO 2 3d 5/2: 280.3 ... 282.1",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "7 values for this line (compound page lists 25 records)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/ruthenium.html",
+      "doi": null,
+      "quote": "Ru metal and RuO2 both give asymmetric Ru3d peaks shapes.",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     }
+    ]
+   },
+   {
+    "label": "Ru(IV) RuO2·xH2O (hydrated, amorphous)",
+    "peak": "3d5/2",
+    "be_eV": 280.8,
+    "be_range_eV": null,
+    "fwhm_eV": "1.31 (3d5/2), 2.09 (3d3/2)",
+    "line_shape": "LF(0.25,1,45,280)",
+    "notes": "Much broader, weak satellite (282.7 eV, 2.62%) vs anhydrous (282.5 eV, 17.25%).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": "10.1002/sia.5852",
+      "charge_ref": "not stated on reproduced table (Morgan 2015 tables reproduced as images on Biesinger page; paper paywalled, not opened). Cardiff practice per Freakley 2017 is Au 4f7/2 83.95 + C1s 284.8 for insulators - assumption, unverified for this paper",
+      "quote": "Hydrated 3d5/2 280.8(5) 42.03 ... 1.31; 3d5/2 Sat. 282.7(5) 2.62 [Table 3 image]"
+     }
+    ]
+   },
+   {
+    "label": "Ru(III) RuCl3",
+    "peak": "3d5/2",
+    "be_eV": null,
+    "be_range_eV": [
+     281.0,
+     281.8
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "NIST 2 entries; Biesinger summary 281.8 (1 cit.). Morgan 2015 RuCl3 values not accessible.",
+    "sources": [
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/921",
+      "doi": null,
+      "quote": "ruthenium trichloride RuCl 3 3d 5/2: 281.0, 281.8",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "2 values for this line (compound page lists 11 records)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": null,
+      "quote": "RuCl3 281.8 1",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     }
+    ]
+   },
+   {
+    "label": "Ru(III) Ru(OH)3 / Ru(OH)x",
+    "peak": "3d5/2",
+    "be_eV": null,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "No number sourced; Morgan 2015 abstract reports identification of Ru(OH)3 (paywalled).",
+    "sources": [
+     {
+      "url": "https://analyticalsciencejournals.onlinelibrary.wiley.com/doi/10.1002/sia.5852",
+      "doi": "10.1002/sia.5852",
+      "quote": "Analysis of RuCl3 has allowed, for the first time, the positive identification of Ru(OH)3 by XPS.",
+      "charge_ref": "n/a (abstract via search extract)"
+     }
+    ]
+   },
+   {
+    "label": "RuO3 / RuO4",
+    "peak": "3d5/2",
+    "be_eV": null,
+    "be_range_eV": [
+     282.9,
+     283.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "NIST via Biesinger: RuO3 282.9±0.6 (2), RuO4 283.3 (1). Coincides with RuO2 satellite / Ru 3d3/2 / C 1s region - beware over-assignment.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": null,
+      "quote": "RuO3 282.9 0.6 2; RuO4 283.3 1",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "RuO2 3d final-state satellites; strong for anhydrous, weak for hydrated",
+    "position": "anhydrous: 282.5 eV (3d5/2 sat, 17.25%), 286.7 eV (3d3/2 sat, 11.52%); hydrated: 282.7 (2.62%), 286.9 (1.75%)",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": "10.1002/sia.5852",
+      "charge_ref": "not stated on reproduced table (Morgan 2015 tables reproduced as images on Biesinger page; paper paywalled, not opened). Cardiff practice per Freakley 2017 is Au 4f7/2 83.95 + C1s 284.8 for insulators - assumption, unverified for this paper",
+      "quote": "3d5/2 Sat. 282.5(9) 17.25 1.12 ... 3d3/2 Sat. 286.7(6) 11.52 1.78 [Table 3]"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "C 1s",
+    "note": "Ru 3d3/2 (and RuO2 satellites) overlap C 1s; fit clean Ru standard first then add C 1s. On carbon supports prefer Ru 3p3/2 (see Ru 3p).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": null,
+      "quote": "The Ru 3d3/2 peak will overlap with C 1s.",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/ruthenium.html",
+      "doi": null,
+      "quote": "There is a very strong overlap between the Ru3d and C1s regions.",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Ru 3d3/2 shorter and broader than expected.",
+   {
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/ruthenium.html",
+     "doi": null,
+     "quote": "the Ru3d3/2 component is shorter than expected ... and is much broader than the Ru3d5/2 component.",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   },
+   "Charge referencing to C1s 284.8 is circular for carbon-supported Ru (C 1s under Ru 3d3/2).",
+   {
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/ruthenium.html",
+     "doi": null,
+     "quote": "Oxide charge referenced to adventitious C1s peak at 284.8eV.",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   }
+  ],
+  "open_questions": [
+   "Morgan RuCl3/Ru(OH)3 values not accessible.",
+   "Ru metal 279.8 (Morgan) vs 280.2 (Thermo)."
+  ]
+ },
+ {
+  "region": "Ru 3p",
+  "element": "Ru",
+  "spin_orbit": {
+   "components": [
+    "3p3/2",
+    "3p1/2"
+   ],
+   "splitting_eV": 22.2,
+   "area_ratio": "2:1 theoretical (Morgan metal fit not given for 3p1/2)",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+     "doi": "10.1002/sia.5852",
+     "charge_ref": "not stated on reproduced table (Morgan 2015 tables reproduced as images on Biesinger page; paper paywalled, not opened). Cardiff practice per Freakley 2017 is Au 4f7/2 83.95 + C1s 284.8 for insulators - assumption, unverified for this paper",
+     "quote": "Ru 3p3/2 461.2(3) 96.71 ... 22.20 [Table 2]; 22.22 [Table 3]"
+    },
+    {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+     "doi": null,
+     "quote": "Ru 3p3/2: 462 eVRu 3p1/2: 484 eV",
+     "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Ru(0) metal",
+    "peak": "3p3/2",
+    "be_eV": 461.2,
+    "be_range_eV": [
+     461.1,
+     462.2
+    ],
+    "fwhm_eV": "2.58 (20 eV PE)",
+    "line_shape": "LF(1,1.2,25,5) (Morgan)",
+    "notes": "Weak satellite 470.9 eV (3.29%). Raw NIST 461.1-462.2 (4 values).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": "10.1002/sia.5852",
+      "charge_ref": "not stated on reproduced table (Morgan 2015 tables reproduced as images on Biesinger page; paper paywalled, not opened). Cardiff practice per Freakley 2017 is Au 4f7/2 83.95 + C1s 284.8 for insulators - assumption, unverified for this paper",
+      "quote": "Ru 3p3/2 461.2(3) 96.71 22.20 2.58 LF(1,1.2,25,5); Ru 3p3/2 Sat. 470.9(4) 3.29 3.75"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/3254",
+      "doi": null,
+      "quote": "ruthenium Ru 3p 3/2: 461.10, 461.20, 461.50, 462.20",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "4 values for this line (compound page lists 42 records)"
+     }
+    ]
+   },
+   {
+    "label": "Ru(IV) RuO2 anhydrous",
+    "peak": "3p3/2",
+    "be_eV": 462.5,
+    "be_range_eV": [
+     462.4,
+     463.2
+    ],
+    "fwhm_eV": "3.22",
+    "line_shape": "LF(1,1,45,280)",
+    "notes": "Satellite 465.4 eV (23.97%).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": "10.1002/sia.5852",
+      "charge_ref": "not stated on reproduced table (Morgan 2015 tables reproduced as images on Biesinger page; paper paywalled, not opened). Cardiff practice per Freakley 2017 is Au 4f7/2 83.95 + C1s 284.8 for insulators - assumption, unverified for this paper",
+      "quote": "3p3/2 462.5(4) 76.03 22.22 3.22 ... 3p3/2 Sat. 465.4(4) 23.97 3.25"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/2833",
+      "doi": null,
+      "quote": "ruthenium dioxide RuO 2 3p 3/2: 462.40, 462.50, 462.80, 463.20",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "4 values for this line (compound page lists 25 records)"
+     }
+    ]
+   },
+   {
+    "label": "Ru(IV) RuO2·xH2O",
+    "peak": "3p3/2",
+    "be_eV": 462.7,
+    "be_range_eV": null,
+    "fwhm_eV": "3.42",
+    "line_shape": "LF(1,1,45,280)",
+    "notes": "Satellite 465.6 eV (14.82%).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": "10.1002/sia.5852",
+      "charge_ref": "not stated on reproduced table (Morgan 2015 tables reproduced as images on Biesinger page; paper paywalled, not opened). Cardiff practice per Freakley 2017 is Au 4f7/2 83.95 + C1s 284.8 for insulators - assumption, unverified for this paper",
+      "quote": "3p3/2 462.7(0) 85.18 22.22 3.42 ... 3p3/2 Sat. 465.6(1) 14.82 2.99"
+     }
+    ]
+   },
+   {
+    "label": "Ru(III) RuCl3",
+    "peak": "3p3/2",
+    "be_eV": 463.3,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "single NIST entry",
+    "sources": [
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/921",
+      "doi": null,
+      "quote": "ruthenium trichloride RuCl 3 3p 3/2 463.3",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "1 values for this line (compound page lists 11 records)"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "RuO2 3p3/2 satellite ~3 eV above main line; metal weak satellite ~9.7 eV above",
+    "position": "465.4 (anhydrous) / 465.6 (hydrated) eV; metal 470.9 eV",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Ruthenium",
+      "doi": "10.1002/sia.5852",
+      "charge_ref": "not stated on reproduced table (Morgan 2015 tables reproduced as images on Biesinger page; paper paywalled, not opened). Cardiff practice per Freakley 2017 is Au 4f7/2 83.95 + C1s 284.8 for insulators - assumption, unverified for this paper",
+      "quote": "3p3/2 Sat. 465.4(4) / 465.6(1); Ru 3p3/2 Sat. 470.9(4)"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "(used to avoid C 1s)",
+    "note": "Ru 3p analysed instead of Ru 3d on carbon-rich samples (literature practice).",
+    "sources": [
+     {
+      "url": "https://doi.org/10.1039/d0ma00023j",
+      "doi": "10.1039/d0ma00023j",
+      "quote": "Ru 3p corelevel spectra are analyzed instead of Ru 3d to avoid peak overlapping with C 1s core level spectra",
+      "charge_ref": "not seen (via search-engine extract; full text not opened)"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Ru 3p broad (FWHM ~2.6-3.4 eV) and weaker than Ru 3d; use Morgan LF shapes with 22.2 eV splitting."
+  ],
+  "open_questions": [
+   "No Thermo/Biesinger text explicitly recommends Ru 3p; the recommendation is literature practice (search-extract quote).",
+   "Ru 3p3/2 for Ru(OH)x unsourced."
+  ]
+ },
+ {
+  "region": "Ir 4f",
+  "element": "Ir",
+  "spin_orbit": {
+   "components": [
+    "4f7/2",
+    "4f5/2"
+   ],
+   "splitting_eV": 3.0,
+   "area_ratio": "Freakley metal fit 57.2:42.8 %",
+   "source": [
+    {
+     "url": "https://purehost.bath.ac.uk/ws/files/187502605/The_X_ray_Photoelectron_Spectra_of_Ir_2C_IrO2_and_IrCl3_Revisited_Resubmission_.pdf",
+     "doi": "10.1002/sia.6225",
+     "charge_ref": "calibrated to the Au(4f7/2) signal at 83.95 eV; charging samples calibrated to the C(1s) line at 284.8 eV",
+     "quote": "reveals an asymmetric doublet (4f7/2 at 60.8 eV) with a splitting of 3.0 eV"
+    },
+    {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Iridium",
+     "doi": null,
+     "quote": "Ir 4f7/2 - 4f5/2 separation: 2.93+/-0.05 eV, [2] specifies a splitting of 2.98 eV",
+     "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iridium.html",
+     "doi": null,
+     "quote": "Ir4f region has well separated spin-orbit components (Δ=3.2eV).",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Ir(0) metal",
+    "peak": "4f7/2",
+    "be_eV": 60.8,
+    "be_range_eV": [
+     60.8,
+     60.9
+    ],
+    "fwhm_eV": "0.84 (4f7/2), 0.86 (4f5/2) at 20 eV PE, ±0.2",
+    "line_shape": "asymmetric LF(0.6,1,150,300) (Freakley); LA(1.13,1.9,5) (Biesinger)",
+    "notes": "Freakley 60.8; Biesinger/NIST 60.8±0.2; Thermo 60.9. Ir metal NIST compound page not located in scan.",
+    "sources": [
+     {
+      "url": "https://purehost.bath.ac.uk/ws/files/187502605/The_X_ray_Photoelectron_Spectra_of_Ir_2C_IrO2_and_IrCl3_Revisited_Resubmission_.pdf",
+      "doi": "10.1002/sia.6225",
+      "charge_ref": "calibrated to the Au(4f7/2) signal at 83.95 eV; charging samples calibrated to the C(1s) line at 284.8 eV",
+      "quote": "Ir 4f7/2 60.8 57.2 3.0 0.84 LF(0.6,1,150,300) [Table 2]"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Iridium",
+      "doi": null,
+      "quote": "Ir(0) 60.8 +/- 0.2 eV (see figure, lineshape of LA(1.13,1.9,5))",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iridium.html",
+      "doi": null,
+      "quote": "Ir metal │60.9 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     }
+    ]
+   },
+   {
+    "label": "Ir(IV) IrO2 anhydrous (rutile)",
+    "peak": "4f7/2",
+    "be_eV": 61.9,
+    "be_range_eV": [
+     61.1,
+     62.9
+    ],
+    "fwhm_eV": "0.70 (4f7/2), 0.75 (4f5/2); satellites 3.64",
+    "line_shape": "asymmetric LF(0.3,1,65,100) + GL(90) satellites (Freakley); Thermo says oxide symmetric (conflict)",
+    "notes": "Freakley 61.9 + satellite 63.2. Biesinger/NIST 61.6±0.5; raw NIST 61.1-62.9 (5 values).",
+    "sources": [
+     {
+      "url": "https://purehost.bath.ac.uk/ws/files/187502605/The_X_ray_Photoelectron_Spectra_of_Ir_2C_IrO2_and_IrCl3_Revisited_Resubmission_.pdf",
+      "doi": "10.1002/sia.6225",
+      "charge_ref": "calibrated to the Au(4f7/2) signal at 83.95 eV; charging samples calibrated to the C(1s) line at 284.8 eV",
+      "quote": "IrO2 (Anhydrous) 4f7/2 61.9 49.5 3.0 0.70 LF(0.3,1,65,100)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Iridium",
+      "doi": null,
+      "quote": "IrO2 61.6 +/-0.5 eV",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/2815",
+      "doi": null,
+      "quote": "iridium dioxide IrO 2 4f 7/2: 61.1, 61.7, 62.0, 62.0, 62.9",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "5 values for this line (compound page lists 10 records)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/iridium.html",
+      "doi": null,
+      "quote": "Iridium compounds, such as the oxide, have symmetric Ir4f peaks.",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     }
+    ]
+   },
+   {
+    "label": "Ir(IV) IrO2 hydrated/amorphous",
+    "peak": "4f7/2",
+    "be_eV": 62.5,
+    "be_range_eV": null,
+    "fwhm_eV": "1.60 (4f7/2), 1.65 (4f5/2)",
+    "line_shape": "broad asymmetric LF(0.3,1.5,25,150) encompassing Ir(IV), Ir(III) and satellites",
+    "notes": "Single broad-component model; does not exclude minority Ir(III).",
+    "sources": [
+     {
+      "url": "https://purehost.bath.ac.uk/ws/files/187502605/The_X_ray_Photoelectron_Spectra_of_Ir_2C_IrO2_and_IrCl3_Revisited_Resubmission_.pdf",
+      "doi": "10.1002/sia.6225",
+      "charge_ref": "calibrated to the Au(4f7/2) signal at 83.95 eV; charging samples calibrated to the C(1s) line at 284.8 eV",
+      "quote": "IrO2 (Hydrated) 4f7/2 62.5 57.2 3.0 1.60 LF(0.3,1.5,25,150)"
+     }
+    ]
+   },
+   {
+    "label": "Ir(III) in amorphous IrO2 (HAXPES, Pfeifer et al.)",
+    "peak": "4f7/2",
+    "be_eV": null,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "~0.5 eV above the main IrO2 peak; absolute value not given in opened source.",
+    "sources": [
+     {
+      "url": "https://purehost.bath.ac.uk/ws/files/187502605/The_X_ray_Photoelectron_Spectra_of_Ir_2C_IrO2_and_IrCl3_Revisited_Resubmission_.pdf",
+      "doi": "10.1002/sia.6225",
+      "charge_ref": "calibrated to the Au(4f7/2) signal at 83.95 eV; charging samples calibrated to the C(1s) line at 284.8 eV",
+      "quote": "Ir(III) states, which lie at a binding energy ca. 0.5 eV higher than the main photoemission peak"
+     }
+    ]
+   },
+   {
+    "label": "Ir(III) IrCl3",
+    "peak": "4f7/2",
+    "be_eV": 62.4,
+    "be_range_eV": [
+     62.2,
+     62.6
+    ],
+    "fwhm_eV": "0.94 (4f7/2), 1.05 (4f5/2)",
+    "line_shape": "LF(1,1,55,200)",
+    "notes": "Freakley text 62.4 (Ir-Cl); Table 2 hydrated 62.6, anhydrous 62.4; NIST IrClx mean 62.2±0.7.",
+    "sources": [
+     {
+      "url": "https://purehost.bath.ac.uk/ws/files/187502605/The_X_ray_Photoelectron_Spectra_of_Ir_2C_IrO2_and_IrCl3_Revisited_Resubmission_.pdf",
+      "doi": "10.1002/sia.6225",
+      "charge_ref": "calibrated to the Au(4f7/2) signal at 83.95 eV; charging samples calibrated to the C(1s) line at 284.8 eV",
+      "quote": "The Ir(4f7/2) binding energy of for the Ir-Cl bond is found by fitting to be equal to the hydrated sample (62.4 eV)"
+     },
+     {
+      "url": "https://purehost.bath.ac.uk/ws/files/187502605/The_X_ray_Photoelectron_Spectra_of_Ir_2C_IrO2_and_IrCl3_Revisited_Resubmission_.pdf",
+      "doi": "10.1002/sia.6225",
+      "charge_ref": "calibrated to the Au(4f7/2) signal at 83.95 eV; charging samples calibrated to the C(1s) line at 284.8 eV",
+      "quote": "IrCl3 (Hydrated) 4f7/2 62.6 56.1 3.0 0.94 LF(1,1,55,200)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Iridium",
+      "doi": null,
+      "quote": "IrClx 62.2+/-0.7 eV",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "IrO2 (anhydrous) 4f screening satellites",
+    "position": "4f7/2 sat 63.2 eV (7.7%), 4f5/2 sat 66.2 eV (5.8%), FWHM 3.64, GL(90)",
+    "sources": [
+     {
+      "url": "https://purehost.bath.ac.uk/ws/files/187502605/The_X_ray_Photoelectron_Spectra_of_Ir_2C_IrO2_and_IrCl3_Revisited_Resubmission_.pdf",
+      "doi": "10.1002/sia.6225",
+      "charge_ref": "calibrated to the Au(4f7/2) signal at 83.95 eV; charging samples calibrated to the C(1s) line at 284.8 eV",
+      "quote": "4f7/2 (satellite) 63.2 7.7 3.64 ... GL(90) for satellites"
+     }
+    ]
+   },
+   {
+    "description": "Second oxide peak sometimes reported",
+    "position": "61.9-63.7 eV",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Iridium",
+      "doi": null,
+      "quote": "A second oxide peak may be found in some instances at higher binding energies (61.9-63.7 eV) than seen for IrO2",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Ir 5p3/2 (~48-50 eV)",
+    "note": "Use narrow Shirley range ca. 57-70 eV for Ir 4f.",
+    "sources": [
+     {
+      "url": "https://purehost.bath.ac.uk/ws/files/187502605/The_X_ray_Photoelectron_Spectra_of_Ir_2C_IrO2_and_IrCl3_Revisited_Resubmission_.pdf",
+      "doi": "10.1002/sia.6225",
+      "charge_ref": "calibrated to the Au(4f7/2) signal at 83.95 eV; charging samples calibrated to the C(1s) line at 284.8 eV",
+      "quote": "a Shirley-type background over a relatively small range (ca. 57 - 70 eV) should be used"
+     }
+    ]
+   },
+   {
+    "with": "Pt 4f / Ni signals",
+    "note": "Hydrated IrCl3 showed a small doublet at 71.4/74.4 eV that could be mistaken for Pt.",
+    "sources": [
+     {
+      "url": "https://purehost.bath.ac.uk/ws/files/187502605/The_X_ray_Photoelectron_Spectra_of_Ir_2C_IrO2_and_IrCl3_Revisited_Resubmission_.pdf",
+      "doi": "10.1002/sia.6225",
+      "charge_ref": "calibrated to the Au(4f7/2) signal at 83.95 eV; charging samples calibrated to the C(1s) line at 284.8 eV",
+      "quote": "A smaller doublet is also noted at 71.4 eV (74.4 eV), only visible in the hydrate"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Thermo: metal asymmetric, oxide symmetric; Freakley: rutile IrO2 asymmetric - prefer Freakley LF shapes for IrO2."
+  ],
+  "open_questions": [
+   "Splitting: Thermo 3.2 vs Freakley 3.0 / Biesinger 2.93-2.98 eV.",
+   "IrO2 line shape symmetric (Thermo) vs asymmetric (Freakley).",
+   "Absolute Ir(III) oxide/hydroxide BE unsourced."
+  ]
+ },
+ {
+  "region": "Rh 3d",
+  "element": "Rh",
+  "spin_orbit": {
+   "components": [
+    "3d5/2",
+    "3d3/2"
+   ],
+   "splitting_eV": 4.71,
+   "area_ratio": "3:2 theoretical; 3d3/2 shorter/broader (Coster-Kronig)",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Rhodium",
+     "doi": null,
+     "quote": "Rh 3d5/2-3d3/2 splitting is 4.71 eV [2].",
+     "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/rhodium.html",
+     "doi": null,
+     "quote": "Rh3d region has well-separated spin-orbit components (Δmetal=4.7eV).",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Rh(0) metal",
+    "peak": "3d5/2",
+    "be_eV": null,
+    "be_range_eV": [
+     306.1,
+     307.6
+    ],
+    "fwhm_eV": "0.51/0.79 (3d5/2/3d3/2) at 10 eV PE; 0.56/0.82 at 20 eV PE",
+    "line_shape": "asymmetric LA(1.2,3,2) (Biesinger)",
+    "notes": "Thermo 307.6; NIST mean 307.0±0.4 (11 cit.); raw NIST 306.1-307.4 (11 values, median 307.2). be_eV left null due to 0.6 eV disagreement.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/rhodium.html",
+      "doi": null,
+      "quote": "Rh metal │307.6 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Rhodium",
+      "doi": null,
+      "quote": "Rh (0) 307.0 0.4 11 [table image]",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Rhodium",
+      "doi": null,
+      "quote": "Peakshape from metal standard in figure above is LA(1.2,3,2). FWHMs are 0.51 eV (3d5/2) and 0.79 eV (3d3/2)",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/3251",
+      "doi": null,
+      "quote": "rhodium Rh 3d 5/2: 306.1 ... 307.4",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "11 values for this line (compound page lists 37 records)"
+     }
+    ]
+   },
+   {
+    "label": "Rh(III) Rh2O3",
+    "peak": "3d5/2",
+    "be_eV": 308.9,
+    "be_range_eV": [
+     308.2,
+     309.4
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "NIST mean 308.9±0.2 (6 cit.); raw NIST 308.2-309.4 (6 values). Thermo 'Native oxide' 308.8.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Rhodium",
+      "doi": null,
+      "quote": "Rh2O3 308.9 0.2 6",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/rhodium.html",
+      "doi": null,
+      "quote": "Native oxide  │308.8 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/2901",
+      "doi": null,
+      "quote": "rhodium(III) oxide Rh 2 O 3 3d 5/2: 308.2 ... 309.4",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "6 values for this line (compound page lists 10 records)"
+     }
+    ]
+   },
+   {
+    "label": "Rh(III) RhCl3",
+    "peak": "3d5/2",
+    "be_eV": 310.0,
+    "be_range_eV": [
+     309.8,
+     310.2
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "NIST mean 310.0±0.2 (4 cit.)",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Rhodium",
+      "doi": null,
+      "quote": "RhCl3 310.0 0.2 4",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/920",
+      "doi": null,
+      "quote": "rhodium(III) chloride RhCl 3 3d 5/2: 309.8, 310.0, 310.1, 310.2",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "4 values for this line (compound page lists 7 records)"
+     }
+    ]
+   }
+  ],
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "Mg KLL",
+    "note": "Thermo lists Mg KLL overlap.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/rhodium.html",
+      "doi": null,
+      "quote": "Overlapping regions: Mg KLL",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Coster-Kronig broadening of 3d3/2.",
+   {
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/rhodium.html",
+     "doi": null,
+     "quote": "The Coster-Kronig effect is observed, broadening the Rh3d3/2 component compared to Rh3d5/2",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   },
+   "RhO2 may be asymmetric in some crystalline phases (Abe et al., SSS 8 (2001)).",
+   {
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/rhodium.html",
+     "doi": null,
+     "quote": "RhO2 may also have asymmetric peak shapes in some crystalline phases [1].",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   }
+  ],
+  "open_questions": [
+   "Rh metal: Thermo 307.6 vs NIST mean 307.0.",
+   "No RhO2/Rh4+ BE sourced.",
+   "Thermo Rh page contains 'very strong overlap between the Ru3d and C1s' - apparently a copy error."
+  ]
+ },
+ {
+  "region": "Au 4f",
+  "element": "Au",
+  "spin_orbit": {
+   "components": [
+    "4f7/2",
+    "4f5/2"
+   ],
+   "splitting_eV": 3.67,
+   "area_ratio": "4:3 theoretical",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Gold",
+     "doi": null,
+     "quote": "Au 4f7/2 - Au 4f5/2 splitting ~ 3.67 eV",
+     "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/gold.html",
+     "doi": null,
+     "quote": "Au4f region has well-separated spin-orbit components (Δ=3.7eV).",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    },
+    {
+     "url": "https://sites.cardiff.ac.uk/xpsaccess/reference/gold/",
+     "doi": null,
+     "quote": "Spin-orbit splitting of Au(4f) peaks: 3.7 eV",
+     "charge_ref": "not stated"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Au(0) metal",
+    "peak": "4f7/2",
+    "be_eV": 84.0,
+    "be_range_eV": [
+     83.81,
+     84.0
+    ],
+    "fwhm_eV": "~0.59 (10 eV PE, sputter-cleaned)",
+    "line_shape": "Biesinger GL(86) (symmetric) vs Thermo 'asymmetric'",
+    "notes": "Calibration standard ISO 83.96 (Biesinger) / 84.00 (Thermo). NIST: 3 Au 4f7/2 values on compound page (83.81, 83.98, 84.0).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/gold.html",
+      "doi": null,
+      "quote": "Au metal │84.0 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Gold",
+      "doi": null,
+      "quote": "The Au 4f7/2 ISO standard binding energy for metallic gold used for calibration is 83.96 eV",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Gold",
+      "doi": null,
+      "quote": "FWHM ~ 0.59 eV, GL(86) peak-shape",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://sites.cardiff.ac.uk/xpsaccess/reference/gold/",
+      "doi": null,
+      "quote": "Metallic Au: 84.0 eV",
+      "charge_ref": "not stated"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/735",
+      "doi": null,
+      "quote": "gold Au 4f 7/2: 83.81, 83.98, 84.0",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "3 values for this line (compound page lists 98 records)"
+     }
+    ]
+   },
+   {
+    "label": "Au(I)",
+    "peak": "4f7/2",
+    "be_eV": null,
+    "be_range_eV": [
+     85.0,
+     86.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Cardiff ca. 85.0; Thermo (Casaletto, Au NPs on oxides): +2 eV vs Au0. NIST AuCl chemical shift +2.3 eV.",
+    "sources": [
+     {
+      "url": "https://sites.cardiff.ac.uk/xpsaccess/reference/gold/",
+      "doi": null,
+      "quote": "Au(I): ca. 85.0 eV",
+      "charge_ref": "not stated"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/gold.html",
+      "doi": null,
+      "quote": "The Au^{1+} state was shifted by 2eV from the Au⁰ state.",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/958",
+      "doi": null,
+      "quote": "gold chloride AuCl CS-4f 7/2 2.30",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "1 values for this line (compound page lists 2 records)"
+     }
+    ]
+   },
+   {
+    "label": "Au(III) (Au2O3, chloroaurates)",
+    "peak": "4f7/2",
+    "be_eV": 86.0,
+    "be_range_eV": [
+     85.2,
+     87.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Cardiff ca. 86.0; NIST Au2O3 85.9 (1 entry); NIST Na[AuCl4] shift +3.5 eV. Range ends from search-extract-only sources (Klyushin 2014 in-situ oxide 85.22; XPS International Au2O3 powder fit 85.05/86.97). Au(III) photoreduces.",
+    "sources": [
+     {
+      "url": "https://sites.cardiff.ac.uk/xpsaccess/reference/gold/",
+      "doi": null,
+      "quote": "Au(III): ca. 86.0 eV",
+      "charge_ref": "not stated"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/2848",
+      "doi": null,
+      "quote": "gold(III) trioxide Au 2 O 3 4f 7/2 85.90",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "1 values for this line (compound page lists 2 records)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/2718",
+      "doi": null,
+      "quote": "sodium tetracloroaurate(III) Na[AuCl 4 ] CS-4f 7/2 3.50",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "1 values for this line (compound page lists 2 records)"
+     },
+     {
+      "url": "https://www.rsc.org/suppdata/cp/c4/c4cp00308j/c4cp00308j6.pdf",
+      "doi": "10.1039/c4cp00308j",
+      "quote": "During O3 ... oxide 85.22 1.105",
+      "charge_ref": "not seen (search extract)"
+     },
+     {
+      "url": "https://www.xpsdata.com/au2o3.pdf",
+      "doi": null,
+      "quote": "Au in Au2O3 BE = 85.05 eV ... Au in Au(OH)3 BE = 86.97 eV",
+      "charge_ref": "not seen (search extract)"
+     }
+    ]
+   }
+  ],
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "Pd 3d (Au 4d5/2)",
+    "note": "Au 4d5/2 overlaps Pd 3d.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/palladium.html",
+      "doi": null,
+      "quote": "Overlapping regions: Ca2p, Au4d5/2",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Acquire Au 4f separately first to assess Au(III) photoreduction.",
+   {
+    "source": {
+     "url": "https://sites.cardiff.ac.uk/xpsaccess/reference/gold/",
+     "doi": null,
+     "quote": "Cationic gold, especially Au(III) species, undergo photo-reduction by the photo-emission process",
+     "charge_ref": "not stated"
+    }
+   },
+   "NP size/support shift BE; do not over-assign small positive shifts.",
+   {
+    "source": {
+     "url": "https://sites.cardiff.ac.uk/xpsaccess/reference/gold/",
+     "doi": null,
+     "quote": "depending on the support material, size of the Au nano-particles and treatment conditions, the binding energy of the Au(4f) peaks will shift",
+     "charge_ref": "not stated"
+    }
+   }
+  ],
+  "open_questions": [
+   "Au(I): 85.0 (Cardiff) vs ~86.0 (+2 eV, Thermo/Casaletto).",
+   "Line shape: Thermo asymmetric vs Biesinger GL(86).",
+   "Au2O3 values scattered 85.05-86.97 across sources."
+  ]
+ },
+ {
+  "region": "Ag 3d",
+  "element": "Ag",
+  "spin_orbit": {
+   "components": [
+    "3d5/2",
+    "3d3/2"
+   ],
+   "splitting_eV": 6.0,
+   "area_ratio": "3:2 theoretical",
+   "source": [
+    {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+     "doi": null,
+     "quote": "Ag 3d5/2 - 3d3/2 splitting: 6.00 eV",
+     "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+    },
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/silver.html",
+     "doi": null,
+     "quote": "Ag3d region has well-separated spin-orbit components (Δmetal=6.0eV).",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Ag(0) metal",
+    "peak": "3d5/2",
+    "be_eV": 368.2,
+    "be_range_eV": [
+     367.9,
+     368.4
+    ],
+    "fwhm_eV": "1.12 (Ferraria, Ag foil)",
+    "line_shape": "asymmetric, loss features on high-BE side",
+    "notes": "ISO 15472 calibration 368.21 (mono Al Ka). NIST mean 368.2±0.1 (22 cit.); raw NIST 367.9-368.4 (24 values). Ferraria 368.3. Auger parameter (3d5/2 BE + M4N45N45 KE): 726.1 (NIST mean) / 726.5 (Ferraria); NIST Ag M4N45N45 KE 357.81.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/silver.html",
+      "doi": null,
+      "quote": "Ag metal │368.2 eV",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "quote": "ISO 15472:2010 put metallic Ag 3d5/2 at 368.21 eV for calibration",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "quote": "Ag 368.2 0.1 22 726.1 0.1 8 [table image]",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "charge_ref": "not stated on reproduced table (A.M. Ferraria et al., Vacuum 86 (2012) 1988-1991; DOI not verified)",
+      "quote": "Ag 3d5/2 368.3 ... AP-3d5/2,M4N45N45 726.5 ... FWHM 1.12 [Table 1 image]"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/138",
+      "doi": null,
+      "quote": "silver Ag 3d 5/2: 367.9 ... 368.4; M 4 N 45 N 45 357.81",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "24 values for this line (compound page lists 82 records)"
+     }
+    ]
+   },
+   {
+    "label": "Ag(I) Ag2O",
+    "peak": "3d5/2",
+    "be_eV": null,
+    "be_range_eV": [
+     367.7,
+     368.6
+    ],
+    "fwhm_eV": "1.25 (Ferraria)",
+    "line_shape": "broader than metal",
+    "notes": "DISAGREEMENT on sign: NIST/Biesinger 367.9±0.3 (7 cit., ~-0.3 eV) vs Ferraria 368.6 (+0.3 eV). AP 724.4 (NIST) / 723.9 (Ferraria). NIST M4N45N45 KE 356.60.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "quote": "Ag2O 367.9 0.3 7 724.4 0.1 2",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "charge_ref": "not stated on reproduced table (A.M. Ferraria et al., Vacuum 86 (2012) 1988-1991; DOI not verified)",
+      "quote": "Ag2O 368.6 ... AP M4N45N45 723.9 ... Δ 0.3"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/3119",
+      "doi": null,
+      "quote": "silver(I) oxide Ag 2 O 3d 5/2: 367.7 ... 368.4",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "8 values for this line (compound page lists 29 records)"
+     }
+    ]
+   },
+   {
+    "label": "AgO (Ag(I)Ag(III)O2)",
+    "peak": "3d5/2",
+    "be_eV": null,
+    "be_range_eV": [
+     367.3,
+     368.4
+    ],
+    "fwhm_eV": "Ferraria components 1.22 / 1.62 / 1.82 / 1.7",
+    "line_shape": "multi-component: Ag(III) 367.8, Ag(I) 368.4, Ag(III) sats 369.4 & 371.5 (Ferraria)",
+    "notes": "NIST mean 367.6±0.4 (6 cit.; ~-0.8 eV per Biesinger); raw NIST 367.3-368.1 (7 values). AP 724.5 (NIST) / 724.4 (Ferraria). Ag2O vs AgO hard to distinguish; use Ag MNN shape.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "quote": "AgO 367.6 0.4 6 724.5 0.3 3",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "quote": "For Ag2O and AgO the shifts are approximately -0.3 eV and -0.8 eV",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "charge_ref": "not stated on reproduced table (A.M. Ferraria et al., Vacuum 86 (2012) 1988-1991; DOI not verified)",
+      "quote": "AgO 367.8[0.45]* Ag(III); 368.4[1.00] Ag(I) in AgO; 369.4[0.53] Ag(III) sat"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/3118",
+      "doi": null,
+      "quote": "silver(II) oxide AgO 3d 5/2: 367.3 ... 368.1",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "7 values for this line (compound page lists 22 records)"
+     }
+    ]
+   },
+   {
+    "label": "Ag(I) AgCl",
+    "peak": "3d5/2",
+    "be_eV": 368.1,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "NIST 368.1 (2 cit.), AP 723.5",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "quote": "AgCl 368.1 0.0 2 723.5 1",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "https://srdata.nist.gov/xps/SpectralByCompdDd/957",
+      "doi": null,
+      "quote": "silver chloride AgCl 3d 5/2: 368.1, 368.1",
+      "charge_ref": "NIST SRD 20 entries use mixed per-paper charge references; range is raw across listed entries, not re-referenced",
+      "entries_inspected": "2 values for this line (compound page lists 11 records)"
+     }
+    ]
+   },
+   {
+    "label": "Ag(I) AgNO3",
+    "peak": "3d5/2",
+    "be_eV": null,
+    "be_range_eV": [
+     368.2,
+     368.8
+    ],
+    "fwhm_eV": "1.39 (Ferraria)",
+    "line_shape": null,
+    "notes": "NIST 368.2 vs Ferraria 368.8",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "quote": "AgNO3 368.2 0.0 2 723.8 1",
+      "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "charge_ref": "not stated on reproduced table (A.M. Ferraria et al., Vacuum 86 (2012) 1988-1991; DOI not verified)",
+      "quote": "AgNO3 368.8 ... AP 723.8"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "Ag metal loss features on high-BE side; AgO Ag(III) satellites",
+    "position": "AgO: 369.4 and 371.5 eV (Ferraria)",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/silver.html",
+      "doi": null,
+      "quote": "Loss features are observed to higher binding energy side of each spin-orbit component for Ag metal.",
+      "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+     },
+     {
+      "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+      "doi": null,
+      "charge_ref": "not stated on reproduced table (A.M. Ferraria et al., Vacuum 86 (2012) 1988-1991; DOI not verified)",
+      "quote": "369.4[0.53] Ag(III) sat; 371.5[0.02] Ag(III) sat"
+     }
+    ]
+   }
+  ],
+  "overlaps": [],
+  "fitting_notes": [
+   "Small BE shifts: use Auger parameter (Ag 3d5/2 BE + Ag M4N45N45 KE) and MNN shape.",
+   {
+    "source": {
+     "url": "http://www.xpsfitting.com/feeds/posts/default/-/Silver",
+     "doi": null,
+     "quote": "both binding energies and Auger parameter values for Ag2O and AgO are quite similar, making species identification of the oxides in an unknown sample quite difficult.",
+     "charge_ref": "Biesinger pages: tabulated BEs are NIST SRD 20 means (mixed charge refs of original entries); fit params from sputter-cleaned metals (no charge correction)"
+    }
+   },
+   "Ag compounds X-ray sensitive.",
+   {
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/transition-metal/silver.html",
+     "doi": null,
+     "quote": "Silver compounds are typically X-ray sensitive.",
+     "charge_ref": "Thermo page: C1s 284.8 eV adventitious stated only on the Ru page; other element pages do not state a reference"
+    }
+   }
+  ],
+  "open_questions": [
+   "Oxide shift sign: NIST/Biesinger negative vs Ferraria positive.",
+   "Ferraria DOI not verified.",
+   "Ag MNN line shapes available only as figures."
+  ]
+ }
+]

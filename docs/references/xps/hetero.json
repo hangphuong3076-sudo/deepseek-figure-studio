@@ -1,0 +1,1743 @@
+[
+ {
+  "region": "P 2p",
+  "element": "P",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": 0.86,
+   "area_ratio": "2:1",
+   "notes": "Thermo 0.87 eV; Biesinger 0.86 +/- 0.05 eV (Moulder handbook 0.84 eV); Susi review: theory 0.87 eV, j=3/2 area twice j=1/2; Carbon 2019 P-carbon review cites 0.84 eV.",
+   "source": [
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/phosphorus.html",
+     "doi": null,
+     "quote": "P2p peak has closely-spaced spin-orbit components (Δ=0.87eV).",
+     "charge_ref": "not stated on page"
+    },
+    {
+     "url": "http://www.xpsfitting.com/search/label/Phosphorus",
+     "doi": null,
+     "quote": "P 2p3/2 - P 2p1/2 splitting value is 0.86 +/- 0.05 eV. [2] has it at 0.84 eV.",
+     "charge_ref": "n/a"
+    },
+    {
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+     "doi": "10.3762/bjnano.6.17",
+     "quote": "predicted by theory to have a value of 0.87 eV for the P 2p level, with the lower binding energy j = 3/2 component having an area twice",
+     "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+    },
+    {
+     "url": "https://doi.org/10.1016/j.carbon.2019.10.018",
+     "doi": "10.1016/j.carbon.2019.10.018",
+     "quote": "taking account of spin-orbit splitting 0.84 eV resulting in doublet peak 2p 1/2 and 2p 3/2",
+     "charge_ref": "n/a",
+     "access_note": "quote from web-search page extract; page not fetched directly"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Metal phosphide (Mx–P)",
+    "peak": "2p3/2",
+    "be_eV": 128.5,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo generic ~128.5 eV. Specific phosphides (Ni2P, CoP, FeP, MoP) not sourced in this pass.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/phosphorus.html",
+      "doi": null,
+      "quote": "Metal phosphide│~128.5 eV",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   },
+   {
+    "label": "Substitutional P / P–C (doped carbon)",
+    "peak": "2p3/2",
+    "be_eV": null,
+    "be_range_eV": [
+     129.3,
+     132.6
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Highly scattered. Susi: ~130.5 eV (P-MWCNT/graphene); Larrude P-MWCNT 2p3/2 129.3 eV; P-SWCNT 129.3 eV. Gao review: P–C 130.6 eV. Single papers: 131.7 eV (P-RGO), 132.6 eV (N,P-graphene, Luan 2019). Many 'P–C' peaks may be C3P=O / C–P–O.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "A P 2p signature around 130.5 eV has been attributed to substitutional phosphorus in P-doped and P/N-co-doped MWCNTs",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "substitutional P, with P 2p3/2 at 129.3 eV and P 2p1/2 at 130.0 eV",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8694855/",
+      "doi": "10.1039/d0ra08993a",
+      "quote": "P element presented in the form of P–C and P–O at 130.6 and 132.3 eV, respectively",
+      "charge_ref": "review compilation; reference not stated"
+     },
+     {
+      "url": "https://www.ias.ac.in/article/fulltext/boms/043/0151",
+      "doi": null,
+      "quote": "two well-defined peaks are observed at 131.7 and 132.5 eV, which correspond to P–C and P–O moiety",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://link.springer.com/article/10.1007/s40820-019-0260-6",
+      "doi": "10.1007/s40820-019-0260-6",
+      "quote": "the peaks located at 132.6 and 133.1 eV in Fig. 3 f can be assigned to P–C and P–O bonds",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "P–O (C–O–P, phosphonate / oxidized P in carbon)",
+    "peak": "2p3/2",
+    "be_eV": null,
+    "be_range_eV": [
+     132.0,
+     134.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Susi: ~132 eV commonly P–O; Larrude 133.1/133.9 eV; P-SWCNT 133.3 and 134.2 eV. Gao: 132.3. Luan: 133.1. Wood-based carbon C–O–P 134.3 eV (Carbon 2019 review).",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "An additional peak around 132 eV has commonly been attributed to P–O bonds",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "corresponding higher BE components at 133.1 and 133.9 eV assigned to P–O bonds",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://doi.org/10.1016/j.carbon.2019.10.018",
+      "doi": "10.1016/j.carbon.2019.10.018",
+      "quote": "binding energy (BE) of 134.3 eV (P 2p 3/2 ), which was attributed to phosphorus bound to an aromatic network via C-O-P linkage",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "Metal phosphate / phosphate (PO4)3-",
+    "peak": "2p3/2",
+    "be_eV": 133.0,
+    "be_range_eV": [
+     133.2,
+     133.35
+    ],
+    "fwhm_eV": "~1.2 (Li3PO4, Biesinger)",
+    "line_shape": null,
+    "notes": "Thermo generic ~133 eV. Biesinger: stoichiometric Li3PO4 films 133.20–133.35 eV. Metaphosphate 134.0–134.6 eV in H3PO4-activated carbon (Carbon 2019 review). be_range is the Li3PO4 range only.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/phosphorus.html",
+      "doi": null,
+      "quote": "Metal phosphate│~133 eV",
+      "charge_ref": "not stated on page"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Phosphorus",
+      "doi": null,
+      "quote": "stoichiometric Li3PO4 films gave P 2p3/2 binding energies of between 133.20 to 133.35 eV with FWHM of ~1.2 eV",
+      "charge_ref": "lab standards; ref not stated in post"
+     },
+     {
+      "url": "https://doi.org/10.1016/j.carbon.2019.10.018",
+      "doi": "10.1016/j.carbon.2019.10.018",
+      "quote": "one at 134.0-134.6 eV corresponding to metaphosphate",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "Organophosphorus anchors",
+    "peak": "2p3/2",
+    "be_eV": null,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Biesinger (NIST-derived): P(C6H5)3 131.0 +/-0.4 eV (20 refs) = P(III)–C3; PO(C6H5)3 132.6 +/-0.4 eV (9 refs) = C3P=O; (PF6)- 136.4 +/-0.8 eV (17 refs).",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Phosphorus",
+      "doi": null,
+      "quote": "P(C6H5)3 = 131.0 eV +/- 0.4 eV, 20 References",
+      "charge_ref": "NIST SRD 20 compilation"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Phosphorus",
+      "doi": null,
+      "quote": "PO(C6H5)3 = 132.6 eV +/- 0.4 eV, 9 References",
+      "charge_ref": "NIST SRD 20 compilation"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Phosphorus",
+      "doi": null,
+      "quote": "(PF6)- = 136.4 eV +/- 0.8 eV, 17 References",
+      "charge_ref": "NIST SRD 20 compilation"
+     }
+    ]
+   }
+  ],
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "Zn 3s, Si 2p plasmon",
+    "note": "Thermo: with Zn present, do not misread Zn 3s as a P state.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/phosphorus.html",
+      "doi": null,
+      "quote": "Overlapping regions: Zn3s, Si2p plasmon",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   },
+   {
+    "with": "B 1s (P 2s)",
+    "note": "P 2s falls in the B 1s region (B,P co-doped carbons).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/metalloid/boron.html",
+      "doi": null,
+      "quote": "Overlapping regions: Si2s plasmon, P2s, Zr3d",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   "Fit every P state as a 2p3/2/2p1/2 doublet (Δ 0.84–0.87 eV, 2:1 area).",
+   {
+    "note": "Phosphates often show an asymmetric envelope of unresolved doublets.",
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/phosphorus.html",
+     "doi": null,
+     "quote": "for phosphates, an asymmetric peak envelope from overlapping components is observed.",
+     "charge_ref": "not stated on page"
+    }
+   },
+   {
+    "note": "P in P-containing carbons is mostly pentavalent phosphate-like; substitution assignments are controversial.",
+    "source": {
+     "url": "https://doi.org/10.1016/j.carbon.2019.10.018",
+     "doi": "10.1016/j.carbon.2019.10.018",
+     "quote": "phosphorus in phosphorus-containing carbons exists in pentavalent tetra-coordinated phosphorus form (phosphate-like structure)",
+     "charge_ref": "n/a",
+     "access_note": "quote from web-search page extract; page not fetched directly"
+    }
+   }
+  ],
+  "open_questions": [
+   "P–C vs P–O assignment in doped carbons is inconsistent: P–C spans 129.3–132.6 eV; ATP-GQD paper (Nanoscale 2015, DOI 10.1039/C5NR01519G) assigns P–O 132.6 / P–C 133.5 eV — reverse ordering. Treat P–C as uncertain; P(C6H5)3 131.0 and PO(C6H5)3 132.6 are the best anchors.",
+   "Specific metal phosphide values not sourced (only Thermo ~128.5 eV).",
+   "Splitting 0.84 (Moulder) vs 0.86±0.05 (Biesinger) vs 0.87 (Thermo/theory)."
+  ]
+ },
+ {
+  "region": "B 1s",
+  "element": "B",
+  "spin_orbit": null,
+  "states": [
+   {
+    "label": "Elemental B",
+    "peak": "1s",
+    "be_eV": 187.2,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo 187.2 eV; Susi: 187 eV elemental B in B-SWCNT material.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/metalloid/boron.html",
+      "doi": null,
+      "quote": "B elemental   │187.2 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "A B 1s response at 187 eV has been assigned to elemental boron",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     }
+    ]
+   },
+   {
+    "label": "B4C / B3C (carbide-like B–C)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     187.0,
+     189.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Sheng et al. (via Susi): B4C 187.7, B3C 189.0 eV. Gao review: B–C 188 ± 1 eV. Thermo ZrB2 187.8 eV for comparison.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "assigned B 1s responses at 187.7 and 189.0 eV to B4C and B3C, respectively",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8694855/",
+      "doi": "10.1039/d0ra08993a",
+      "quote": "B–C and B–O, corresponding to the peaks at 188 ± 1 and 191.5 ± 0.1 eV",
+      "charge_ref": "review compilation; reference not stated"
+     }
+    ]
+   },
+   {
+    "label": "BC3 / substitutional B in sp2 carbon",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     187.0,
+     192.1
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Very wide scatter. Susi: BC3 189 eV; B in disordered C 190 eV; substitutional B in graphene 187–189 (Kim 187.0, Tang 189.7–190.1, Wang 190.9); in SWCNT wall 191.5–192.1 eV. Single papers: BC3 190.0 (Wang EEM 2023), 191.1 eV (Anal Chem 2024).",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "a peak at 189 eV to BC3, a peak at 190 eV to B in disordered carbon",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "significantly lower binding energy values from 187 to 189 eV have been assigned to the substitutional B configuration",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "signals between 191.5 and 192.1 eV to substitutional B in the SWCNT wall",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://onlinelibrary.wiley.com/doi/full/10.1002/eem2.12437",
+      "doi": "10.1002/eem2.12437",
+      "quote": "three peaks at 190.0, 190.9, and 191.8 eV, corresponding to the structures of BC 3, BC 2 O, and BCO 2",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "BC2O",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     190.4,
+     192.6
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Sheng (via Susi) 190.4; Wang 2023 190.9; Anal Chem 2024 192.6 eV.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "those at 190.4 and 191.9 eV to BC2O and BCO2",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://doi.org/10.1021/acs.analchem.4c01714",
+      "doi": "10.1021/acs.analchem.4c01714",
+      "quote": "three components were fitted at 191. 1, 192.6, and 193.3 eV, corresponding to BC 3 , BC 2 O, and BCO 2",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "BCO2 / B–O–C",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     191.8,
+     193.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Sheng 191.9; Wang 2023 191.8; Anal Chem 2024 193.3; Gao review B–O–C ~192.1 eV; Gao B–O 191.5 ± 0.1 eV.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "those at 190.4 and 191.9 eV to BC2O and BCO2",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8694855/",
+      "doi": "10.1039/d0ra08993a",
+      "quote": "another peak around 192.1 eV is ascribed to the bonding of B–O–C",
+      "charge_ref": "review compilation; reference not stated"
+     }
+    ]
+   },
+   {
+    "label": "B suboxide / borate references",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo: B sub-oxide 188.6 eV; Li2B4O7 192.5 eV. B2O3 / H3BO3 value NOT found in an opened source.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/metalloid/boron.html",
+      "doi": null,
+      "quote": "B sub-oxide ... 188.6 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/metalloid/boron.html",
+      "doi": null,
+      "quote": "Li2B4O7       │192.5 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   },
+   {
+    "label": "B–N (h-BN-like)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "NOT SOURCED in this pass.",
+    "sources": []
+   }
+  ],
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "Si 2s plasmon, P 2s, Zr 3d",
+    "note": "Listed by Thermo and Biesinger.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/metalloid/boron.html",
+      "doi": null,
+      "quote": "Overlapping regions: Si2s plasmon, P2s, Zr3d",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Boron",
+      "doi": null,
+      "quote": "Significant peak overlaps are known for P 2s and plasmon loss structure from the Si 2s peak.",
+      "charge_ref": "n/a"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   {
+    "note": "Low cross-section; detection limit ~1 at.% or more; use many scans (Thermo suggests ~50).",
+    "source": {
+     "url": "http://www.xpsfitting.com/search/label/Boron",
+     "doi": null,
+     "quote": "detection limits are generally 1 at. % or more",
+     "charge_ref": "n/a"
+    }
+   },
+   {
+    "note": "Substrate strongly affects B 1s in graphene; no fixed value for substitutional B.",
+    "source": {
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+     "doi": "10.3762/bjnano.6.17",
+     "quote": "determining a fixed value for the binding energy for substitutional boron is not as straightforward",
+     "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+    }
+   }
+  ],
+  "open_questions": [
+   "Substitutional/BC3 B 1s spans ~187–192 eV across reports; BC2O/BCO2 assignments differ by >1 eV between papers.",
+   "B2O3 and B–N B 1s values not sourced."
+  ]
+ },
+ {
+  "region": "F 1s",
+  "element": "F",
+  "spin_orbit": null,
+  "states": [
+   {
+    "label": "Metal fluoride / ionic or adsorbed F",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     684.0,
+     685.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo metal fluorides 684–685.5 eV; adsorbed F on fluorinated CNT 684.3 eV (Struzzi).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/fluorine.html",
+      "doi": null,
+      "quote": "Metal fluorides │684-685.5 eV",
+      "charge_ref": "not stated on page"
+     },
+     {
+      "url": "https://www.beilstein-journals.org/bjnano/articles/6/232",
+      "doi": "10.3762/bjnano.6.232",
+      "quote": "we can distinguish adsorbed fluorine (684.3 eV), “semi-ionic” C–F bonds (685.8 eV), covalent C–F bonds (687.4 eV)",
+      "charge_ref": "not captured"
+     }
+    ]
+   },
+   {
+    "label": "Semi-ionic C–F",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     685.5,
+     688.1
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Feng review Table 3: 685.5, 686.8, 688.1 eV; Chronopoulos: 685.5 (semi-ionic) shifting to 687.5 (covalent) with fluorination time; Struzzi 685.8.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5115570/",
+      "doi": "10.1002/advs.201500413",
+      "quote": "Table 3 semi-ionic C-F: F1s 685.5 (XeF2), F1s 686.8 (ClF3), F1s 688.1 (fluorographite)",
+      "charge_ref": "compilation"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5721099/",
+      "doi": "10.1016/j.apmt.2017.05.004",
+      "quote": "the C-F bonding type was gradually shifted from 685.5 eV (semi-ionic) to 687.5 eV (covalent)",
+      "charge_ref": "not stated"
+     }
+    ]
+   },
+   {
+    "label": "Covalent C–F (CFx, fluorographene / graphite fluoride)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     687.4,
+     689.6
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Feng Table 3 covalent: 687.5, 689.6, 689.0 eV; Struzzi 687.4 (C–F) and 688.7 (CF2 at edges); Thermo organic F 688–689 eV.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5115570/",
+      "doi": "10.1002/advs.201500413",
+      "quote": "Table 3 covalent C-F: F1s 687.5 (XeF2), F1s 689.6 (ClF3), F1s 689.0 (fluorographite)",
+      "charge_ref": "compilation"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/fluorine.html",
+      "doi": null,
+      "quote": "Organic fluorine│688-689 eV",
+      "charge_ref": "not stated on page"
+     },
+     {
+      "url": "https://www.beilstein-journals.org/bjnano/articles/6/232",
+      "doi": "10.3762/bjnano.6.232",
+      "quote": "fluorine atoms bound to multiple fluorinated carbon (as CF2) mainly located at the edges and local defect sites (688.7 eV)",
+      "charge_ref": "not captured"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "F KLL Auger (confirmation)",
+    "position": "BE 832 and 858 eV",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/fluorine.html",
+      "doi": null,
+      "quote": "Should see F KLL Auger peak as (binding energy=832eV and 858eV) confirmatory signal",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Cu LMM",
+    "note": "Thermo lists Cu LMM overlap.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/fluorine.html",
+      "doi": null,
+      "quote": "Overlapping regions: Cu LMM",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   {
+    "note": "F 1s peaks are normally symmetric; shifts within a class are small; CF2 vs CF3 negligible in F 1s (3 eV apart in C 1s).",
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/fluorine.html",
+     "doi": null,
+     "quote": "F1s peak shapes are normally symmetrical.",
+     "charge_ref": "not stated on page"
+    }
+   },
+   {
+    "note": "Fluoropolymers degrade under X-rays: acquire C 1s and F 1s first.",
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/fluorine.html",
+     "doi": null,
+     "quote": "acquire C1s and F1s regions first before moving onto survey",
+     "charge_ref": "not stated on page"
+    }
+   }
+  ],
+  "open_questions": [
+   "Semi-ionic (685.5–688.1) and covalent (687.4–689.6) F 1s ranges overlap; assign with C 1s partner and F/C ratio.",
+   "Specific metal fluoride values not sourced."
+  ]
+ },
+ {
+  "region": "Cl 2p",
+  "element": "Cl",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": 1.6,
+   "area_ratio": "2:1 expected for p level; not stated in opened source",
+   "source": [
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/chlorine.html",
+     "doi": null,
+     "quote": "Cl2p spin-orbit splitting (Δ=1.6eV).",
+     "charge_ref": "not stated on page"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Metal chloride",
+    "peak": "2p3/2",
+    "be_eV": null,
+    "be_range_eV": [
+     198.5,
+     199.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/chlorine.html",
+      "doi": null,
+      "quote": "Metal chloride│~198.5–199 eV",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   },
+   {
+    "label": "Organic / C–Cl (chlorinated carbon)",
+    "peak": "2p3/2",
+    "be_eV": null,
+    "be_range_eV": [
+     200.0,
+     200.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo organic Cl 200 eV; Feng review Table 1 for chlorinated graphene: ≈200.5 (2p3/2), ≈202.0 (2p1/2).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/chlorine.html",
+      "doi": null,
+      "quote": "Organic Cl    │200 eV",
+      "charge_ref": "not stated on page"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5115570/",
+      "doi": "10.1002/advs.201500413",
+      "quote": "≈200.5 eV (Cl 2p3/2) ≈202.0 eV (Cl 2p1/2)",
+      "charge_ref": "compilation"
+     }
+    ]
+   }
+  ],
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "Se LMM, As 3s",
+    "note": "With high Se/As use Cl 2s.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/chlorine.html",
+      "doi": null,
+      "quote": "Overlapping regions: Se LMM, As3s",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   {
+    "note": "One doublet per chemical state; confirm with Cl 2s; Cl lost under X-ray/Ar+; chloride often from handling contamination.",
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/halogen/chlorine.html",
+     "doi": null,
+     "quote": "Each chemical state has two spin-orbit split peaks",
+     "charge_ref": "not stated on page"
+    }
+   }
+  ],
+  "open_questions": [
+   "Feng's 200.5/202.0 implies 1.5 eV splitting vs Thermo 1.6 eV (rounded).",
+   "Area ratio not explicitly stated in an opened source."
+  ]
+ },
+ {
+  "region": "N 1s",
+  "element": "N",
+  "spin_orbit": null,
+  "states": [
+   {
+    "label": "Metal nitride",
+    "peak": "1s",
+    "be_eV": 397.0,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo ~397 eV; TiN 397.1 ± 0.3 eV (NIST via Biesinger).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/nitrogen.html",
+      "doi": null,
+      "quote": "Metal nitrides│~397 eV",
+      "charge_ref": "not stated on page"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Nitrogen",
+      "doi": null,
+      "quote": "N 1s = 397.1 +/-0.3 eV",
+      "charge_ref": "NIST SRD 20 compilation"
+     }
+    ]
+   },
+   {
+    "label": "Pyridinic N (N-6)",
+    "peak": "1s",
+    "be_eV": 398.7,
+    "be_range_eV": [
+     398.3,
+     398.8
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Pels group (Kapteijn 1999): 398.7 ± 0.3. Susi review: 398.3 ± 0.3 common (outliers 397.9–399.8). Artyushkova et al. (Curr Opin Electrochem 2018): 398.3–398.8.",
+    "sources": [
+     {
+      "url": "https://www.sciencedirect.com/science/article/abs/pii/S0008622398003121",
+      "doi": "10.1016/S0008-6223(98)00312-1",
+      "quote": "N-6 (398.7±0.3 eV), N-5 (400.3±0.3 eV), N-Q (401.4±0.5 eV), N-X1 and N-X2 (402–405 eV)",
+      "charge_ref": "not captured",
+      "access_note": "direct fetch returned HTTP 403; quote taken from the page text returned by the web-search tool"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "a peak around 398.3 ± 0.3 eV is commonly attributed to pyridinic nitrogen",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://doi.org/10.1016/j.coelec.2018.03.009",
+      "doi": "10.1016/j.coelec.2018.03.009",
+      "quote": "pyridinic-N (398.3-398.8 eV)",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "M–Nx (metal-coordinated N, e.g. Fe–N4)",
+    "peak": "1s",
+    "be_eV": 399.6,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "399.6 eV used repeatedly in single-paper M–N–C fits (3 below); no review range opened, so no range given. Overlaps amine/pyrrolic/nitrile region.",
+    "sources": [
+     {
+      "url": "https://doi.org/10.1002/smll.202300136",
+      "doi": "10.1002/smll.202300136",
+      "quote": "pyridinic N (398.6 eV), pyrrolic N (400.1 eV), graphitic N (401.0 eV), oxidized N (404.2 eV), and Fe–Nx (399.6 eV)",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://nmlett.org/index.php/nml/article/download/2417/4570/8834",
+      "doi": "10.1007/s40820-026-02108-9",
+      "quote": "pyridine N (398.57 eV), pyrrole N (400.9 eV), graphite N (401.7 eV) and M–N (399.6 eV)",
+      "charge_ref": "C–C 284.8 eV (same passage)",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://doi.org/10.26599/nr.2025.94907886",
+      "doi": "10.26599/nr.2025.94907886",
+      "quote": "pyridinic N (398.6 eV), pyrrolic N (400.4 eV), graphitic N (401.2 eV) and Fe-N (399.6 eV)",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "Pyrrolic / pyridone N (N-5)",
+    "peak": "1s",
+    "be_eV": 400.3,
+    "be_range_eV": [
+     399.8,
+     400.6
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Kapteijn/Pels 400.3 ± 0.3 (includes pyridone). Susi 400.1 ± 0.3; amine, pyridone, nitroso, cyano overlap. Thermo C–NH2 ~400 eV.",
+    "sources": [
+     {
+      "url": "https://www.sciencedirect.com/science/article/abs/pii/S0008622398003121",
+      "doi": "10.1016/S0008-6223(98)00312-1",
+      "quote": "N-5 (400.3±0.3 eV)",
+      "charge_ref": "not captured",
+      "access_note": "direct fetch returned HTTP 403; quote taken from the page text returned by the web-search tool"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "binding energies around 400.1 ± 0.3 eV are commonly attributed to “pyrrolic” nitrogen",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/nitrogen.html",
+      "doi": null,
+      "quote": "C-NH2         │~400 eV",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   },
+   {
+    "label": "Graphitic / quaternary N (N-Q)",
+    "peak": "1s",
+    "be_eV": 401.4,
+    "be_range_eV": [
+     400.2,
+     401.9
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Kapteijn/Pels 401.4 ± 0.5. Susi: substitution assigned 400.2–401.8; C59N reference 400.7; 401.3 in N-graphene; 400.92 suspended graphene.",
+    "sources": [
+     {
+      "url": "https://www.sciencedirect.com/science/article/abs/pii/S0008622398003121",
+      "doi": "10.1016/S0008-6223(98)00312-1",
+      "quote": "N-Q (401.4±0.5 eV)",
+      "charge_ref": "not captured",
+      "access_note": "direct fetch returned HTTP 403; quote taken from the page text returned by the web-search tool"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "Binding energy values for a N substitution have been variously assigned from around 400.2 eV up to 401.8 eV",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "the N 1s core level of C59N measured at 400.7 eV",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     }
+    ]
+   },
+   {
+    "label": "Oxidized N (pyridine N-oxide, NOx; N-X)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     402.0,
+     405.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Kapteijn/Pels N-X 402–405. Susi: 402–403.5 oxidized N (pyridine-N-oxide most cited). Thermo nitrate >405 eV.",
+    "sources": [
+     {
+      "url": "https://www.sciencedirect.com/science/article/abs/pii/S0008622398003121",
+      "doi": "10.1016/S0008-6223(98)00312-1",
+      "quote": "N-X1 and N-X2 (402–405 eV)",
+      "charge_ref": "not captured",
+      "access_note": "direct fetch returned HTTP 403; quote taken from the page text returned by the web-search tool"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "Energies of about 402–403.5 eV have been typically assigned to various oxidized nitrogen configurations",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/nitrogen.html",
+      "doi": null,
+      "quote": "Nitrate       │>405   eV",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   },
+   {
+    "label": "Trapped / physisorbed N2",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     404.0,
+     405.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "values between 404–405 eV (possibly shifted due to physisorption) have been typically assigned to N2 molecules trapped",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "Weak π–π* shake-up in N-aromatics",
+    "position": "several eV above main peak (no number)",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/nitrogen.html",
+      "doi": null,
+      "quote": "may have weak π-π* satellite features shifted several eV from the main nitrogen peak",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Mo 3p3/2, Ta 4p3/2, Cd 3d5/2, Hf 4p3/2 plasmon",
+    "note": "For Mo collect the full Mo 3p/N 1s region 370–455 eV.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/nitrogen.html",
+      "doi": null,
+      "quote": "Overlapping regions: Ta4p3/2, Mo3p3/2, Cd3d5/2",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   {
+    "note": "Three-coordinated N lies ~1.5–1.7 eV above two-coordinated N; different structures can share one BE, so XPS alone cannot prove structure (Artyushkova 2020).",
+    "source": {
+     "url": "https://pubs.aip.org/avs/jva/article/38/3/031002/1063914/Misconceptions-in-interpretation-of-nitrogen",
+     "doi": "10.1116/1.5135923",
+     "quote": "The three-coordinated nitrogen atoms have higher binding energy (∼1.5–1.7 eV) than two-coordinated nitrogen atoms.",
+     "charge_ref": "n/a",
+     "access_note": "direct fetch returned HTTP 403; quote taken from the page text returned by the web-search tool"
+    }
+   }
+  ],
+  "open_questions": [
+   "The Pels 1995 DOI in the brief (10.1016/0008-6223(95)00115-8) does not resolve (doi.org 404). Correct DOI: 10.1016/0008-6223(95)00154-6 (Carbon 33 (1995) 1641–1653). Pels full text could not be opened (ScienceDirect/Academia 403); N-6/N-5/N-Q/N-X values come from Kapteijn et al. Carbon 37 (1999) 1143 (same group), via a search-tool page extract.",
+   "Gao et al. RSC Adv 2021 lists 'pyrrolic N, pyridinic N, graphitic N, oxidized N ... 398.2, 399.7, 400.8, 403.2 eV' — pyrrolic/pyridinic order looks swapped vs consensus; not used.",
+   "M–Nx 399.6 eV is a convention from application papers; it overlaps pyrrolic/amine; assignment needs XAS/Mössbauer support.",
+   "Graphitic N range is very wide (400.2–401.9 eV); some ~401.5 eV components may be N–O or protonated pyridinic N."
+  ]
+ },
+ {
+  "region": "O 1s",
+  "element": "O",
+  "spin_orbit": null,
+  "states": [
+   {
+    "label": "Lattice oxide (metal oxide)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     529.0,
+     530.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo 529–530 eV, narrower than other O species. Thermo also: Al2O3 531.1, SiO2 532.9 eV.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/oxygen.html",
+      "doi": null,
+      "quote": "Metal oxides    │529–530 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/oxygen.html",
+      "doi": null,
+      "quote": "SiO2            │532.9 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   },
+   {
+    "label": "Hydroxide / surface OH / defective oxide",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     531.0,
+     531.6
+    ],
+    "fwhm_eV": "~1.8 (SIA 2025 insight note); 1.82 (α-Fe2O3 OH)",
+    "line_shape": null,
+    "notes": "Biesinger: second higher-BE peak of pure oxides = defective oxide (20–40 % area), not hydroxide. α-Fe2O3 NAP-XPS: OH 530.97–531.58 eV (oxide set to 530.00). SIA 2025: hydroxyl/carbonate 531.0. Chem Mater 2023 DFT (ZnO): ~531 eV better explained by chemisorbed water/H-passivated O than vacancies.",
+    "sources": [
+     {
+      "url": "http://www.xpsfitting.com/search/label/Oxygen",
+      "doi": null,
+      "quote": "there is a second higher BE peak that can be ascribed to contributions from a defective oxide component",
+      "charge_ref": "n/a"
+     },
+     {
+      "url": "https://www.osti.gov/servlets/purl/1022506",
+      "doi": null,
+      "quote": "OH 531.58-530.97 d,e 1.82",
+      "charge_ref": "O 1s oxide fixed at 530.0 eV",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://doi.org/10.1002/sia.70036",
+      "doi": "10.1002/sia.70036",
+      "quote": "531.0 (orange) 1.8 Hydroxyl groups and carbonate",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://doi.org/10.1021/acs.chemmater.3c00801",
+      "doi": "10.1021/acs.chemmater.3c00801",
+      "quote": "the 531 eV binding energy feature often ascribed to oxygen vacancies ... can instead be readily explained by the O 1s electrons from water molecules strongly bound",
+      "charge_ref": "n/a (DFT)",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "C=O (carbonyl/quinone)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     531.5,
+     532.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo organic C=O 531.5–532 eV (same as metal carbonates).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/oxygen.html",
+      "doi": null,
+      "quote": "Organic C=O     │531.5–532 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   },
+   {
+    "label": "C–O (C–OH, C–O–C)",
+    "peak": "1s",
+    "be_eV": 533.0,
+    "be_range_eV": [
+     532.5,
+     533.4
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo C–O ~533. Biesinger (Beamson & Briggs, C 1s 284.8): aliphatic C–OH avg 532.7 (532.5–532.9); aromatic C–OH 533.4. Organic O overall 530.9–533.8 eV.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/oxygen.html",
+      "doi": null,
+      "quote": "Organic C-O     │~533 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Oxygen",
+      "doi": null,
+      "quote": "C-OH (aliphatic) Ref to C 1s at 284.8 eV: Average 532.7 eV, Min. 532.5 eV, Max. 532.9 eV",
+      "charge_ref": "C 1s 284.8 eV"
+     },
+     {
+      "url": "http://www.xpsfitting.com/search/label/Oxygen",
+      "doi": null,
+      "quote": "C-OH (aromatic) Ref to C 1s at 284.8 eV: 533.4 eV",
+      "charge_ref": "C 1s 284.8 eV"
+     }
+    ]
+   },
+   {
+    "label": "Adsorbed molecular water",
+    "peak": "1s",
+    "be_eV": 533.25,
+    "be_range_eV": [
+     533.2,
+     533.5
+    ],
+    "fwhm_eV": "1.52 (α-Fe2O3 study)",
+    "line_shape": null,
+    "notes": "α-Fe2O3 NAP-XPS 533.25 eV; TiO2 water-exposed components up to 533.5 eV. Gas-phase water ~535.5. SIA 2025: under UHV a ~533 eV peak is more likely carbonate/organic/loss than water.",
+    "sources": [
+     {
+      "url": "https://www.osti.gov/servlets/purl/1022506",
+      "doi": null,
+      "quote": "H2O 533.25 e 1.52 e",
+      "charge_ref": "O 1s oxide fixed at 530.0 eV",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://www.osti.gov/servlets/purl/1022506",
+      "doi": null,
+      "quote": "a peak due to gas phase water is observed at ∼ 535.5 eV",
+      "charge_ref": "O 1s oxide fixed at 530.0 eV",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://pubs.acs.org/jpccck/article-pdf/119/24/13682/67214509/acs.jpcc.5b02732.pdf",
+      "doi": "10.1021/acs.jpcc.5b02732",
+      "quote": "three additional components can be fitted to the O 1s peak at 531.7, 532.7, and 533.5 eV",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://doi.org/10.1002/sia.70036",
+      "doi": "10.1002/sia.70036",
+      "quote": "533.0 (green) 1.9 Organic, water or loss feature",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "O–Fx (or Na KLL)",
+    "peak": "1s",
+    "be_eV": 535.0,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo: ~535 eV may be O–Fx; Na KLL also near 535 eV but broader.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/oxygen.html",
+      "doi": null,
+      "quote": "O-Fx           │~535 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "Loss feature on high-BE side of O 1s",
+    "position": "not quantified",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/oxygen.html",
+      "doi": null,
+      "quote": "A big loss feature is often observed to higher binding energy of the main O1s peak.",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Pd 3p3/2, Sb 3d5/2, V 2p, Na KLL",
+    "note": "For Pd collect the full Pd 3p/O 1s region 525–580 eV.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/oxygen.html",
+      "doi": null,
+      "quote": "collect the full Pd3p / O1s region (525–580eV)",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   {
+    "note": "O 1s components overlap; unique fits are usually impossible — constrain FWHM equal/similar.",
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/oxygen.html",
+     "doi": null,
+     "quote": "all overlapping components have the same (or similar) full width half-maximum",
+     "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+    }
+   },
+   {
+    "note": "Subtract adventitious-carbon O by stoichiometry (Henderson et al. SIA 57 (2025) 214; Biesinger calculator).",
+    "source": {
+     "url": "http://www.xpsfitting.com/search/label/Oxygen",
+     "doi": null,
+     "quote": "describes an approximation to enhance oxygen spectra interpretation by estimating oxygen linked to AdC",
+     "charge_ref": "n/a"
+    }
+   }
+  ],
+  "open_questions": [
+   "~531 eV 'defect/vacancy' assignment contested (defective oxide vs chemisorbed water/OH).",
+   "Molecular water under room-temperature UHV is questionable (SIA 2025)."
+  ]
+ },
+ {
+  "region": "S 2p",
+  "element": "S",
+  "spin_orbit": {
+   "components": [
+    "2p3/2",
+    "2p1/2"
+   ],
+   "splitting_eV": 1.16,
+   "area_ratio": "0.511 (2p1/2 : 2p3/2 intensity, Thermo)",
+   "source": [
+    {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/sulfur.html",
+     "doi": null,
+     "quote": "S2p peak has closely spaced spin-orbit components (Δ=1.16eV, intensity ratio=0.511).",
+     "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+    }
+   ]
+  },
+  "states": [
+   {
+    "label": "Metal sulfide (M–S)",
+    "peak": "2p3/2",
+    "be_eV": 161.5,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo ~161.5. Fe–Sx 161.5 eV in Fe3C/N,S-carbon (Small 2023).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/sulfur.html",
+      "doi": null,
+      "quote": "Metal sulfide            │~161.5 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     },
+     {
+      "url": "https://doi.org/10.1002/smll.202300136",
+      "doi": "10.1002/smll.202300136",
+      "quote": "Fe–Sx (161.5 eV), C–S (163.2 eV), C=S (165 eV), and S–Ox (168.5 eV)",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "Thiolate on Au (Au–S)",
+    "peak": "2p3/2",
+    "be_eV": 162.5,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/sulfur.html",
+      "doi": null,
+      "quote": "Thiol bound to gold, Au-S│162.5 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   },
+   {
+    "label": "Thiophenic C–S–C (S-doped carbon) / thiol",
+    "peak": "2p3/2",
+    "be_eV": 163.7,
+    "be_range_eV": [
+     163.2,
+     164.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Gao review: C–S–C 2p3/2 163.7 ± 0.1, 2p1/2 ~164.7. Thermo R–SH ~164. Small 2023 C–S 163.2.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8694855/",
+      "doi": "10.1039/d0ra08993a",
+      "quote": "the S 2p3/2 peaks of C–S–C groups correspond to the binding energy of 163.7 ± 0.1 eV",
+      "charge_ref": "review compilation; reference not stated"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/sulfur.html",
+      "doi": null,
+      "quote": "Thiol, R-SH              │~164 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   },
+   {
+    "label": "Sulfite",
+    "peak": "2p3/2",
+    "be_eV": 166.5,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/sulfur.html",
+      "doi": null,
+      "quote": "Na2(SO3)2                │166.5 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   },
+   {
+    "label": "Oxidized S (sulfone/sulfonate/sulfate, SOx)",
+    "peak": "2p3/2",
+    "be_eV": null,
+    "be_range_eV": [
+     168.0,
+     169.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Gao review SOx 168.3 ± 0.3; Thermo metal sulfate ~169.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8694855/",
+      "doi": "10.1039/d0ra08993a",
+      "quote": "The SOx peaks is normally around 168.3 ± 0.3 eV",
+      "charge_ref": "review compilation; reference not stated"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/sulfur.html",
+      "doi": null,
+      "quote": "Metal sulfate            │~169 eV",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   }
+  ],
+  "satellites": [],
+  "overlaps": [
+   {
+    "with": "Si 2s plasmon, Se 3p; S 2s with Se 3s and Mo 3d",
+    "note": "S 2s overlaps Mo 3d (MoS2 / Mo catalysts).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/sulfur.html",
+      "doi": null,
+      "quote": "S2s peak has strong overlap with Se3s peak and Mo3d",
+      "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   {
+    "note": "Fit doublets (Δ 1.16 eV, ratio 0.511). S SAMs are X-ray sensitive.",
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/sulfur.html",
+     "doi": null,
+     "quote": "Sulfur-containing self-assembled monolayers (SAMs) may be damaged by exposure to X-rays.",
+     "charge_ref": "C 1s adventitious 284.8 eV (stated on page)"
+    }
+   }
+  ],
+  "open_questions": [
+   "Gao's C–S–C 2p1/2 164.7 implies 1.0 eV splitting vs 1.16 eV; constrain with 1.16 and treat 164.7 as rounded.",
+   "C=S 165 eV (Small 2023) and polysulfide assignments not verified."
+  ]
+ },
+ {
+  "region": "C 1s (heteroatom-bonded components)",
+  "element": "C",
+  "spin_orbit": null,
+  "states": [
+   {
+    "label": "sp2 graphitic C",
+    "peak": "1s",
+    "be_eV": 284.1,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": "asymmetric, tail to high BE",
+    "notes": "Thermo ~284.1 eV for sp2 (charge-reference dependent; many carbon-support papers use 284.4–284.8).",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "doi": null,
+      "quote": "sp2 carbon    │~284.1 eV",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   },
+   {
+    "label": "sp3 / adventitious C–C",
+    "peak": "1s",
+    "be_eV": 284.8,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo sp3 284.8; sp3 ~1 eV above sp2 in functionalized graphene.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "doi": null,
+      "quote": "sp3 carbon    │284.8 eV",
+      "charge_ref": "not stated on page"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "doi": null,
+      "quote": "The sp³ carbon peak should be 1eV to the higher binding energy side of the sp² component.",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   },
+   {
+    "label": "C–B (B-doped carbon)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     283.4,
+     285.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Disputed. Gebhardt (B-graphene/Ni(111)): C2CB ~1.6 eV below ~285.0 graphene peak (~283.4). Kim (via Susi): new peak 282.2 eV in B-graphite. Anal Chem 2024: 283.5. Sci Rep 2014: 285.3. B-doping downshifts main C 1s ~0.2–0.3 eV.",
+    "sources": [
+     {
+      "url": "https://arxiv.org/abs/1212.0212",
+      "doi": "10.1103/PhysRevB.87.155437",
+      "quote": "the graphene peak at ∼285.0 eV and a second one shifted to lower binding energies by about ∼1.6 eV",
+      "charge_ref": "graphene on Ni(111); not 284.8-referenced",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "They also saw a downshift of about 0.2 eV of the C 1s line in their doped sample, along with a new peak at 282.2 eV",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://doi.org/10.1021/acs.analchem.4c01714",
+      "doi": "10.1021/acs.analchem.4c01714",
+      "quote": "The C 1s spectrum showed a new peak at C-B (283.5 eV)",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://www.nature.com/articles/srep06341",
+      "doi": "10.1038/srep06341",
+      "quote": "a new peak of C-B generated at 285.3 eV",
+      "charge_ref": "not captured",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "C–N (sp2 C=N / sp3 C–N)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     285.7,
+     287.2
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Susi: 285.8 ± 0.1 (sp2 C=N) and 287.1 ± 0.1 (sp3 C–N), tentative, overlaps C–O. Thermo polymer C–N ~286.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+      "doi": "10.3762/bjnano.6.17",
+      "quote": "most commonly found around 285.8 ± 0.1 and 287.1 ± 0.1 eV, have been tentatively identified and assigned to carbon in sp² C=N and sp³ C–N bonds",
+      "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+     },
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "doi": null,
+      "quote": "C-N           │~286 eV",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   },
+   {
+    "label": "C–P",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     285.1,
+     285.8
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Luan 2019 (N,P-graphene): C–P 285.8 (C–C 284.6). ATP-GQD (Nanoscale 2015): 'C–N/C–P=O' 285.1 (C=C 284.2). Overlaps C–N/C–O.",
+    "sources": [
+     {
+      "url": "https://link.springer.com/article/10.1007/s40820-019-0260-6",
+      "doi": "10.1007/s40820-019-0260-6",
+      "quote": "The peaks located at 284.6, 285.8, and 287.3 eV in Fig. S3 can be attributed to C–C, C–P, and C=N groups",
+      "charge_ref": "C–C 284.6 eV (implied)",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     },
+     {
+      "url": "https://pubs.rsc.org/en/content/articlehtml/2015/nr/c5nr01519g",
+      "doi": "10.1039/C5NR01519G",
+      "quote": "C–N/C–P O (285.1 eV)",
+      "charge_ref": "C=C 284.2 eV (implied)",
+      "access_note": "quote from web-search page extract; page not fetched directly"
+     }
+    ]
+   },
+   {
+    "label": "C–CF (β-carbon next to C–F)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     285.5,
+     286.9
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo C*–CF ~285.5; Struzzi 286.2; Chronopoulos 286.9.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "doi": null,
+      "quote": "C*-CF         │~285.5 eV",
+      "charge_ref": "not stated on page"
+     },
+     {
+      "url": "https://www.beilstein-journals.org/bjnano/articles/6/232",
+      "doi": "10.3762/bjnano.6.232",
+      "quote": "C–CF located at 286.2 eV",
+      "charge_ref": "not captured"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5721099/",
+      "doi": "10.1016/j.apmt.2017.05.004",
+      "quote": "C—CF (∼286.9 eV)",
+      "charge_ref": "not stated"
+     }
+    ]
+   },
+   {
+    "label": "Semi-ionic C–F",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     288.0,
+     290.3
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Feng review Table 3: 288.0, 288.5, 290.3, 288.1, 288.4, 288.4 eV across synthesis routes.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5115570/",
+      "doi": "10.1002/advs.201500413",
+      "quote": "Table 3 semi-ionic C-F: C1s 288.0 / 288.5 / 290.3 / 288.1 / 288.4 / 288.4",
+      "charge_ref": "compilation"
+     }
+    ]
+   },
+   {
+    "label": "Covalent C–F (CF)",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     287.5,
+     291.2
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Feng Table 3 covalent C–F 289.3–291.2; Struzzi covalent C–F ~288.0, CF–CFn 290.7; Chronopoulos FG C–F ~287.5, CF–CF2 289.9.",
+    "sources": [
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5115570/",
+      "doi": "10.1002/advs.201500413",
+      "quote": "Table 3 covalent C-F: C1s 289.7 / 289.3 / 291.2 / 289.4 / 290.8 / 289.9 / 290.3",
+      "charge_ref": "compilation"
+     },
+     {
+      "url": "https://www.beilstein-journals.org/bjnano/articles/6/232",
+      "doi": "10.3762/bjnano.6.232",
+      "quote": "covalent C–F around 288.0 eV, CF–CFn at 290.7 eV",
+      "charge_ref": "not captured"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5721099/",
+      "doi": "10.1016/j.apmt.2017.05.004",
+      "quote": "The carbon peak was observed at ∼287.5 eV, assigned to a C-F binding state",
+      "charge_ref": "not stated"
+     }
+    ]
+   },
+   {
+    "label": "CF2",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     292.0,
+     292.5
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo ~292; Chronopoulos 292.1; Struzzi 292.5.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "doi": null,
+      "quote": "CF2           │~292 eV",
+      "charge_ref": "not stated on page"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5721099/",
+      "doi": "10.1016/j.apmt.2017.05.004",
+      "quote": "C—F2 (∼292.1 eV)",
+      "charge_ref": "not stated"
+     },
+     {
+      "url": "https://www.beilstein-journals.org/bjnano/articles/6/232",
+      "doi": "10.3762/bjnano.6.232",
+      "quote": "CF2 at 292.5 eV",
+      "charge_ref": "not captured"
+     }
+    ]
+   },
+   {
+    "label": "CF3",
+    "peak": "1s",
+    "be_eV": null,
+    "be_range_eV": [
+     293.7,
+     295.0
+    ],
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": "Thermo ~294; Chronopoulos 293.7; Struzzi ~295.0.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "doi": null,
+      "quote": "CF3           │~294 eV",
+      "charge_ref": "not stated on page"
+     },
+     {
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5721099/",
+      "doi": "10.1016/j.apmt.2017.05.004",
+      "quote": "C—F3 (∼293.7 eV)",
+      "charge_ref": "not stated"
+     },
+     {
+      "url": "https://www.beilstein-journals.org/bjnano/articles/6/232",
+      "doi": "10.3762/bjnano.6.232",
+      "quote": "CF3 at about 295.0 eV",
+      "charge_ref": "not captured"
+     }
+    ]
+   },
+   {
+    "label": "Metal carbide",
+    "peak": "1s",
+    "be_eV": 283.0,
+    "be_range_eV": null,
+    "fwhm_eV": null,
+    "line_shape": null,
+    "notes": null,
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "doi": null,
+      "quote": "Metal carbide  │~283 eV",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   }
+  ],
+  "satellites": [
+   {
+    "description": "π–π* shake-up for sp2/aromatic C",
+    "position": "~6 eV above main C 1s (PET example)",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "doi": null,
+      "quote": "π-π* satellite is seen 6eV from main C1s peak in polyethylene terephthalate",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   }
+  ],
+  "overlaps": [
+   {
+    "with": "Ru 3d, Sr 3p1/2, K 2p",
+    "note": "π–π* satellite can be confused with K 2p3/2; check K 2p1/2 and K 2s.",
+    "sources": [
+     {
+      "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+      "doi": null,
+      "quote": "Overlapping regions: Ru3d, Sr3p1/2, K2p",
+      "charge_ref": "not stated on page"
+     }
+    ]
+   }
+  ],
+  "fitting_notes": [
+   {
+    "note": "Fit sp2 with an asymmetric shape (from real graphite/graphene); sp3 and functionalized C symmetric.",
+    "source": {
+     "url": "https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table/non-metal/carbon.html",
+     "doi": null,
+     "quote": "Fit the sp² component with asymmetric shape",
+     "charge_ref": "not stated on page"
+    }
+   },
+   {
+    "note": "For carbon nanomaterials do not assume C 1s as a common energy reference; calibrate with a clean metal.",
+    "source": {
+     "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4311644/",
+     "doi": "10.3762/bjnano.6.17",
+     "quote": "the position of the C 1s line should obviously be carefully determined for each sample, and not assumed as a common reference",
+     "charge_ref": "review compiling many works with varied references; recommends calibrating to a clean metal, not sample C 1s"
+    }
+   }
+  ],
+  "open_questions": [
+   "C–B position disputed (283.4–285.3 eV, plus 282.2 eV).",
+   "Semi-ionic vs covalent C–F C 1s ranges overlap heavily.",
+   "Thermo sp2 ~284.1 vs common 284.4–284.8 practice: charge-reference dependent."
+  ]
+ }
+]

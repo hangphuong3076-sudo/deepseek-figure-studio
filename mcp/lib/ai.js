@@ -1391,12 +1391,18 @@
     var sourceIds = {};
     templates.forEach(function (item) {
       (item.sources || []).forEach(function (id) { sourceIds[id] = true; });
+      (item.components || []).forEach(function (component) {
+        (component.sources || item.sources || []).forEach(function (id) {
+          sourceIds[id] = true;
+        });
+      });
     });
     var sources = {};
     Object.keys(sourceIds).forEach(function (id) {
       if (refs.sources[id]) sources[id] = refs.sources[id];
     });
     var hasDoublet = templates.some(function (item) { return !!item.doublet; });
+    var guidanceOnly = templates.some(function (item) { return item.guidance_only === true; });
     var needsChargeReference = opts.technique === "xps" &&
       /C\s*1s/i.test(String(opts.region || "")) &&
       !(opts.data_summary && opts.data_summary.charge_corrected);
@@ -1404,6 +1410,7 @@
     if (hasDoublet) referencePayload.doublet_rules = refs.doublet_rules || {};
     return [
       { role: "system", content: "你是 XPS/Raman 分峰建议助手。不能浏览或调用外部资料，只能使用用户给出的数据摘要和参考模板。只能引用给定 source id，不得新增来源。仅输出 JSON：{background,window,charge_reference?,components:[{label,center,center_bounds,fwhm,fwhm_bounds,shape,eta?,constraints?,source_ids:[...],reason}],cautions:[...]}。中心必须在 window 内，最多 12 个组分。无引用支持时 source_ids=[\"model_inference\"]。" +
+        (guidanceOnly ? " 所选模板 guidance_only=true；elements 与 notes 仅供判断，不得自动展开为拟合组分。每个组分必须使用 source_ids=[\"model_inference\"]，除非该组分明确由所选模板 sources 中的来源直接支持，此时只能引用这些来源。" : "") +
         (needsChargeReference ? " 当前 C 1s 尚未荷电校正：不要把未校正的主峰强行放到参考模板中心；依据数据给出原始坐标下的组分，并必须返回 charge_reference:{component,measured_eV,target_eV}，让用户确认后再平移。" : "") },
       { role: "user", content: JSON.stringify({
         technique: opts.technique, region: opts.region || "",
@@ -1458,7 +1465,30 @@
       throw new Error("未校正的 C 1s 建议必须包含 charge_reference");
     }
     var refs = peakReferenceLibrary(opts), known = {};
-    Object.keys((refs && refs.sources) || {}).forEach(function (id) { known[id] = true; });
+    var allowedSources = Object.keys((refs && refs.sources) || {});
+    if (refs && Array.isArray(refs.templates) && (opts.templateId || opts.region)) {
+      var sourceTemplates = refs.templates.filter(function (item) {
+        if (item.technique !== opts.technique) return false;
+        if (opts.templateId) return item.id === opts.templateId;
+        var regionKey = String(opts.region).replace(/\s/g, "").toLowerCase();
+        var templateRegion = String(item.region || "").replace(/\s/g, "").toLowerCase();
+        return templateRegion.indexOf(regionKey) >= 0 || regionKey.indexOf(templateRegion) >= 0;
+      });
+      if (sourceTemplates.length || opts.templateId) {
+        allowedSources = [];
+        sourceTemplates.forEach(function (template) {
+          (template.sources || []).forEach(function (id) {
+            if (allowedSources.indexOf(id) < 0) allowedSources.push(id);
+          });
+          (template.components || []).forEach(function (component) {
+            (component.sources || template.sources || []).forEach(function (id) {
+              if (allowedSources.indexOf(id) < 0) allowedSources.push(id);
+            });
+          });
+        });
+      }
+    }
+    allowedSources.forEach(function (id) { known[id] = true; });
     var components = p.components.map(function (c) {
       if (!c || typeof c !== "object" || Array.isArray(c)) throw new Error("AI 组分格式无效");
       var keys = ["label", "center", "center_bounds", "fwhm", "fwhm_bounds",
@@ -1514,18 +1544,22 @@
         center: (center[0] + center[1]) / 2, center_bounds: center.slice(),
         fwhm: (width[0] + width[1]) / 2, fwhm_bounds: width.slice(),
         shape: shape,
-        eta: 0.5, source_ids: (template.sources || []).slice(),
+        eta: 0.5,
+        source_ids: (Array.isArray(item.sources) ? item.sources : (template.sources || [])).slice(),
+        evidence: item.evidence,
         reason: item.notes || ""
       };
       components.push(first);
       if (item.doublet === true && template.doublet &&
           typeof template.doublet.splitting_eV === "number") {
         var partnerId = "peak-" + (components.length + 1);
+        var subshellLabels = { p: ["3/2", "1/2"], d: ["5/2", "3/2"], f: ["7/2", "5/2"] }[
+          template.doublet.subshell] || ["3/2", "1/2"];
         var ratio = template.doublet.area_ratio;
         var areaRatio = Array.isArray(ratio) && ratio.length === 2
           ? Number(ratio[1]) / Number(ratio[0]) : Number(ratio || 1);
         components.push(Object.assign({}, first, {
-          id: partnerId, label: item.label + " 1/2",
+          id: partnerId, label: item.label + " " + subshellLabels[1],
           center: first.center + template.doublet.splitting_eV,
           center_bounds: first.center_bounds.map(function (v) {
             return v + template.doublet.splitting_eV;
@@ -1536,7 +1570,7 @@
           splitting_eV: template.doublet.splitting_eV,
           area_ratio: areaRatio, shared_fwhm: true
         });
-        first.label = item.label + " 3/2";
+        first.label = item.label + " " + subshellLabels[0];
       }
     });
     return { background: template.background || "shirley",

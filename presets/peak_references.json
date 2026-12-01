@@ -1,27 +1,91 @@
 {
-  "version": "1.0",
-  "notes": "参考峰位库：仅作为分峰初始方案与核对依据，不是判定结论。XPS 结合能均按 C 1s（外来碳 C–C/C–H）= 284.8 eV 荷电校准给出；石墨化碳若按 sp2 = 284.4–284.6 eV 校准需整体平移。实际峰位随化学环境、校准方式、仪器分辨率与通能变化，半峰宽范围是单色 Al Kα、常用通能下的经验区间。每个组分须由用户结合样品确认后再拟合。",
+  "version": "2.0",
+  "notes": "参考峰位库：仅作为分峰初始方案与核对依据，不是判定结论。XPS 结合能均按 C 1s（外来碳 C–C/C–H）= 284.8 eV 荷电校准给出；石墨化碳若按 sp2 = 284.4–284.6 eV 校准需整体平移。实际峰位随化学环境、校准方式、仪器分辨率与通能变化，半峰宽范围是单色 Al Kα、常用通能下的经验区间。每个组分须由用户结合样品确认后再拟合。 v2.0 新增碳负载金属催化剂相关模板（贵金属、过渡金属/单原子、碳化物与氧化物载体、杂原子）。每个新组分标注 evidence：compilation=Thermo/Biesinger/NIST 汇编；paper=已打开的同行评议原文；extract=仅取得检索摘录、待核对；single_paper=单篇文献报道、分歧较大。fwhm 范围除注明外均为经验初值区间（单色 Al Kα、常用通能），不是出处数值。guidance_only=只给参考信息、不自动生成组分。原始检索记录（含链接与原文摘录）见 docs/references/xps/。",
   "sources": {
     "moulder1992": "J. F. Moulder, W. F. Stickle, P. E. Sobol, K. D. Bomben, Handbook of X-ray Photoelectron Spectroscopy, Perkin-Elmer Corporation, 1992.",
     "nist_srd20": "NIST X-ray Photoelectron Spectroscopy Database, NIST Standard Reference Database 20, Version 4.1. https://srdata.nist.gov/xps/",
     "xpsfitting": "M. C. Biesinger, X-ray Photoelectron Spectroscopy (XPS) Reference Pages. http://www.xpsfitting.com",
     "biesinger2010": "M. C. Biesinger, L. W. M. Lau, A. R. Gerson, R. St. C. Smart, Resolving surface chemical states in XPS analysis of first row transition metals, oxides and hydroxides: Sc, Ti, V, Cu and Zn, Appl. Surf. Sci. 257 (2010) 887–898.",
     "biesinger2011": "M. C. Biesinger, B. P. Payne, A. P. Grosvenor, L. W. M. Lau, A. R. Gerson, R. St. C. Smart, Resolving surface chemical states in XPS analysis of first row transition metals, oxides and hydroxides: Cr, Mn, Fe, Co and Ni, Appl. Surf. Sci. 257 (2011) 2717–2730.",
-    "pels1995": "J. R. Pels, F. Kapteijn, J. A. Moulijn, Q. Zhu, K. M. Thomas, Evolution of nitrogen functionalities in carbonaceous materials during pyrolysis, Carbon 33 (1995) 1641–1653.",
+    "pels1995": "J. R. Pels, F. Kapteijn, J. A. Moulijn, Q. Zhu, K. M. Thomas, Evolution of nitrogen functionalities in carbonaceous materials during pyrolysis, Carbon 33 (1995) 1641–1653. https://doi.org/10.1016/0008-6223(95)00154-6",
     "estrade2004": "H. Estrade-Szwarckopf, XPS photoemission in carbonaceous materials: A \"defect\" peak beside the graphitic asymmetric peak, Carbon 42 (2004) 1713–1721.",
     "ferrari2000": "A. C. Ferrari, J. Robertson, Interpretation of Raman spectra of disordered and amorphous carbon, Phys. Rev. B 61 (2000) 14095–14107.",
-    "sadezky2005": "A. Sadezky, H. Muckenhuber, H. Grothe, R. Niessner, U. Pöschl, Raman microspectroscopy of soot and related carbonaceous materials: Spectral analysis and structural information, Carbon 43 (2005) 1731–1742."
+    "sadezky2005": "A. Sadezky, H. Muckenhuber, H. Grothe, R. Niessner, U. Pöschl, Raman microspectroscopy of soot and related carbonaceous materials: Spectral analysis and structural information, Carbon 43 (2005) 1731–1742.",
+    "thermo_xps": "Thermo Fisher Scientific, XPS Reference Table of Elements（元素页：化学态结合能表、自旋轨道分裂、重叠与线形说明）。https://www.thermofisher.com/us/en/home/materials-science/learning-center/periodic-table.html",
+    "biesinger2017": "M. C. Biesinger, Advanced analysis of copper X-ray photoelectron spectra, Surf. Interface Anal. 49 (2017) 1325–1334. https://doi.org/10.1002/sia.6239",
+    "morgan2015": "D. J. Morgan, Resolving ruthenium: XPS studies of common ruthenium materials, Surf. Interface Anal. 47 (2015) 1072–1079. https://doi.org/10.1002/sia.5852（数值经 xpsfitting.com 转载的表 2、3）",
+    "freakley2017": "S. J. Freakley, J. Ruiz-Esquius, D. J. Morgan, The X-ray photoelectron spectra of Ir, IrO2 and IrCl3 revisited, Surf. Interface Anal. 49 (2017) 794–799. https://doi.org/10.1002/sia.6225",
+    "halim2016": "J. Halim et al., X-ray photoelectron spectroscopy of select multi-layered transition metal carbides (MXenes), Appl. Surf. Sci. 362 (2016) 406–417. https://doi.org/10.1016/j.apsusc.2015.11.089",
+    "ferraria2012": "A. M. Ferraria, A. P. Carapeto, A. M. Botelho do Rego, X-ray photoelectron spectroscopy: silver salts revisited, Vacuum 86 (2012) 1988–1991（DOI 未核对）",
+    "cardiff_au": "Cardiff University XPS Access 金元素参考页（Au⁺ ≈ 85.0 eV、Au³⁺ ≈ 86.0 eV）",
+    "mo2c_natcommun2021": "Nat. Commun. (2021) Mo₂C 催化剂文献，Mo 3d / C 1s 归属。https://doi.org/10.1038/s41467-021-25784-0",
+    "mo2c_jpcc": "J. Phys. Chem. C 文献（Mo₂C 的 Mo 3d / C 1s）。https://doi.org/10.1021/acs.jpcc.5c07904（仅取得检索摘录，待核对）",
+    "carbide_cattod2004": "Catal. Today 文献（Mo₂C / W₂C 的 XPS）。https://doi.org/10.1016/j.cattod.2003.11.010（仅取得检索摘录，待核对）",
+    "fec_jcat2023": "J. Catal. 文献（铁碳化物 C 1s）。https://doi.org/10.1016/j.jcat.2022.11.002（仅取得检索摘录，待核对）",
+    "ce_morgan": "Surf. Interface Anal. 文献（Ce 3d u/v 峰位，O 1s = 529.7 eV 基准）。https://doi.org/10.1002/sia.7254（仅取得检索摘录，待核对）",
+    "beche2008": "E. Bêche et al., Ce 3d XPS investigation of cerium oxides and mixed cerium oxide (CexTiyOz), Surf. Interface Anal. 40 (2008) 264–267. https://doi.org/10.1002/sia.2686（仅取得检索摘录，待核对）",
+    "kapteijn1999": "F. Kapteijn et al., Carbon 37 (1999) 1143–1150（与 Pels 1995 同一课题组，复述 N-6/N-5/N-Q/N-X 峰位）。https://doi.org/10.1016/S0008-6223(98)00312-1",
+    "susi2015": "T. Susi, T. Pichler, P. Ayala, X-ray photoelectron spectroscopy of graphitic carbon nanomaterials doped with heteroatoms, Beilstein J. Nanotechnol. 6 (2015) 177–192. https://doi.org/10.3762/bjnano.6.17",
+    "gao2021": "RSC Adv. (2021) 杂原子掺杂碳 XPS 文献。https://doi.org/10.1039/d0ra08993a",
+    "feng2016": "W. Feng et al., Two-dimensional fluorinated graphene: synthesis, structures, properties and applications, Adv. Sci. 3 (2016) 1500413（表 3）。https://doi.org/10.1002/advs.201500413",
+    "struzzi2015": "Beilstein J. Nanotechnol. 6 (2015) 氟化石墨烯 XPS 文献。https://doi.org/10.3762/bjnano.6.232",
+    "chronopoulos2017": "Appl. Mater. Today (2017) 氟化石墨烯文献。https://doi.org/10.1016/j.apmt.2017.05.004",
+    "sac_fe_anie2018": "Angew. Chem. Int. Ed. (2018) Fe–N–C 单原子催化剂（Fe 2p3/2 710.7 eV；N 1s Fe–Nx 399.2 eV）。https://doi.org/10.1002/anie.201803262",
+    "sac_fe_processes2021": "Processes 9 (2021) 109（Fe–Nx 709.4 eV；该文以 C 1s = 284.5 eV 校准）。https://doi.org/10.3390/pr9010109",
+    "sac_co_ncomms2015": "Nat. Commun. 6 (2015) 8668（Co–Nx：Co 2p3/2 781.1 eV；N 1s Co–N 398.4 eV 与吡啶氮合并）。https://doi.org/10.1038/ncomms9668",
+    "sac_ni_ncomms2024": "Nat. Commun. (2024) Ni–N4（Ni 2p3/2 854.6 eV）。https://doi.org/10.1038/s41467-024-45527-1",
+    "sac_ni_nml2020": "Nano-Micro Lett. (2020) Ni–N4（Ni 2p3/2 855.2 / 855.7 eV）。https://doi.org/10.1007/s40820-020-00443-z",
+    "sac_cu_ncomms2023": "Nat. Commun. (2023) Cu–N3/Cu–N4（SI：Cu 2p3/2 931.9 / 934.3 eV）。https://doi.org/10.1038/s41467-023-42539-1",
+    "sac_n_nml2020": "Nano-Micro Lett. (2020)（金属配位氮 401.0 eV，排在石墨氮 400.5 eV 之上）。https://doi.org/10.1007/s40820-020-00581-4"
   },
   "doublet_rules": {
     "notes": "自旋轨道双峰：两峰共用同一化学态的峰形与半峰宽（或给出比例约束），面积比为固定理论值；间距取元素特征值。卫星峰单独作为组分。",
-    "area_ratio": {"p": [2, 1], "d": [3, 2], "f": [4, 3]},
-    "splitting_eV": {
-      "S 2p": 1.18, "P 2p": 0.84, "Si 2p": 0.61, "Cl 2p": 1.6,
-      "Ti 2p": 5.7, "Mn 2p": 11.7, "Fe 2p": 13.6, "Co 2p": 15.0, "Ni 2p": 17.3, "Cu 2p": 19.8, "Zn 2p": 23.0,
-      "Mo 3d": 3.13, "Ag 3d": 6.0, "Pt 4f": 3.33, "Au 4f": 3.67
+    "area_ratio": {
+      "p": [
+        2,
+        1
+      ],
+      "d": [
+        3,
+        2
+      ],
+      "f": [
+        4,
+        3
+      ]
     },
-    "splitting_notes": "间距为常用参考值（moulder1992、nist_srd20、xpsfitting）；不同化学态之间会有约 ±0.1–0.3 eV 差别，可设为拟合时小范围可调。",
-    "sources": ["moulder1992", "nist_srd20", "xpsfitting"]
+    "splitting_eV": {
+      "S 2p": 1.18,
+      "P 2p": 0.86,
+      "Si 2p": 0.61,
+      "Cl 2p": 1.6,
+      "Ti 2p": 5.7,
+      "Mn 2p": 11.1,
+      "Fe 2p": 13.1,
+      "Co 2p": 15.0,
+      "Ni 2p": 17.3,
+      "Cu 2p": 19.75,
+      "Zn 2p": 23.0,
+      "Mo 3d": 3.15,
+      "Ag 3d": 6.0,
+      "Pt 4f": 3.33,
+      "Au 4f": 3.67,
+      "Pd 3d": 5.26,
+      "Ru 3d": 4.17,
+      "Ru 3p": 22.2,
+      "Ir 4f": 3.0,
+      "Rh 3d": 4.71,
+      "Sn 3d": 8.41,
+      "Bi 4f": 5.31,
+      "W 4f": 2.18
+    },
+    "splitting_notes": "间距为常用参考值（Thermo、Biesinger、NIST），部分随化学态变化：Ti 2p 金属约 6.05、TiO2 约 5.72–5.77；V 2p 金属 7.50–7.62、V2O5 7.33–7.48；Fe 2p 金属 13.1（氧化物更大）；S 2p 1.16（Thermo）–1.18（Moulder）；Ce 3d Ce(IV) 约 18.6、Ce(III) 约 18.2。拟合时可设为小范围可调。",
+    "sources": [
+      "moulder1992",
+      "nist_srd20",
+      "thermo_xps",
+      "xpsfitting"
+    ]
   },
   "templates": [
     {
@@ -29,111 +93,2760 @@
       "technique": "xps",
       "region": "C 1s",
       "title": "C 1s：碳材料（石墨烯 / 生物质碳 / 碳纳米管等）",
-      "window_eV": [280, 296],
+      "window_eV": [
+        280,
+        296
+      ],
       "background": "shirley",
       "components": [
-        {"label": "C=C (sp²)", "center_eV": [284.3, 284.8], "fwhm_eV": [0.6, 1.2], "shape": "asymmetric", "notes": "石墨化碳主峰常用不对称线形（如 LA 或 Doniach–Šunjić），对称伪 Voigt 会在高能侧留残差"},
-        {"label": "C–C / C–H (sp³)", "center_eV": [284.8, 285.4], "fwhm_eV": [0.9, 1.6], "shape": "pseudo_voigt", "notes": "与 sp² 峰相距约 0.4–0.8 eV，单独区分 sp²/sp³ 需要足够的能量分辨率"},
-        {"label": "C–O (羟基 / 醚 / 环氧)", "center_eV": [286.1, 286.8], "fwhm_eV": [1.0, 1.8], "shape": "pseudo_voigt", "notes": "N 掺杂碳中 C–N 也落在 285.8–286.5 eV，需结合 N 1s 判断"},
-        {"label": "C=O (羰基)", "center_eV": [287.4, 288.1], "fwhm_eV": [1.0, 1.8], "shape": "pseudo_voigt"},
-        {"label": "O–C=O (羧基 / 酯)", "center_eV": [288.5, 289.3], "fwhm_eV": [1.0, 1.8], "shape": "pseudo_voigt"},
-        {"label": "π–π* 卫星峰", "center_eV": [290.3, 291.8], "fwhm_eV": [1.5, 3.5], "shape": "pseudo_voigt", "notes": "共轭 sp² 体系的震激伴峰，不对应化学键"}
+        {
+          "label": "C=C (sp²)",
+          "center_eV": [
+            284.3,
+            284.8
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.2
+          ],
+          "shape": "asymmetric",
+          "notes": "石墨化碳主峰常用不对称线形（如 LA 或 Doniach–Šunjić），对称伪 Voigt 会在高能侧留残差"
+        },
+        {
+          "label": "C–C / C–H (sp³)",
+          "center_eV": [
+            284.8,
+            285.4
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "notes": "与 sp² 峰相距约 0.4–0.8 eV，单独区分 sp²/sp³ 需要足够的能量分辨率"
+        },
+        {
+          "label": "C–O (羟基 / 醚 / 环氧)",
+          "center_eV": [
+            286.1,
+            286.8
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "notes": "N 掺杂碳中 C–N 也落在 285.8–286.5 eV，需结合 N 1s 判断"
+        },
+        {
+          "label": "C=O (羰基)",
+          "center_eV": [
+            287.4,
+            288.1
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt"
+        },
+        {
+          "label": "O–C=O (羧基 / 酯)",
+          "center_eV": [
+            288.5,
+            289.3
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt"
+        },
+        {
+          "label": "π–π* 卫星峰",
+          "center_eV": [
+            290.3,
+            291.8
+          ],
+          "fwhm_eV": [
+            1.5,
+            3.5
+          ],
+          "shape": "pseudo_voigt",
+          "notes": "共轭 sp² 体系的震激伴峰，不对应化学键"
+        }
       ],
-      "sources": ["moulder1992", "nist_srd20", "xpsfitting", "estrade2004"]
+      "sources": [
+        "moulder1992",
+        "nist_srd20",
+        "xpsfitting",
+        "estrade2004"
+      ]
     },
     {
       "id": "xps-n1s-ndoped-carbon",
       "technique": "xps",
       "region": "N 1s",
       "title": "N 1s：氮掺杂碳",
-      "window_eV": [394, 408],
+      "window_eV": [
+        394,
+        408
+      ],
       "background": "shirley",
       "components": [
-        {"label": "吡啶氮 (pyridinic N)", "center_eV": [398.3, 398.9], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt"},
-        {"label": "金属–氮 (M–Nx)", "center_eV": [399.0, 399.8], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt", "optional": true, "notes": "仅在含单原子金属或金属–氮配位时考虑；文献报道范围较分散，需要其他表征佐证"},
-        {"label": "吡咯氮 (pyrrolic N)", "center_eV": [399.9, 400.6], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt", "notes": "吡啶酮型氮也落在此区间"},
-        {"label": "石墨氮 (graphitic / quaternary N)", "center_eV": [400.9, 401.9], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt"},
-        {"label": "氧化氮 (N–O)", "center_eV": [402.0, 405.0], "fwhm_eV": [1.5, 3.0], "shape": "pseudo_voigt"}
+        {
+          "label": "金属氮化物 M–N",
+          "center_eV": [
+            396.6,
+            397.4
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "optional": true,
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "xpsfitting"
+          ],
+          "notes": "Thermo 约 397；TiN 397.1±0.3（Biesinger）"
+        },
+        {
+          "label": "吡啶氮 (pyridinic N)",
+          "center_eV": [
+            398.3,
+            398.9
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt"
+        },
+        {
+          "label": "金属–氮 (M–Nx)",
+          "center_eV": [
+            399.0,
+            399.8
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "optional": true,
+          "notes": "仅在含单原子金属或金属–氮配位时考虑；文献报道范围较分散，需要其他表征佐证；单篇报道：Fe–Nx 399.2（Angew 2018），也有文献把 Co–N 与吡啶氮合并（398.4）或排在石墨氮之上（401.0）",
+          "sources": [
+            "sac_fe_anie2018",
+            "sac_co_ncomms2015",
+            "sac_n_nml2020"
+          ],
+          "evidence": "single_paper"
+        },
+        {
+          "label": "吡咯氮 (pyrrolic N)",
+          "center_eV": [
+            399.9,
+            400.6
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "notes": "吡啶酮型氮也落在此区间"
+        },
+        {
+          "label": "石墨氮 (graphitic / quaternary N)",
+          "center_eV": [
+            400.9,
+            401.9
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt"
+        },
+        {
+          "label": "氧化氮 (N–O)",
+          "center_eV": [
+            402.0,
+            405.0
+          ],
+          "fwhm_eV": [
+            1.5,
+            3.0
+          ],
+          "shape": "pseudo_voigt"
+        }
       ],
-      "sources": ["pels1995", "moulder1992", "nist_srd20"]
+      "sources": [
+        "kapteijn1999",
+        "moulder1992",
+        "nist_srd20",
+        "pels1995",
+        "sac_co_ncomms2015",
+        "sac_fe_anie2018",
+        "sac_n_nml2020",
+        "susi2015",
+        "thermo_xps",
+        "xpsfitting"
+      ]
     },
     {
       "id": "xps-o1s-oxide-carbon",
       "technique": "xps",
       "region": "O 1s",
       "title": "O 1s：金属氧化物 / 含氧碳材料",
-      "window_eV": [526, 538],
+      "window_eV": [
+        526,
+        538
+      ],
       "background": "shirley",
       "components": [
-        {"label": "晶格氧 (M–O)", "center_eV": [529.0, 530.5], "fwhm_eV": [0.8, 1.6], "shape": "pseudo_voigt", "optional": true, "notes": "纯碳材料中通常不存在"},
-        {"label": "羟基 / 缺陷氧 / C=O", "center_eV": [531.0, 532.0], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt", "notes": "“氧空位”归属有争议，该峰多数情况下更可能来自表面羟基或吸附物种"},
-        {"label": "C–O", "center_eV": [532.3, 533.4], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt"},
-        {"label": "吸附水", "center_eV": [533.5, 534.8], "fwhm_eV": [1.2, 2.5], "shape": "pseudo_voigt", "optional": true}
+        {
+          "label": "晶格氧 (M–O)",
+          "center_eV": [
+            529.0,
+            530.5
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "optional": true,
+          "notes": "纯碳材料中通常不存在"
+        },
+        {
+          "label": "羟基 / 缺陷氧 / C=O",
+          "center_eV": [
+            531.0,
+            532.0
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "notes": "“氧空位”归属有争议，该峰多数情况下更可能来自表面羟基或吸附物种"
+        },
+        {
+          "label": "C–O",
+          "center_eV": [
+            532.3,
+            533.4
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt"
+        },
+        {
+          "label": "吸附水",
+          "center_eV": [
+            533.5,
+            534.8
+          ],
+          "fwhm_eV": [
+            1.2,
+            2.5
+          ],
+          "shape": "pseudo_voigt",
+          "optional": true
+        }
       ],
-      "sources": ["moulder1992", "nist_srd20", "xpsfitting", "biesinger2011"]
+      "sources": [
+        "moulder1992",
+        "nist_srd20",
+        "xpsfitting",
+        "biesinger2011"
+      ]
     },
     {
       "id": "xps-s2p-doped-carbon",
       "technique": "xps",
       "region": "S 2p",
       "title": "S 2p：硫掺杂碳 / 硫化物（双峰）",
-      "window_eV": [158, 172],
+      "window_eV": [
+        158,
+        172
+      ],
       "background": "shirley",
-      "doublet": {"subshell": "p", "splitting_eV": 1.18, "area_ratio": [2, 1]},
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 1.18,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
       "components": [
-        {"label": "金属硫化物 S²⁻", "center_eV": [161.0, 162.6], "fwhm_eV": [0.7, 1.5], "shape": "pseudo_voigt", "doublet": true, "optional": true},
-        {"label": "C–S–C", "center_eV": [163.5, 164.2], "fwhm_eV": [0.7, 1.5], "shape": "pseudo_voigt", "doublet": true},
-        {"label": "氧化硫 (C–SOx / 硫酸根)", "center_eV": [167.5, 169.5], "fwhm_eV": [1.0, 2.0], "shape": "pseudo_voigt", "doublet": true}
+        {
+          "label": "金属硫化物 S²⁻",
+          "center_eV": [
+            161.0,
+            162.6
+          ],
+          "fwhm_eV": [
+            0.7,
+            1.5
+          ],
+          "shape": "pseudo_voigt",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "C–S–C",
+          "center_eV": [
+            163.5,
+            164.2
+          ],
+          "fwhm_eV": [
+            0.7,
+            1.5
+          ],
+          "shape": "pseudo_voigt",
+          "doublet": true
+        },
+        {
+          "label": "氧化硫 (C–SOx / 硫酸根)",
+          "center_eV": [
+            167.5,
+            169.5
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "doublet": true
+        }
       ],
       "center_refers_to": "2p3/2",
-      "sources": ["moulder1992", "nist_srd20", "xpsfitting"]
+      "sources": [
+        "gao2021",
+        "moulder1992",
+        "nist_srd20",
+        "thermo_xps",
+        "xpsfitting"
+      ],
+      "notes": "S 2p 间距 1.16（Thermo）–1.18（Moulder）。金属硫化物约 161.5、噻吩 C–S–C 163.7±0.1、硫酸根 168.3–169（Thermo、Gao 2021）。"
     },
     {
       "id": "xps-transition-metal-2p",
       "technique": "xps",
       "region": "M 2p",
       "title": "过渡金属 2p（Fe / Co / Ni / Mn / Cu）：双峰 + 卫星峰",
+      "guidance_only": true,
       "background": "shirley",
-      "doublet": {"subshell": "p", "area_ratio": [2, 1], "splitting_from": "doublet_rules.splitting_eV"},
+      "doublet": {
+        "subshell": "p",
+        "area_ratio": [
+          2,
+          1
+        ],
+        "splitting_from": "doublet_rules.splitting_eV"
+      },
       "notes": "第一行过渡金属氧化物 / 氢氧化物的 2p 谱存在多重分裂与强卫星峰，简单的“一价态一对峰”分峰容易过度解读。建议按 biesinger2011 / biesinger2010 的多重峰参数或参考谱处理，并在图注中说明所用模型。",
       "elements": {
-        "Fe 2p": {"metal_2p3_eV": [706.6, 707.2], "oxide_or_hydroxide_2p3_eV": [709.5, 712.0], "satellite": "Fe²⁺ 卫星约在主峰高能侧 ~6 eV，Fe³⁺ 约 ~8 eV"},
-        "Co 2p": {"metal_2p3_eV": [777.9, 778.3], "oxide_or_hydroxide_2p3_eV": [779.5, 781.5], "satellite": "Co²⁺ 有强卫星峰（约 786 eV 附近），Co³⁺ 卫星弱"},
-        "Ni 2p": {"metal_2p3_eV": [852.4, 852.8], "oxide_or_hydroxide_2p3_eV": [853.7, 856.5], "satellite": "Ni²⁺ 卫星约 861 eV 附近"},
-        "Mn 2p": {"metal_2p3_eV": [638.7, 639.0], "oxide_or_hydroxide_2p3_eV": [640.5, 642.5], "satellite": "MnO 在主峰高能侧约 6 eV 有卫星；价态判断宜结合 Mn 3s 劈裂"},
-        "Cu 2p": {"metal_2p3_eV": [932.4, 932.8], "oxide_or_hydroxide_2p3_eV": [933.5, 935.0], "satellite": "Cu²⁺ 在 940–945 eV 有强卫星；Cu⁰ 与 Cu⁺ 的 2p 峰几乎重合，需结合俄歇 Cu LMM 区分"}
+        "Fe 2p": {
+          "metal_2p3_eV": [
+            706.6,
+            707.2
+          ],
+          "oxide_or_hydroxide_2p3_eV": [
+            709.5,
+            712.0
+          ],
+          "satellite": "Fe²⁺ 卫星约在主峰高能侧 ~6 eV，Fe³⁺ 约 ~8 eV"
+        },
+        "Co 2p": {
+          "metal_2p3_eV": [
+            777.9,
+            778.3
+          ],
+          "oxide_or_hydroxide_2p3_eV": [
+            779.5,
+            781.5
+          ],
+          "satellite": "Co²⁺ 有强卫星峰（约 786 eV 附近），Co³⁺ 卫星弱"
+        },
+        "Ni 2p": {
+          "metal_2p3_eV": [
+            852.4,
+            852.8
+          ],
+          "oxide_or_hydroxide_2p3_eV": [
+            853.7,
+            856.5
+          ],
+          "satellite": "Ni²⁺ 卫星约 861 eV 附近"
+        },
+        "Mn 2p": {
+          "metal_2p3_eV": [
+            638.7,
+            639.0
+          ],
+          "oxide_or_hydroxide_2p3_eV": [
+            640.5,
+            642.5
+          ],
+          "satellite": "MnO 在主峰高能侧约 6 eV 有卫星；价态判断宜结合 Mn 3s 劈裂"
+        },
+        "Cu 2p": {
+          "metal_2p3_eV": [
+            932.4,
+            932.8
+          ],
+          "oxide_or_hydroxide_2p3_eV": [
+            933.5,
+            935.0
+          ],
+          "satellite": "Cu²⁺ 在 940–945 eV 有强卫星；Cu⁰ 与 Cu⁺ 的 2p 峰几乎重合，需结合俄歇 Cu LMM 区分"
+        }
       },
-      "sources": ["biesinger2011", "biesinger2010", "moulder1992", "nist_srd20"]
+      "sources": [
+        "biesinger2011",
+        "biesinger2010",
+        "moulder1992",
+        "nist_srd20"
+      ]
     },
     {
       "id": "raman-carbon-dg",
       "technique": "raman",
       "region": "1000–2000 cm⁻¹",
       "title": "拉曼：碳材料 D / G 两峰拟合",
-      "window_cm1": [1000, 1900],
+      "window_cm1": [
+        1000,
+        1900
+      ],
       "background": "linear",
       "components": [
-        {"label": "D", "center_cm1": [1330, 1360], "fwhm_cm1": [30, 200], "shape": "lorentzian", "notes": "D 峰位置随激发波长色散（约 50 cm⁻¹/eV）"},
-        {"label": "G", "center_cm1": [1570, 1610], "fwhm_cm1": [20, 120], "shape": "lorentzian", "notes": "高度无序碳可改用 BWF 线形描述 G 峰"}
+        {
+          "label": "D",
+          "center_cm1": [
+            1330,
+            1360
+          ],
+          "fwhm_cm1": [
+            30,
+            200
+          ],
+          "shape": "lorentzian",
+          "notes": "D 峰位置随激发波长色散（约 50 cm⁻¹/eV）"
+        },
+        {
+          "label": "G",
+          "center_cm1": [
+            1570,
+            1610
+          ],
+          "fwhm_cm1": [
+            20,
+            120
+          ],
+          "shape": "lorentzian",
+          "notes": "高度无序碳可改用 BWF 线形描述 G 峰"
+        }
       ],
-      "derived": [{"id": "ID_IG", "definition": "I(D)/I(G)，须注明是峰高比还是面积比"}],
-      "sources": ["ferrari2000"]
+      "derived": [
+        {
+          "id": "ID_IG",
+          "definition": "I(D)/I(G)，须注明是峰高比还是面积比"
+        }
+      ],
+      "sources": [
+        "ferrari2000"
+      ]
     },
     {
       "id": "raman-carbon-five-band",
       "technique": "raman",
       "region": "1000–1900 cm⁻¹",
       "title": "拉曼：无序碳 / 炭黑五峰拟合（G、D1–D4）",
-      "window_cm1": [900, 1900],
+      "window_cm1": [
+        900,
+        1900
+      ],
       "background": "linear",
       "components": [
-        {"label": "D4", "center_cm1": [1150, 1250], "fwhm_cm1": [100, 250], "shape": "lorentzian"},
-        {"label": "D1", "center_cm1": [1340, 1360], "fwhm_cm1": [80, 200], "shape": "lorentzian"},
-        {"label": "D3", "center_cm1": [1490, 1530], "fwhm_cm1": [100, 250], "shape": "gaussian", "notes": "非晶碳贡献，原文用高斯线形"},
-        {"label": "G", "center_cm1": [1580, 1600], "fwhm_cm1": [40, 120], "shape": "lorentzian"},
-        {"label": "D2", "center_cm1": [1610, 1625], "fwhm_cm1": [20, 80], "shape": "lorentzian"}
+        {
+          "label": "D4",
+          "center_cm1": [
+            1150,
+            1250
+          ],
+          "fwhm_cm1": [
+            100,
+            250
+          ],
+          "shape": "lorentzian"
+        },
+        {
+          "label": "D1",
+          "center_cm1": [
+            1340,
+            1360
+          ],
+          "fwhm_cm1": [
+            80,
+            200
+          ],
+          "shape": "lorentzian"
+        },
+        {
+          "label": "D3",
+          "center_cm1": [
+            1490,
+            1530
+          ],
+          "fwhm_cm1": [
+            100,
+            250
+          ],
+          "shape": "gaussian",
+          "notes": "非晶碳贡献，原文用高斯线形"
+        },
+        {
+          "label": "G",
+          "center_cm1": [
+            1580,
+            1600
+          ],
+          "fwhm_cm1": [
+            40,
+            120
+          ],
+          "shape": "lorentzian"
+        },
+        {
+          "label": "D2",
+          "center_cm1": [
+            1610,
+            1625
+          ],
+          "fwhm_cm1": [
+            20,
+            80
+          ],
+          "shape": "lorentzian"
+        }
       ],
-      "sources": ["sadezky2005"]
+      "sources": [
+        "sadezky2005"
+      ]
+    },
+    {
+      "id": "xps-pt4f-supported",
+      "technique": "xps",
+      "region": "Pt 4f",
+      "title": "Pt 4f：碳载 Pt（Pt⁰ / Pt²⁺ / Pt⁴⁺）",
+      "window_eV": [
+        65,
+        82
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "f",
+        "splitting_eV": 3.33,
+        "area_ratio": [
+          4,
+          3
+        ]
+      },
+      "components": [
+        {
+          "label": "Pt⁰ 金属",
+          "center_eV": [
+            70.8,
+            71.3
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.2
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "Thermo 71.0；NIST 平均 71.1±0.1（17 条记录 70.61–71.30）；金属 Pt 4f 为不对称线形",
+          "doublet": true
+        },
+        {
+          "label": "Pt²⁺（PtO / Pt(OH)₂）",
+          "center_eV": [
+            72.1,
+            73.0
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20"
+          ],
+          "notes": "Thermo PtO 72.4、NIST Pt(OH)₂ 72.7；NIST 的 PtO 平均值为 74.0±0.8，与 Thermo 分歧大，归属需谨慎",
+          "doublet": true
+        },
+        {
+          "label": "Pt⁴⁺（PtO₂）",
+          "center_eV": [
+            74.1,
+            75.6
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20"
+          ],
+          "notes": "Thermo 74.9；NIST 74.9±0.5（7 条 74.1–75.6）",
+          "doublet": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。Al 2p 与 Pt 4f 重叠（Thermo）；化合物为对称峰（Thermo）。双峰间距 3.33（Biesinger）/3.35（Thermo）。"
+    },
+    {
+      "id": "xps-pd3d-supported",
+      "technique": "xps",
+      "region": "Pd 3d",
+      "title": "Pd 3d：碳载 Pd（Pd⁰ / Pd²⁺）",
+      "window_eV": [
+        330,
+        346
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "d",
+        "splitting_eV": 5.26,
+        "area_ratio": [
+          3,
+          2
+        ]
+      },
+      "components": [
+        {
+          "label": "Pd⁰ 金属",
+          "center_eV": [
+            334.8,
+            335.6
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.2
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "Thermo 335.0；NIST 平均 335.4±0.9（16 条 335.0–335.6）；Biesinger 金属 FWHM 0.68–0.71",
+          "doublet": true
+        },
+        {
+          "label": "Pd²⁺（PdO）",
+          "center_eV": [
+            336.2,
+            337.2
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20"
+          ],
+          "notes": "Thermo 336.7；NIST 平均 336.4±0.7（10 条 335.2–337.2）；PdO 在 X 射线下会被还原",
+          "doublet": true
+        },
+        {
+          "label": "Pd²⁺–Cl（PdCl₂ 等前驱体残留）",
+          "center_eV": [
+            337.6,
+            338.3
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "nist_srd20"
+          ],
+          "notes": "NIST PdCl₂ 337.9、Na₂PdCl₄ 338.0",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "Pd⁴⁺（PdO₂，暂定）",
+          "center_eV": [
+            337.5,
+            338.6
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "single_paper",
+          "sources": [
+            "nist_srd20"
+          ],
+          "notes": "仅 2 条 NIST 记录（337.5、337.9）与一篇文献摘录（338.6），归属暂定",
+          "doublet": true,
+          "optional": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。Au 4d5/2、Ca 2p 与 Pd 3d 重叠；Pd 3p3/2 落在 O 1s 上（Thermo）。双峰间距 5.26（Thermo）/5.29–5.31（Biesinger）。"
+    },
+    {
+      "id": "xps-ru3p-supported",
+      "technique": "xps",
+      "region": "Ru 3p",
+      "title": "Ru 3p：碳载 Ru（推荐用于定量，避开 C 1s 重叠）",
+      "window_eV": [
+        455,
+        492
+      ],
+      "background": "shirley",
+      "sources": [
+        "morgan2015",
+        "nist_srd20",
+        "thermo_xps"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 22.2,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
+      "components": [
+        {
+          "label": "Ru⁰ 金属",
+          "center_eV": [
+            460.9,
+            461.8
+          ],
+          "fwhm_eV": [
+            1.5,
+            3.0
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "morgan2015",
+            "nist_srd20"
+          ],
+          "notes": "Morgan 461.2；NIST 461.1–462.2",
+          "doublet": true
+        },
+        {
+          "label": "RuO₂ / RuO₂·xH₂O",
+          "center_eV": [
+            462.2,
+            463.0
+          ],
+          "fwhm_eV": [
+            2.0,
+            3.5
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "morgan2015",
+            "nist_srd20"
+          ],
+          "notes": "Morgan：无水 462.5、水合 462.7",
+          "doublet": true
+        },
+        {
+          "label": "Ru³⁺（RuCl₃ 等）",
+          "center_eV": [
+            463.0,
+            463.6
+          ],
+          "fwhm_eV": [
+            2.0,
+            3.5
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "nist_srd20"
+          ],
+          "notes": "NIST RuCl₃ 463.3",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "RuO₂ 卫星峰",
+          "center_eV": [
+            465.1,
+            465.9
+          ],
+          "fwhm_eV": [
+            2.5,
+            5.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "morgan2015"
+          ],
+          "notes": "Morgan：无水 465.4、水合 465.6",
+          "doublet": true,
+          "optional": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。Ru 3p 信号弱、峰宽大，但不受 C 1s 干扰；用 Ru 3p3/2 代替 Ru 3d 的做法目前只有文献实践摘录支持。"
+    },
+    {
+      "id": "xps-ru3d-c1s",
+      "technique": "xps",
+      "region": "Ru 3d",
+      "title": "Ru 3d + C 1s：碳载 Ru（两者重叠，需同时拟合）",
+      "window_eV": [
+        276,
+        296
+      ],
+      "background": "shirley",
+      "sources": [
+        "morgan2015",
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting",
+        "moulder1992"
+      ],
+      "doublet": {
+        "subshell": "d",
+        "splitting_eV": 4.17,
+        "area_ratio": [
+          3,
+          2
+        ]
+      },
+      "components": [
+        {
+          "label": "Ru⁰ 3d",
+          "center_eV": [
+            279.6,
+            280.3
+          ],
+          "fwhm_eV": [
+            0.4,
+            1.0
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "morgan2015",
+            "thermo_xps",
+            "nist_srd20"
+          ],
+          "notes": "Morgan 279.8、Thermo 280.2、NIST 279.0–280.2；Morgan 金属拟合 3d5/2 FWHM 0.48、3d3/2 0.92（3d3/2 更宽）",
+          "doublet": true
+        },
+        {
+          "label": "RuO₂ 3d",
+          "center_eV": [
+            280.4,
+            281.0
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "morgan2015",
+            "thermo_xps"
+          ],
+          "notes": "Morgan 无水 280.6、水合 280.8（FWHM 1.31）；Thermo 280.7",
+          "doublet": true
+        },
+        {
+          "label": "RuO₂ 卫星峰",
+          "center_eV": [
+            282.3,
+            282.9
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.5
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "morgan2015"
+          ],
+          "notes": "Morgan：无水 282.5（另一卫星 286.7）、水合 282.7（弱）",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "C=C (sp²)",
+          "center_eV": [
+            284.1,
+            284.8
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.2
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting",
+            "thermo_xps"
+          ]
+        },
+        {
+          "label": "C–C / C–H",
+          "center_eV": [
+            284.8,
+            285.4
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting"
+          ]
+        },
+        {
+          "label": "C–O",
+          "center_eV": [
+            286.1,
+            286.8
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "moulder1992",
+            "nist_srd20"
+          ]
+        },
+        {
+          "label": "C=O",
+          "center_eV": [
+            287.4,
+            288.1
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "moulder1992",
+            "nist_srd20"
+          ]
+        },
+        {
+          "label": "O–C=O",
+          "center_eV": [
+            288.5,
+            289.3
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "moulder1992",
+            "nist_srd20"
+          ]
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。Ru 3d3/2 正好落在 C 1s 主峰下（Thermo、Biesinger）。此时荷电校正不能简单取 C 1s 最高峰；建议先用 Ru 3p 定价态，再用本模板联合拟合。"
+    },
+    {
+      "id": "xps-ir4f-supported",
+      "technique": "xps",
+      "region": "Ir 4f",
+      "title": "Ir 4f：碳载 Ir（Ir⁰ / IrO₂ / Ir³⁺）",
+      "window_eV": [
+        56,
+        70
+      ],
+      "background": "shirley",
+      "sources": [
+        "freakley2017",
+        "xpsfitting",
+        "thermo_xps",
+        "nist_srd20"
+      ],
+      "doublet": {
+        "subshell": "f",
+        "splitting_eV": 3.0,
+        "area_ratio": [
+          4,
+          3
+        ]
+      },
+      "components": [
+        {
+          "label": "Ir⁰ 金属",
+          "center_eV": [
+            60.6,
+            61.0
+          ],
+          "fwhm_eV": [
+            0.5,
+            1.1
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "freakley2017",
+            "xpsfitting",
+            "thermo_xps"
+          ],
+          "notes": "Freakley 60.8；Biesinger 60.8±0.2；Thermo 60.9",
+          "doublet": true
+        },
+        {
+          "label": "IrO₂（无水，Ir⁴⁺）",
+          "center_eV": [
+            61.4,
+            62.2
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "freakley2017",
+            "xpsfitting",
+            "nist_srd20"
+          ],
+          "notes": "Freakley 61.9（以不对称线形拟合；Thermo 认为对称）；Biesinger 61.6±0.5；NIST 61.1–62.9",
+          "doublet": true
+        },
+        {
+          "label": "Ir³⁺ / 水合 IrOx",
+          "center_eV": [
+            62.2,
+            62.8
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "freakley2017",
+            "nist_srd20"
+          ],
+          "notes": "Freakley：水合 IrO₂ 单一宽峰 62.5、IrCl₃ 62.4；非晶 IrOx 中 Ir³⁺ 比 IrO₂ 高约 0.5 eV",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "IrO₂ 卫星峰",
+          "center_eV": [
+            62.9,
+            63.5
+          ],
+          "fwhm_eV": [
+            2.5,
+            4.5
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "freakley2017"
+          ],
+          "notes": "Freakley：4f7/2 卫星 63.2、4f5/2 卫星 66.2，FWHM 3.64",
+          "doublet": true,
+          "optional": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。双峰间距 3.0（Freakley）/2.93–2.98（Biesinger）/3.2（Thermo），可设为小范围可调。"
+    },
+    {
+      "id": "xps-rh3d-supported",
+      "technique": "xps",
+      "region": "Rh 3d",
+      "title": "Rh 3d：碳载 Rh（Rh⁰ / Rh³⁺）",
+      "window_eV": [
+        302,
+        318
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "d",
+        "splitting_eV": 4.71,
+        "area_ratio": [
+          3,
+          2
+        ]
+      },
+      "components": [
+        {
+          "label": "Rh⁰ 金属",
+          "center_eV": [
+            306.7,
+            307.6
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.3
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "NIST 平均 307.0±0.4（11 条 306.1–307.6）；Thermo 307.6（两者有分歧）",
+          "doublet": true
+        },
+        {
+          "label": "Rh³⁺（Rh₂O₃）",
+          "center_eV": [
+            308.2,
+            309.4
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.2
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "nist_srd20",
+            "thermo_xps"
+          ],
+          "notes": "NIST 308.9（308.2–309.4）；Thermo 天然氧化物 308.8",
+          "doublet": true
+        },
+        {
+          "label": "Rh³⁺–Cl（RhCl₃）",
+          "center_eV": [
+            309.7,
+            310.3
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.2
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "nist_srd20"
+          ],
+          "notes": "NIST 310.0",
+          "doublet": true,
+          "optional": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。3d3/2 因 Coster–Kronig 效应更矮更宽（Biesinger）。"
+    },
+    {
+      "id": "xps-au4f-supported",
+      "technique": "xps",
+      "region": "Au 4f",
+      "title": "Au 4f：碳载 Au（Au⁰ / Au⁺ / Au³⁺）",
+      "window_eV": [
+        80,
+        92
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting",
+        "cardiff_au"
+      ],
+      "doublet": {
+        "subshell": "f",
+        "splitting_eV": 3.67,
+        "area_ratio": [
+          4,
+          3
+        ]
+      },
+      "components": [
+        {
+          "label": "Au⁰ 金属",
+          "center_eV": [
+            83.8,
+            84.2
+          ],
+          "fwhm_eV": [
+            0.5,
+            1.1
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "84.0（ISO 校准值 83.96）；Thermo 称不对称，Biesinger 用 GL 线形拟合",
+          "doublet": true
+        },
+        {
+          "label": "Au⁺",
+          "center_eV": [
+            84.9,
+            86.0
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "cardiff_au",
+            "thermo_xps",
+            "nist_srd20"
+          ],
+          "notes": "Cardiff ≈85.0；Thermo/Casaletto 约 +2 eV；NIST AuCl +2.3",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "Au³⁺",
+          "center_eV": [
+            85.7,
+            87.0
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "cardiff_au",
+            "nist_srd20"
+          ],
+          "notes": "Cardiff ≈86.0；NIST Au₂O₃ 85.9；Au³⁺ 在 X 射线下会被还原",
+          "doublet": true,
+          "optional": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。"
+    },
+    {
+      "id": "xps-ag3d-guidance",
+      "technique": "xps",
+      "region": "Ag 3d",
+      "title": "Ag 3d（仅指导：价态靠俄歇参数判断）",
+      "window_eV": [
+        364,
+        378
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting",
+        "ferraria2012"
+      ],
+      "doublet": {
+        "subshell": "d",
+        "splitting_eV": 6.0,
+        "area_ratio": [
+          3,
+          2
+        ]
+      },
+      "guidance_only": true,
+      "elements": {
+        "Ag 3d5/2": {
+          "Ag⁰": "367.9–368.4（ISO 368.21）",
+          "Ag₂O": "367.7–368.6（位移正负号有分歧）",
+          "AgO": "367.3–368.4",
+          "修正俄歇参数": "Ag⁰ 726.1（NIST）/726.5（Ferraria）；Ag₂O 724.4/723.9；AgO 724.5/724.4"
+        }
+      },
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。Ag 氧化物与金属的结合能几乎相同，NIST/Biesinger 与 Ferraria 对氧化物位移的正负号有分歧；不建议仅凭 Ag 3d 分峰判断价态，应结合修正俄歇参数（Ag 3d5/2 + Ag M4N45N45）和 Ag MNN 峰形。"
+    },
+    {
+      "id": "xps-fe2p-guidance",
+      "technique": "xps",
+      "region": "Fe 2p",
+      "title": "Fe 2p（仅指导）",
+      "window_eV": [
+        700,
+        740
+      ],
+      "background": "shirley",
+      "sources": [
+        "biesinger2011",
+        "thermo_xps"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 13.1,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
+      "guidance_only": true,
+      "elements": {
+        "Fe 2p3/2": {
+          "Fe⁰": "706.6（FWHM 0.88；Thermo 706.7）",
+          "FeO": "多重峰 708.4/709.7/710.9/712.1，卫星 715.4（Thermo 709.6）",
+          "Fe₂O₃": "多重峰 709.8–713.7，卫星 719.3（Thermo 710.8）",
+          "FeOOH": "710.3–714.4，卫星 719.7",
+          "Fe₃O₄": "Fe²⁺ 708.4/709.2；Fe³⁺ 710.2–714.5"
+        }
+      },
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。第一行过渡金属的氧化物/氢氧化物存在多重分裂与卫星峰，Biesinger 2011 用多重峰组拟合；这里只给参考信息，不自动生成组分。Thermo 给出的单一数值与 Biesinger 多重峰组的“峰 1”含义不同，不应混用。低自旋 Fe(II) 无多重分裂和卫星峰（Thermo）。"
+    },
+    {
+      "id": "xps-co2p-guidance",
+      "technique": "xps",
+      "region": "Co 2p",
+      "title": "Co 2p（仅指导）",
+      "window_eV": [
+        772,
+        812
+      ],
+      "background": "shirley",
+      "sources": [
+        "biesinger2011",
+        "thermo_xps",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 14.99,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
+      "guidance_only": true,
+      "elements": {
+        "Co 2p3/2": {
+          "Co⁰": "778.1（Thermo 778.2）",
+          "CoO": "780.0，卫星 786.5（Thermo 779.7）",
+          "Co(OH)₂": "780.4，卫星 786.0",
+          "Co₃O₄": "779.6，弱卫星 785.2/789.5（Thermo 779.7）"
+        }
+      },
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。第一行过渡金属的氧化物/氢氧化物存在多重分裂与卫星峰，Biesinger 2011 用多重峰组拟合；这里只给参考信息，不自动生成组分。Thermo 给出的单一数值与 Biesinger 多重峰组的“峰 1”含义不同，不应混用。Co²⁺ 卫星约 786 eV（Thermo）；市售 CoO 表面常已氧化为 Co₃O₄（Biesinger）。"
+    },
+    {
+      "id": "xps-ni2p-guidance",
+      "technique": "xps",
+      "region": "Ni 2p",
+      "title": "Ni 2p（仅指导）",
+      "window_eV": [
+        848,
+        885
+      ],
+      "background": "shirley",
+      "sources": [
+        "biesinger2011",
+        "thermo_xps"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 17.3,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
+      "guidance_only": true,
+      "elements": {
+        "Ni 2p3/2": {
+          "Ni⁰": "852.6，能量损失卫星 856.3/858.7",
+          "NiO": "853.7/855.4，卫星 860.9",
+          "Ni(OH)₂": "854.9/855.7，卫星 861.5（Thermo 855.6）"
+        }
+      },
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。第一行过渡金属的氧化物/氢氧化物存在多重分裂与卫星峰，Biesinger 2011 用多重峰组拟合；这里只给参考信息，不自动生成组分。Thermo 给出的单一数值与 Biesinger 多重峰组的“峰 1”含义不同，不应混用。"
+    },
+    {
+      "id": "xps-cu2p-guidance",
+      "technique": "xps",
+      "region": "Cu 2p",
+      "title": "Cu 2p + Cu LMM（仅指导）",
+      "window_eV": [
+        925,
+        965
+      ],
+      "background": "shirley",
+      "sources": [
+        "biesinger2017",
+        "thermo_xps",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 19.75,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
+      "guidance_only": true,
+      "elements": {
+        "Cu 2p3/2": {
+          "Cu⁰": "932.63（文献平均 932.6±0.2）",
+          "Cu₂O": "932.18（932.4±0.2）",
+          "CuO": "933.76（933.6±0.4），卫星 940.5/941.7/943.7",
+          "Cu(OH)₂": "934.67（934.8±0.5），卫星 939.3/942.2/944.1"
+        },
+        "修正俄歇参数（Biesinger 2017 标样）": {
+          "Cu⁰": 1851.24,
+          "Cu₂O": 1849.17,
+          "CuO": 1851.33,
+          "Cu(OH)₂": 1850.92
+        }
+      },
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。Cu⁰ 与 Cu⁺ 的 2p3/2 几乎重合，必须用 Cu LMM 修正俄歇参数区分；Cu²⁺ 以强卫星峰为特征（Thermo 约 943 eV，Cu₂O 只有约 945 eV 的极弱卫星）。"
+    },
+    {
+      "id": "xps-mn2p-guidance",
+      "technique": "xps",
+      "region": "Mn 2p",
+      "title": "Mn 2p + Mn 3s（仅指导）",
+      "window_eV": [
+        634,
+        664
+      ],
+      "background": "shirley",
+      "sources": [
+        "biesinger2011",
+        "thermo_xps",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 11.1,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
+      "guidance_only": true,
+      "elements": {
+        "Mn 2p3/2 峰 1": {
+          "Mn⁰": 638.6,
+          "MnO": "640.2，震激 645.9",
+          "Mn₂O₃": 640.8,
+          "MnO₂": 641.9
+        },
+        "Mn 3s 劈裂 (eV)": {
+          "Mn⁰": "3.7–4.2",
+          "MnO": "6.0（5.5–6.2）",
+          "Mn₂O₃": "5.2–5.5（Thermo ≥5.3）",
+          "MnO₂": "4.7（4.5–5.5）"
+        }
+      },
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。第一行过渡金属的氧化物/氢氧化物存在多重分裂与卫星峰，Biesinger 2011 用多重峰组拟合；这里只给参考信息，不自动生成组分。Thermo 给出的单一数值与 Biesinger 多重峰组的“峰 1”含义不同，不应混用。Thermo 把 MnO 和 Mn₂O₃ 都列为 641.4 eV，单值无法区分价态；Mn 3s 劈裂能否判断价态也有争议（Ilton 2016）。"
+    },
+    {
+      "id": "xps-zn2p-guidance",
+      "technique": "xps",
+      "region": "Zn 2p",
+      "title": "Zn 2p + Zn LMM（仅指导）",
+      "window_eV": [
+        1015,
+        1050
+      ],
+      "background": "shirley",
+      "sources": [
+        "biesinger2010",
+        "thermo_xps",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 23.0,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
+      "guidance_only": true,
+      "elements": {
+        "Zn 2p3/2": {
+          "Zn⁰": "1021.65（文献 1021.62±0.38；Thermo 1021.7）",
+          "ZnO": "1021.0（Biesinger 标样）–1022.0（Thermo；文献 1021.96±0.53），来源相差约 1 eV",
+          "Zn(OH)₂": 1022.0
+        },
+        "修正俄歇参数": {
+          "Zn⁰": 2013.77,
+          "ZnO": 2010.4,
+          "Zn(OH)₂": 2009.6
+        }
+      },
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。Zn 2p 化学位移很小且来源分歧，价态应以修正俄歇参数（Zn 2p3/2 + Zn LMM）判断。"
+    },
+    {
+      "id": "xps-sac-mnx-guidance",
+      "technique": "xps",
+      "region": "M–Nx",
+      "title": "单原子 M–N–C 位点（仅指导：文献报道值，分歧大）",
+      "window_eV": [
+        395,
+        410
+      ],
+      "background": "shirley",
+      "sources": [
+        "sac_fe_anie2018",
+        "sac_fe_processes2021",
+        "sac_co_ncomms2015",
+        "sac_ni_ncomms2024",
+        "sac_ni_nml2020",
+        "sac_cu_ncomms2023",
+        "sac_n_nml2020"
+      ],
+      "guidance_only": true,
+      "elements": {
+        "金属峰 2p3/2（单篇报道）": {
+          "Fe–Nx": "710.7（Angew 2018）；709.4（Processes 2021，C 1s=284.5 校准）",
+          "Co–Nx": "781.1（Nat Commun 2015，作者归为 Co³⁺）",
+          "Ni–N4": "854.6（Nat Commun 2024）；855.2/855.7（Nano-Micro Lett 2020）",
+          "Cu–N3/Cu–N4": "931.9（Cu⁺）/934.3（Cu²⁺）（Nat Commun 2023 SI）"
+        },
+        "N 1s 中的 M–Nx": {
+          "Fe–Nx": "399.2（Angew 2018）",
+          "Co–N": "398.4，与吡啶氮合并（Nat Commun 2015）",
+          "金属配位氮": "401.0，排在石墨氮 400.5 之上（Nano-Micro Lett 2020）"
+        }
+      },
+      "notes": "单原子位点的报道值来自个别论文，校准基准不一（284.5/284.6/284.8 eV 或未说明），且与氧化物/氢氧化物多重峰重叠（如 Ni(OH)₂ 855.7）。XPS 不能单独证明单原子分散，需结合 XAFS、HAADF-STEM 等。"
+    },
+    {
+      "id": "xps-mo3d-supported",
+      "technique": "xps",
+      "region": "Mo 3d",
+      "title": "Mo 3d：Mo₂C / MoOx / MoS₂",
+      "window_eV": [
+        224,
+        240
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting",
+        "mo2c_natcommun2021"
+      ],
+      "doublet": {
+        "subshell": "d",
+        "splitting_eV": 3.15,
+        "area_ratio": [
+          3,
+          2
+        ]
+      },
+      "components": [
+        {
+          "label": "S 2s（含硫化物时）",
+          "center_eV": [
+            226.8,
+            227.4
+          ],
+          "fwhm_eV": [
+            1.5,
+            3.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting",
+            "nist_srd20"
+          ],
+          "notes": "Biesinger 226.99；NIST 227.2；不参与双峰",
+          "optional": true
+        },
+        {
+          "label": "Mo₂C / Mo⁰（Mo–C）",
+          "center_eV": [
+            227.6,
+            228.6
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.4
+          ],
+          "shape": "asymmetric",
+          "evidence": "extract",
+          "sources": [
+            "mo2c_natcommun2021",
+            "mo2c_jpcc",
+            "carbide_cattod2004",
+            "thermo_xps",
+            "xpsfitting"
+          ],
+          "notes": "Mo⁰ 228.0（Thermo）/228.18（Biesinger 标样）/227.8（NIST）；Mo₂C 228.4–228.5（Nat Commun 2021，已打开原文）、228.1/227.4（摘录）",
+          "doublet": true
+        },
+        {
+          "label": "Mo⁴⁺（MoO₂ / MoS₂）",
+          "center_eV": [
+            229.2,
+            229.9
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "MoO₂ 229.5（Thermo）/229.7（NIST）；MoS₂ 229.5（NIST）/229.81（Biesinger）；MoO₂ 另有未屏蔽峰约 231.0",
+          "doublet": true
+        },
+        {
+          "label": "Mo⁵⁺",
+          "center_eV": [
+            231.4,
+            232.0
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting"
+          ],
+          "notes": "Biesinger 231.6–231.9，只与 Mo⁶⁺ 同时出现",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "Mo⁶⁺（MoO₃）",
+          "center_eV": [
+            232.5,
+            233.3
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "Thermo 233.1；Biesinger 233.15；NIST 232.6",
+          "doublet": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。"
+    },
+    {
+      "id": "xps-w4f-supported",
+      "technique": "xps",
+      "region": "W 4f",
+      "title": "W 4f：WC / W₂C / WOx",
+      "window_eV": [
+        28,
+        42
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "f",
+        "splitting_eV": 2.18,
+        "area_ratio": [
+          4,
+          3
+        ]
+      },
+      "components": [
+        {
+          "label": "W⁰ / WC / W₂C",
+          "center_eV": [
+            31.1,
+            32.0
+          ],
+          "fwhm_eV": [
+            0.5,
+            1.2
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting",
+            "carbide_cattod2004"
+          ],
+          "notes": "W⁰ 31.3（Biesinger、NIST）/31.6（Thermo）；WC 31.9±0.4（NIST，仅 3 条）；W₂C 31.2–31.7（摘录）",
+          "doublet": true
+        },
+        {
+          "label": "W⁴⁺（WO₂ / WS₂）",
+          "center_eV": [
+            32.4,
+            33.2
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20"
+          ],
+          "notes": "WS₂ 32.4–32.6；WO₂ 32.9–33.1",
+          "doublet": true
+        },
+        {
+          "label": "W⁵⁺",
+          "center_eV": [
+            34.0,
+            34.8
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting"
+          ],
+          "notes": "约 34.4，Biesinger 提示谨慎",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "W⁶⁺（WO₃）",
+          "center_eV": [
+            35.5,
+            36.3
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20"
+          ],
+          "notes": "Thermo 36.1；NIST 35.8",
+          "doublet": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。W 5p3/2 位于 W 4f7/2 高能侧约 5.5 eV，金属态时会与氧化物峰重叠；能量损失峰：W 金属约 37 eV、WO₃ 约 42 eV（Thermo）。"
+    },
+    {
+      "id": "xps-ti2p-supported",
+      "technique": "xps",
+      "region": "Ti 2p",
+      "title": "Ti 2p：TiC / MXene / TiN / TiOx",
+      "window_eV": [
+        450,
+        470
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting",
+        "halim2016"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 5.72,
+        "area_ratio": [
+          2,
+          1
+        ],
+        "notes": "间距随化学态变化：Ti⁰ 约 6.05、TiO₂ 5.72–5.77、TiN 约 6.0（Biesinger）；2p1/2 因 Coster–Kronig 效应更宽"
+      },
+      "components": [
+        {
+          "label": "Ti⁰ 金属",
+          "center_eV": [
+            453.6,
+            454.2
+          ],
+          "fwhm_eV": [
+            0.5,
+            1.2
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "Biesinger 453.74；NIST 453.9；Thermo 454.1",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "TiC / Ti₃C₂Tx（Ti–C）",
+          "center_eV": [
+            454.8,
+            455.2
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.4
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting",
+            "halim2016"
+          ],
+          "notes": "TiC 454.9–455.1（Biesinger）；Ti₃C₂Tx 455.0（Halim 2016，费米能级基准）",
+          "doublet": true
+        },
+        {
+          "label": "TiN / Ti²⁺",
+          "center_eV": [
+            454.9,
+            455.6
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "TiN 455.5（NIST）/454.9（Thermo）；Ti(II) 455.4–455.5",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "Ti³⁺（Ti₂O₃）",
+          "center_eV": [
+            456.9,
+            457.5
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting",
+            "nist_srd20"
+          ],
+          "notes": "457.2–457.3（NIST 仅 2 条）",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "Ti⁴⁺（TiO₂）",
+          "center_eV": [
+            458.3,
+            459.0
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "金红石 458.46、锐钛矿 458.59（Biesinger）；NIST 458.7；Thermo 458.5",
+          "doublet": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。双峰间距随化学态变化，建议把间距设为小范围可调（5.7–6.1）。"
+    },
+    {
+      "id": "xps-v2p-guidance",
+      "technique": "xps",
+      "region": "V 2p",
+      "title": "V 2p（仅指导：须与 O 1s 共用背景拟合）",
+      "window_eV": [
+        507,
+        540
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting"
+      ],
+      "guidance_only": true,
+      "elements": {
+        "V 2p3/2": {
+          "V⁰": "512.2–512.35",
+          "V₂O₃": "515.3–515.4（O 1s=530.0 基准；NIST）",
+          "VO₂": "516.35（C 1s=284.8，Biesinger）/515.84（O 1s=530.0）",
+          "V₂O₅": "517.91（C 1s=284.8，Biesinger）/517.20（O 1s=530.0）/NIST 平均 517.3"
+        }
+      },
+      "notes": "V 的数值强烈依赖荷电基准，以上逐条注明基准；Thermo 页面的 V₂O₃ 517.1 eV 与其他来源矛盾，未采用。V 2p 与 O 1s 应在 507–540 eV 用同一背景一起拟合；V₂O₅ 在 X 射线下会被还原 8–10%。"
+    },
+    {
+      "id": "xps-ce3d-guidance",
+      "technique": "xps",
+      "region": "Ce 3d",
+      "title": "Ce 3d（仅指导：Ce³⁺/Ce⁴⁺ 的 u/v 多峰）",
+      "window_eV": [
+        875,
+        925
+      ],
+      "background": "shirley",
+      "sources": [
+        "ce_morgan",
+        "beche2008",
+        "thermo_xps"
+      ],
+      "guidance_only": true,
+      "elements": {
+        "Ce 3d（O 1s=529.7 基准，检索摘录）": {
+          "Ce⁴⁺": "v 882.5、v″ 889.2、v‴ 898.3、u 901.2、u″ 907.8、u‴ 917.0",
+          "Ce³⁺": "v0 880.7、v′ 885.6、u0 899.2、u′ 903.9"
+        }
+      },
+      "notes": "u‴（约 917 eV）是 Ce⁴⁺ 的特征峰（Thermo）；Bêche（C 1s=285.0）给出 u‴ 916.9、v‴ 898.3，Ce⁴⁺/Ce³⁺ 自旋轨道间距约 18.6/18.2 eV，面积比 3:2。以上峰位来自检索摘录，使用前请核对原文。"
+    },
+    {
+      "id": "xps-sn3d-supported",
+      "technique": "xps",
+      "region": "Sn 3d",
+      "title": "Sn 3d：Sn⁰ / SnOx",
+      "window_eV": [
+        480,
+        500
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "d",
+        "splitting_eV": 8.41,
+        "area_ratio": [
+          3,
+          2
+        ]
+      },
+      "components": [
+        {
+          "label": "Sn⁰ 金属",
+          "center_eV": [
+            484.7,
+            485.3
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.3
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "Biesinger 484.90；NIST 485.0；Thermo 485.2",
+          "doublet": true
+        },
+        {
+          "label": "Sn²⁺/Sn⁴⁺（SnO / SnO₂）",
+          "center_eV": [
+            486.0,
+            487.0
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20",
+            "xpsfitting"
+          ],
+          "notes": "SnO 486.5（NIST）/≈486（Thermo）；SnO₂ 486.7（NIST）/486.6（Thermo）/486.77（Biesinger）。SnO 与 SnO₂ 无法靠结合能区分，需价带谱或俄歇参数",
+          "doublet": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。"
+    },
+    {
+      "id": "xps-bi4f-supported",
+      "technique": "xps",
+      "region": "Bi 4f",
+      "title": "Bi 4f：Bi⁰ / Bi₂O₃",
+      "window_eV": [
+        152,
+        168
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "nist_srd20",
+        "xpsfitting"
+      ],
+      "doublet": {
+        "subshell": "f",
+        "splitting_eV": 5.31,
+        "area_ratio": [
+          4,
+          3
+        ]
+      },
+      "components": [
+        {
+          "label": "Bi⁰ 金属",
+          "center_eV": [
+            156.6,
+            157.2
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.3
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "nist_srd20",
+            "thermo_xps"
+          ],
+          "notes": "NIST 156.9；Thermo 157",
+          "doublet": true
+        },
+        {
+          "label": "Bi³⁺（Bi₂O₃）",
+          "center_eV": [
+            158.6,
+            160.0
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "nist_srd20",
+            "thermo_xps"
+          ],
+          "notes": "NIST 159.3±0.9；Thermo 159",
+          "doublet": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。"
+    },
+    {
+      "id": "xps-c1s-carbon-metal",
+      "technique": "xps",
+      "region": "C 1s",
+      "title": "C 1s：碳载金属 / 碳化物 / 碳酸盐",
+      "window_eV": [
+        280,
+        296
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "xpsfitting",
+        "halim2016",
+        "moulder1992",
+        "nist_srd20",
+        "susi2015"
+      ],
+      "components": [
+        {
+          "label": "金属碳化物 M–C",
+          "center_eV": [
+            281.6,
+            283.6
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.5
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "xpsfitting",
+            "halim2016",
+            "mo2c_natcommun2021",
+            "fec_jcat2023"
+          ],
+          "notes": "随金属变化：TiC 281.7–281.9（Biesinger）；Ti₃C₂Tx 282.0（Halim）；WC 282.7–283.0（Biesinger）；SiC 283.0±0.8（NIST 平均）；Mo₂C 282.8–283.5、Fe 碳化物 283.1–283.3（文献，部分为摘录）；Thermo 通用约 283。已知金属时请收窄范围",
+          "optional": true
+        },
+        {
+          "label": "C=C (sp²)",
+          "center_eV": [
+            284.1,
+            284.8
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.2
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting",
+            "thermo_xps"
+          ],
+          "notes": "石墨类 sp²：Biesinger 284.5、Thermo 约 284.1（两者有分歧）"
+        },
+        {
+          "label": "C–C / C–H (sp³ / 外来碳)",
+          "center_eV": [
+            284.8,
+            285.4
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting"
+          ],
+          "notes": "外来碳约定 284.8；实测 284.7–285.2（Biesinger）"
+        },
+        {
+          "label": "C–O / C–N",
+          "center_eV": [
+            286.0,
+            286.8
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "moulder1992",
+            "susi2015",
+            "thermo_xps"
+          ],
+          "notes": "C–N 285.8–287.1（Susi、Thermo）与 C–O 重叠，需结合 N 1s"
+        },
+        {
+          "label": "C=O",
+          "center_eV": [
+            287.4,
+            288.1
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "moulder1992",
+            "nist_srd20"
+          ]
+        },
+        {
+          "label": "O–C=O",
+          "center_eV": [
+            288.5,
+            289.3
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "moulder1992",
+            "nist_srd20"
+          ]
+        },
+        {
+          "label": "碳酸盐 CO₃²⁻",
+          "center_eV": [
+            288.7,
+            289.9
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting",
+            "thermo_xps"
+          ],
+          "notes": "Biesinger 289.3±0.6（18 种碳酸盐）；Thermo 288–290；与 O–C=O 重叠，需结合 O 1s 与样品历史",
+          "optional": true
+        },
+        {
+          "label": "π–π* 卫星峰",
+          "center_eV": [
+            290.3,
+            291.8
+          ],
+          "fwhm_eV": [
+            1.5,
+            3.5
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "moulder1992"
+          ]
+        }
+      ],
+      "notes": "荷电校正：外来碳 284.8 eV（Biesinger 不建议把外来碳定为 284.5；聚合物常用 285.0）。重叠：K 2p3/2 约 292.7–293.2（K 2p1/2 再高 2.8 eV）；含 Ru 时改用 xps-ru3d-c1s 模板。C–B（283.4–285.3，有争议）、C–P（285.1–285.8）与 sp²/sp³ 重叠，不单列组分。"
+    },
+    {
+      "id": "xps-p2p-doped",
+      "technique": "xps",
+      "region": "P 2p",
+      "title": "P 2p：磷掺杂碳 / 金属磷化物 / 磷酸盐",
+      "window_eV": [
+        125,
+        140
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "xpsfitting",
+        "susi2015",
+        "gao2021"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 0.86,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
+      "components": [
+        {
+          "label": "金属磷化物 M–P",
+          "center_eV": [
+            128.0,
+            129.8
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.4
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps"
+          ],
+          "notes": "Thermo 通用约 128.5；具体磷化物（Ni₂P、CoP 等）未取得出处数值",
+          "doublet": true,
+          "optional": true
+        },
+        {
+          "label": "P–C",
+          "center_eV": [
+            129.8,
+            132.0
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "single_paper",
+          "sources": [
+            "susi2015",
+            "gao2021"
+          ],
+          "notes": "文献分散：129.3–132.6（Susi 130.5/129.3；Gao 130.6）；参考 P(C₆H₅)₃ 131.0±0.4（Biesinger/NIST）",
+          "doublet": true
+        },
+        {
+          "label": "P–O（C–O–P）",
+          "center_eV": [
+            132.0,
+            133.6
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "susi2015",
+            "gao2021",
+            "xpsfitting"
+          ],
+          "notes": "132.0–134.3；有一篇文献给出相反的 P–C/P–O 次序（Nanoscale 2015）",
+          "doublet": true
+        },
+        {
+          "label": "磷酸盐 PO₄³⁻",
+          "center_eV": [
+            133.0,
+            134.5
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "xpsfitting"
+          ],
+          "notes": "Thermo 约 133；Li₃PO₄ 133.20–133.35（Biesinger）",
+          "doublet": true,
+          "optional": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。双峰间距 0.84（Moulder）/0.86±0.05（Biesinger）/0.87（Thermo）。"
+    },
+    {
+      "id": "xps-b1s-doped",
+      "technique": "xps",
+      "region": "B 1s",
+      "title": "B 1s：硼掺杂碳",
+      "window_eV": [
+        184,
+        198
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "susi2015",
+        "gao2021"
+      ],
+      "components": [
+        {
+          "label": "B–C（B₄C / 取代 B）",
+          "center_eV": [
+            187.0,
+            189.2
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "susi2015",
+            "gao2021"
+          ],
+          "notes": "单质 B 187.2（Thermo、Susi）；B₄C 187.7、B₃C 189.0（Susi）；B–C 188±1（Gao）"
+        },
+        {
+          "label": "BC₃",
+          "center_eV": [
+            189.2,
+            190.6
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "single_paper",
+          "sources": [
+            "susi2015"
+          ],
+          "notes": "文献范围 187–192.1，分散很大"
+        },
+        {
+          "label": "BC₂O",
+          "center_eV": [
+            190.4,
+            191.8
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "susi2015"
+          ],
+          "notes": "190.4–192.6"
+        },
+        {
+          "label": "BCO₂ / B–O–C",
+          "center_eV": [
+            191.8,
+            193.3
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "susi2015",
+            "gao2021"
+          ],
+          "notes": "191.8–193.3；B–O–C 192.1（Gao）"
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。B–N 与 B₂O₃/H₃BO₃ 的数值未取得可靠出处，暂未列入。"
+    },
+    {
+      "id": "xps-f1s-doped",
+      "technique": "xps",
+      "region": "F 1s",
+      "title": "F 1s：氟化碳 / 金属氟化物",
+      "window_eV": [
+        680,
+        694
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "feng2016",
+        "struzzi2015",
+        "chronopoulos2017"
+      ],
+      "components": [
+        {
+          "label": "金属氟化物 / 吸附 F⁻",
+          "center_eV": [
+            683.8,
+            685.5
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "struzzi2015"
+          ],
+          "notes": "684–685.5（Thermo）；吸附 F 684.3（Struzzi）"
+        },
+        {
+          "label": "半离子 C–F",
+          "center_eV": [
+            685.8,
+            688.0
+          ],
+          "fwhm_eV": [
+            1.2,
+            2.2
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "feng2016",
+            "chronopoulos2017",
+            "struzzi2015"
+          ],
+          "notes": "685.5–688.1"
+        },
+        {
+          "label": "共价 C–F",
+          "center_eV": [
+            687.6,
+            689.6
+          ],
+          "fwhm_eV": [
+            1.2,
+            2.2
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "feng2016",
+            "struzzi2015",
+            "thermo_xps"
+          ],
+          "notes": "687.4–689.6；Thermo 有机 F 688–689；与半离子 C–F 有重叠"
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。"
+    },
+    {
+      "id": "xps-cl2p-doped",
+      "technique": "xps",
+      "region": "Cl 2p",
+      "title": "Cl 2p：金属氯化物 / C–Cl",
+      "window_eV": [
+        194,
+        206
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps"
+      ],
+      "doublet": {
+        "subshell": "p",
+        "splitting_eV": 1.6,
+        "area_ratio": [
+          2,
+          1
+        ]
+      },
+      "components": [
+        {
+          "label": "金属氯化物",
+          "center_eV": [
+            198.2,
+            199.3
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps"
+          ],
+          "notes": "198.5–199（Thermo）",
+          "doublet": true
+        },
+        {
+          "label": "C–Cl",
+          "center_eV": [
+            199.8,
+            200.8
+          ],
+          "fwhm_eV": [
+            0.8,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps"
+          ],
+          "notes": "200–200.5（Thermo）",
+          "doublet": true
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。"
+    },
+    {
+      "id": "xps-c1s-fluorinated",
+      "technique": "xps",
+      "region": "C 1s",
+      "title": "C 1s：氟化碳（CF / CF₂ / CF₃）",
+      "window_eV": [
+        280,
+        298
+      ],
+      "background": "shirley",
+      "sources": [
+        "thermo_xps",
+        "feng2016",
+        "struzzi2015",
+        "chronopoulos2017",
+        "xpsfitting"
+      ],
+      "components": [
+        {
+          "label": "C=C (sp²)",
+          "center_eV": [
+            284.1,
+            284.8
+          ],
+          "fwhm_eV": [
+            0.6,
+            1.2
+          ],
+          "shape": "asymmetric",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting",
+            "thermo_xps"
+          ]
+        },
+        {
+          "label": "C–C / C–H",
+          "center_eV": [
+            284.8,
+            285.4
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting"
+          ]
+        },
+        {
+          "label": "C–CF（与氟化碳相邻的碳）",
+          "center_eV": [
+            285.5,
+            286.9
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "struzzi2015",
+            "chronopoulos2017"
+          ]
+        },
+        {
+          "label": "C–F（半离子 / 共价）",
+          "center_eV": [
+            287.5,
+            290.5
+          ],
+          "fwhm_eV": [
+            1.2,
+            2.5
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "feng2016",
+            "struzzi2015",
+            "chronopoulos2017"
+          ],
+          "notes": "半离子 288.0–290.3、共价 287.5–291.2（Feng）；两类重叠，常需结合 F 1s 区分"
+        },
+        {
+          "label": "CF₂",
+          "center_eV": [
+            291.7,
+            292.8
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "chronopoulos2017",
+            "struzzi2015"
+          ],
+          "notes": "292.0–292.5"
+        },
+        {
+          "label": "CF₃",
+          "center_eV": [
+            293.4,
+            295.2
+          ],
+          "fwhm_eV": [
+            1.0,
+            2.0
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "chronopoulos2017",
+            "struzzi2015"
+          ],
+          "notes": "293.7–295.0"
+        }
+      ],
+      "notes": "荷电校正：C 1s 外来碳 284.8 eV（金属样品常以 Au 4f7/2 83.96 eV / Ag 3d5/2 368.21 eV 校准能量轴）。"
     }
   ]
 }

@@ -29,6 +29,14 @@ def _pv(x, center, fwhm, height, eta):
     return height * ((1 - eta) * gaussian + eta * lorentzian)
 
 
+def _split_pv(x, center, fwhm_low, fwhm_high, height, eta):
+    widths = np.where(x < center, fwhm_low, fwhm_high)
+    dx = (x - center) / widths
+    gaussian = np.exp(-4 * math.log(2) * dx ** 2)
+    lorentzian = 1 / (1 + 4 * dx ** 2)
+    return height * ((1 - eta) * gaussian + eta * lorentzian)
+
+
 def _component(key, center, fwhm, height, eta, center_span=0.2):
     return {
         "id": key, "label": key, "shape": "pseudo_voigt",
@@ -185,10 +193,130 @@ class PeakFitTests(unittest.TestCase):
         }
         templates = {item["id"]: item for item in raw["templates"]}
         self.assertTrue(required.issubset(templates))
+        evidence_types = {"compilation", "paper", "extract", "single_paper"}
         for item in templates.values():
-            self.assertTrue(item.get("sources"))
-            self.assertTrue(all(source in raw["sources"] for source in item["sources"]))
-            self.assertTrue(item.get("components") or item["id"] == "xps-transition-metal-2p")
+            self.assertTrue(item.get("sources"), item["id"])
+            self.assertTrue(all(source in raw["sources"] for source in item["sources"]),
+                            item["id"])
+            components = item.get("components") or []
+            if item.get("guidance_only"):
+                self.assertFalse(components, item["id"])
+            else:
+                self.assertTrue(components, item["id"])
+            window = item.get("window_eV") or item.get("window_cm1")
+            center_key = "center_eV" if "window_eV" in item else "center_cm1"
+            for component in components:
+                component_sources = component.get("sources", item["sources"])
+                self.assertTrue(component_sources, (item["id"], component["label"]))
+                self.assertTrue(
+                    all(source in raw["sources"] for source in component_sources),
+                    (item["id"], component["label"]))
+                if component.get("evidence") is not None:
+                    self.assertIn(component["evidence"], evidence_types,
+                                  (item["id"], component["label"]))
+                centers = component[center_key]
+                self.assertGreaterEqual(centers[0], window[0],
+                                        (item["id"], component["label"]))
+                self.assertLessEqual(centers[1], window[1],
+                                     (item["id"], component["label"]))
+            doublet = item.get("doublet")
+            if doublet:
+                ratio = doublet.get("area_ratio")
+                self.assertIsInstance(ratio, list, item["id"])
+                self.assertEqual(len(ratio), 2, item["id"])
+                self.assertTrue(all(value > 0 for value in ratio), item["id"])
+                splitting = doublet.get("splitting_eV")
+                if splitting is not None:
+                    self.assertGreater(splitting, 0, item["id"])
+                else:
+                    self.assertEqual(doublet.get("splitting_from"),
+                                     "doublet_rules.splitting_eV", item["id"])
+                    self.assertTrue(raw["doublet_rules"]["splitting_eV"], item["id"])
+
+    def test_synthetic_pt4f_template_fit_recovers_centers_and_doublet_ratio(self):
+        raw = json.loads(REFERENCES.read_text(encoding="utf-8"))
+        template = next(item for item in raw["templates"]
+                        if item["id"] == "xps-pt4f-supported")
+        doublet = template["doublet"]
+        x = np.linspace(*template["window_eV"], 1701)
+        baseline = 12 + 18 / (1 + np.exp(-(x - 76.0) * 1.8))
+        noiseless = baseline.copy()
+        for component, center, height, fwhm_low, fwhm_high, eta in (
+                (template["components"][0], 71.1, 180, 0.72, 0.92, 0.28),
+                (template["components"][1], 72.6, 105, 0.95, 0.95, 0.38)):
+            partner_center = center + doublet["splitting_eV"]
+            if component["shape"] == "asymmetric":
+                main = _split_pv(x, center, fwhm_low, fwhm_high, height, eta)
+                partner = _split_pv(x, partner_center, fwhm_low, fwhm_high,
+                                    height * doublet["area_ratio"][1] /
+                                    doublet["area_ratio"][0], eta)
+            else:
+                width = sum(component["fwhm_eV"]) / 2
+                main = _pv(x, center, width, height, eta)
+                partner = _pv(x, partner_center, width,
+                              height * doublet["area_ratio"][1] /
+                              doublet["area_ratio"][0], eta)
+            noiseless += main + partner
+        y = noiseless + np.random.default_rng(4317).normal(0, 1.0, len(x))
+
+        fit_components, constraints = [], []
+        for index, source in enumerate(template["components"][:2]):
+            first_id = "pt%d-4f7" % index
+            second_id = "pt%d-4f5" % index
+            center_range = source["center_eV"]
+            width_range = source["fwhm_eV"]
+            asymmetric = source["shape"] == "asymmetric"
+            shape = "split_pseudo_voigt" if asymmetric else "pseudo_voigt"
+            width_start = sum(width_range) / 2
+            first = {
+                "id": first_id, "label": source["label"], "shape": shape,
+                "center": {"value": sum(center_range) / 2,
+                           "bounds": center_range},
+                "fwhm": {"value": width_start, "bounds": width_range},
+                "height": {"value": 150 if index == 0 else 90,
+                           "bounds": [0, 400]},
+                "eta": {"value": 0.4, "bounds": [0, 1]},
+            }
+            if asymmetric:
+                first["fwhm_low"] = {"value": 0.78, "bounds": width_range}
+                first["fwhm_high"] = {"value": 0.88, "bounds": width_range}
+            fit_components.append(first)
+            second = {
+                "id": second_id, "label": source["label"] + " 1/2",
+                "shape": shape,
+                "center": {"value": sum(center_range) / 2 +
+                           doublet["splitting_eV"],
+                           "bounds": [value + doublet["splitting_eV"]
+                                      for value in center_range]},
+                "fwhm": {"value": width_start, "bounds": width_range},
+                "height": {"value": 100, "bounds": [0, 400]},
+                "eta": {"value": 0.4, "bounds": [0, 1]},
+            }
+            if asymmetric:
+                second["fwhm_low"] = {"value": 0.78, "bounds": width_range}
+                second["fwhm_high"] = {"value": 0.88, "bounds": width_range}
+            fit_components.append(second)
+            constraints.append({
+                "type": "doublet", "reference": first_id, "component": second_id,
+                "splitting_eV": doublet["splitting_eV"],
+                "area_ratio": doublet["area_ratio"][1] /
+                              doublet["area_ratio"][0],
+                "shared_fwhm": True,
+            })
+
+        result = fit_peaks(x, y, {
+            "window": template["window_eV"], "background": "shirley",
+            "endpoint_points": 8, "components": fit_components,
+            "constraints": constraints,
+        })
+        self.assertTrue(result["converged"], result["message"])
+        self.assertLessEqual(abs(result["components"][0]["center"] - 71.1), 0.1)
+        self.assertLessEqual(abs(result["components"][2]["center"] - 72.6), 0.1)
+        expected_ratio = doublet["area_ratio"][1] / doublet["area_ratio"][0]
+        for primary, partner in ((0, 1), (2, 3)):
+            ratio = (result["components"][partner]["area"] /
+                     result["components"][primary]["area"])
+            self.assertLessEqual(abs(ratio / expected_ratio - 1), 0.1)
 
     def test_viewer_peak_fit_api(self):
         sys.path.insert(0, str(ROOT / "mcp"))
