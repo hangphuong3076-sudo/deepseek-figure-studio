@@ -85,6 +85,14 @@
     var templates = refs.templates.filter(function (item) { return item.technique === technique; });
     var region = (chart.data.source_info && chart.data.source_info.block &&
       chart.data.source_info.block.label) || chartEl.name || "";
+    var sourceInfo = chart.data.source_info || {};
+    var confirmedElements = sourceInfo.elements &&
+      Array.isArray(sourceInfo.elements.confirmed) ? sourceInfo.elements.confirmed : [];
+    var confirmedCategories = sourceInfo.elements && sourceInfo.elements.categories || {};
+    var elementLineTable = global.FigPresets &&
+      typeof FigPresets.xpsElementLines === "function"
+      ? FigPresets.xpsElementLines() : null;
+    var lineElements = elementLineTable && elementLineTable.elements || {};
     var MANUAL_TEMPLATE = "__manual__";
     function normalizeRegion(value) {
       return String(value || "").toLowerCase().replace(/\s+/g, "")
@@ -107,6 +115,14 @@
         return region && new RegExp(item.id.indexOf("raman") === 0 ? "raman" :
           item.id.split("-")[1], "i").test(region);
       });
+    if (isC1s && confirmedElements.length) {
+      var preferredId = confirmedElements.indexOf("Ru") >= 0 ? "xps-ru3d-c1s" :
+        (confirmedElements.indexOf("F") >= 0 ? "xps-c1s-fluorinated" :
+        (confirmedElements.some(function (symbol) {
+          return confirmedCategories[symbol] === "metal";
+        }) ? "xps-c1s-carbon-metal" : "xps-c1s-carbon"));
+      suggested = templates.find(function (item) { return item.id === preferredId; }) || suggested;
+    }
     var body = node("div", { className: "peak-fit-layout", "data-testid": "peak-fit-dialog" });
     var controls = node("div", { className: "peak-fit-controls" });
     var right = node("div", { className: "peak-fit-right" });
@@ -142,6 +158,9 @@
     if (suggested) templateSelect.value = suggested.id;
     else if (technique === "xps") templateSelect.value = MANUAL_TEMPLATE;
     var material = node("input", { type: "text", placeholder: "材料描述（可选）" });
+    var elementRecommendation = isC1s && confirmedElements.length
+      ? node("div", { className: "peak-fit-element-recommendation",
+        text: "按人工确认的元素（" + confirmedElements.join("、") + "）推荐" }) : null;
     var chargeSelect = node("select", { "data-testid": "peak-fit-charge" });
     var chargeSource = node("select", { "data-testid": "peak-fit-charge-source" });
     var chargeOn = node("input", { type: "checkbox", "data-testid": "peak-fit-charge-on" });
@@ -178,7 +197,6 @@
     var aiController = null;
     var rawWindowMin = Math.min.apply(null, table.x);
     var rawWindowMax = Math.max.apply(null, table.x);
-    var sourceInfo = chart.data.source_info || {};
     var sourceInstrument = sourceInfo.instrument || {};
     var currentCorrection = sourceInstrument.charge_correction || null;
     var sourceSha = String(sourceInfo.sha256 || chart.data.raw_source_sha256 || "")
@@ -230,13 +248,43 @@
     var windowLabel = technique === "xps" ? "能量窗口 (eV)" : "拉曼位移窗口 (cm⁻¹)";
     var windowNotice = node("div", { className: "peak-fit-window-notice",
       "data-testid": "peak-fit-window-notice" });
+    var overlapNotice = node("div", {
+      className: "peak-fit-window-notice", "data-testid": "peak-fit-overlap-notice"
+    });
+    function updateOverlapWarnings() {
+      overlapNotice.textContent = "";
+      if (technique !== "xps") return;
+      var lineTable = lineElements;
+      var ownSymbols = [], regionPattern = /([A-Z][a-z]?)\s*\d[spdf]/ig;
+      var regionMatch;
+      while ((regionMatch = regionPattern.exec(String(region)))) {
+        var own = Object.keys(lineTable).find(function (symbol) {
+          return symbol.toLowerCase() === regionMatch[1].toLowerCase();
+        });
+        if (own && ownSymbols.indexOf(own) < 0) ownSymbols.push(own);
+      }
+      var lo = Math.min(Number(windowInputs[0].value), Number(windowInputs[1].value)) - 3;
+      var hi = Math.max(Number(windowInputs[0].value), Number(windowInputs[1].value)) + 3;
+      var warnings = [];
+      confirmedElements.forEach(function (symbol) {
+        if (ownSymbols.indexOf(symbol) >= 0 || !lineTable[symbol]) return;
+        lineTable[symbol].lines.forEach(function (line) {
+          if (line.be_eV >= lo && line.be_eV <= hi) {
+            warnings.push(symbol + " " + line.line + "（元素态参考 " +
+              Number(line.be_eV).toFixed(1) +
+              " eV，化合物中会有几 eV 化学位移）可能落在当前窗口内");
+          }
+        });
+      });
+      overlapNotice.textContent = warnings.join("；");
+    }
 
     controls.appendChild(node("h3", { text: "拟合设置" }));
     var windowSection = node("details", { className: "peak-fit-section" });
     windowSection.open = true;
     windowSection.append(node("summary", { text: "窗口与背景" }),
       field(windowLabel, node("span", {}, windowInputs)),
-      windowNotice,
+      windowNotice, overlapNotice,
       field("背景", bg), field("端点平均点数", nPoints));
     controls.appendChild(windowSection);
     if (technique === "xps") {
@@ -272,7 +320,9 @@
     aiCancel.disabled = true;
     var templateNote = node("div", { className: "peak-fit-template-note",
       "data-testid": "peak-fit-template-note" });
-    templateSection.append(field("参考模板", templateSelect), field("材料描述", material),
+    templateSection.append(field("参考模板", templateSelect));
+    if (elementRecommendation) templateSection.append(elementRecommendation);
+    templateSection.append(field("材料描述", material),
       node("div", { className: "peak-fit-row" }, [
         aiButton, aiCancel,
         node("button", { type: "button", className: "ui-btn", text: "添加组分",
@@ -318,6 +368,7 @@
       } else windowNotice.textContent = "";
       windowInputs[0].value = lo.toFixed(2);
       windowInputs[1].value = hi.toFixed(2);
+      updateOverlapWarnings();
     }
     function requestedChargeDelta() {
       if (isC1s) return chargeOn.checked
@@ -510,8 +561,13 @@
         draw();
         return;
       }
+      var optionalComponents = confirmedElements.indexOf("K") >= 0
+        ? (template.components || []).filter(function (item) {
+          return item.optional === true && /^K\s+2p/i.test(item.label || "");
+        }).map(function (item) { return item.label; }) : [];
       var proposal = global.FigAI.templatePeakProposal(template,
-        templateWindow || [Number(windowInputs[0].value), Number(windowInputs[1].value)]);
+        templateWindow || [Number(windowInputs[0].value), Number(windowInputs[1].value)],
+        { includeOptional: optionalComponents });
       constraintRules = proposal.constraints || [];
       components = proposal.components.map(function (item) {
         return Object.assign({}, item, { height: initialHeight(item.center),
@@ -1280,6 +1336,7 @@
     windowInputs.forEach(function (input) {
       input.addEventListener("change", function () {
         manualWindow = true;
+        updateOverlapWarnings();
         if (!manualChargeMeasured && chargeOn.checked) {
           var peak = movingMaxima(table.x, table.y,
             Number(windowInputs[0].value) - activeDelta,
@@ -1312,8 +1369,13 @@
       aiButton.disabled = true;
       aiCancel.disabled = !aiController;
       status.textContent = "AI 正在分析峰形与参考范围…";
+      var materialDescription = material.value.trim();
+      if (confirmedElements.length) {
+        materialDescription = "样品元素（人工确认）：" + confirmedElements.join("、") +
+          (materialDescription ? "；" + materialDescription : "");
+      }
       global.FigAI.requestPeakProposal({ technique: technique, region: region,
-        material_description: material.value, data_summary: summary,
+        material_description: materialDescription, data_summary: summary,
         acquisition: (chart.data.source_info || {}).acquisition || {},
         templateId: selected && selected.id, references: refs,
         signal: aiController && aiController.signal

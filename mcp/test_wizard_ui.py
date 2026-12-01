@@ -1859,7 +1859,7 @@ class WizardUITest(unittest.TestCase):
               return chart.id;
             }""")
 
-            def set_region(region, lo, hi):
+            def set_region(region, lo, hi, elements=None):
                 page.evaluate("""args => {
                   const chart = App.doc.elements.find(el => el && el.id === args.id);
                   const points = 401;
@@ -1876,8 +1876,9 @@ class WizardUITest(unittest.TestCase):
                       columns: ['Binding energy (eV)', 'Intensity (counts)'],
                       rows: rows
                     },
-                    source_info: {block: {label: args.region},
-                      instrument: {technique: 'xps'}}
+                    source_info: Object.assign({
+                      block: {label: args.region}, instrument: {technique: 'xps'}
+                    }, args.elements ? {elements: args.elements} : {})
                   };
                   chart.chart.mapping = {x: 'Binding energy (eV)',
                     y: 'Intensity (counts)'};
@@ -1886,7 +1887,8 @@ class WizardUITest(unittest.TestCase):
                   chart.chart.characterization = Object.assign(
                     {}, chart.chart.characterization || {},
                     {technique: 'xps', x_reverse: true});
-                }""", {"id": chart_id, "region": region, "lo": lo, "hi": hi})
+                }""", {"id": chart_id, "region": region, "lo": lo, "hi": hi,
+                       "elements": elements})
 
             def mouse_click(locator):
                 target = page.locator(locator)
@@ -1897,8 +1899,8 @@ class WizardUITest(unittest.TestCase):
                 page.mouse.click(box["x"] + box["width"] / 2,
                                  box["y"] + box["height"] / 2)
 
-            def open_fit(region, lo, hi):
-                set_region(region, lo, hi)
+            def open_fit(region, lo, hi, elements=None):
+                set_region(region, lo, hi, elements)
                 mouse_click("#tab-layers")
                 mouse_click('.layer-row[data-id="%s"]' % chart_id)
                 mouse_click("#tab-props")
@@ -1945,11 +1947,93 @@ class WizardUITest(unittest.TestCase):
             page.wait_for_selector('[data-testid="peak-fit-dialog"]',
                                    state="detached", timeout=5000)
 
-            template = open_fit("C1s", 280, 296)
-            self.assertEqual(template.input_value(), "xps-c1s-carbon")
+            template = open_fit("C 1s", 280, 300, {
+                "schema": "xps-elements/1", "confirmed": ["K"],
+                "categories": {"K": "metal"}
+            })
+            state = page.evaluate("""id => {
+              const chart = App.doc.elements.find(el => el && el.id === id).chart;
+              return {region: chart.data.source_info.block.label,
+                technique: chart.characterization.technique,
+                elements: chart.data.source_info.elements};
+            }""", chart_id)
+            self.assertEqual(state["elements"]["categories"]["K"], "metal")
+            self.assertEqual(template.input_value(), "xps-c1s-carbon-metal", state)
+            self.assertIn("按人工确认的元素（K）推荐",
+                          page.locator(".peak-fit-element-recommendation").inner_text())
+            component_labels = page.locator(
+                '.peak-fit-component-row input[aria-label="组分名称"]'
+            ).evaluate_all("(inputs) => inputs.map(input => input.value)")
+            self.assertTrue(any("K 2p" in label for label in component_labels),
+                            component_labels)
+            overlap = page.locator(
+                '[data-testid="peak-fit-overlap-notice"]').inner_text()
+            self.assertIn("K 2p3/2", overlap)
+            self.assertIn("元素态参考 294.6 eV", overlap)
+            self.assertIn("化合物中会有几 eV 化学位移", overlap)
+            page.evaluate("""() => {
+              FigAI.requestPeakProposal = options => {
+                window.__peakProposalRequest = options;
+                return Promise.resolve({background: 'shirley',
+                  window: options.data_summary.window, components: [],
+                  constraints: [], cautions: []});
+              };
+            }""")
+            page.locator('[data-testid="peak-fit-ai"]').click()
+            page.wait_for_function("window.__peakProposalRequest")
+            ai_request = page.evaluate("window.__peakProposalRequest")
+            self.assertTrue(ai_request["material_description"].startswith(
+                "样品元素（人工确认）：K"))
             mouse_click(".peak-fit-modal .ui-modal-close")
             page.wait_for_selector('[data-testid="peak-fit-dialog"]',
                                    state="detached", timeout=5000)
+        finally:
+            page.context.close()
+
+    def test_38_specs_xps_element_review_records_confirmation_provenance(self):
+        path = ROOT / "docs" / "optimization" / "instruments" / "fixtures" / "xps_eds" / \
+            "specs_sle_16086027_RRGV13_fresh.sle"
+        if not path.is_file():
+            self.skipTest("缺少 SPECS SLE 样本")
+        page = self.open_page(1280, 900)
+        try:
+            open_statuses = []
+            page.on("response", lambda response: open_statuses.append(response.status)
+                    if "/api/instrument/open" in response.url else None)
+            self._open_instrument(page, path)
+            self.assertTrue(open_statuses and open_statuses[-1] == 200, open_statuses)
+            panel = page.locator('[data-xps-elements="1"]')
+            self.assertTrue(panel.is_visible(), page.locator(
+                '.dw-step[data-step="instrument"]').inner_text() +
+                "\n" + page.locator("#toast-root").inner_text())
+            self.assertIn("元素核验", panel.inner_text())
+            shots = Path(tempfile.gettempdir()) / "fig_e2e"
+            shots.mkdir(parents=True, exist_ok=True)
+            panel.scroll_into_view_if_needed()
+            page.screenshot(path=str(shots / "xps_element_review_specs.png"), full_page=True)
+
+            ti = panel.locator('[data-xps-element="Ti"]')
+            self.assertTrue(ti.is_checked())
+            ti.uncheck()
+            panel.locator('[data-xps-element-add-input]').fill("K")
+            panel.locator('[data-xps-element-add]').click()
+            self.assertIn("人工新增：K", panel.locator(
+                '[data-xps-element-diff]').inner_text())
+            self.assertIn("人工去除：Ti", panel.locator(
+                '[data-xps-element-diff]').inner_text())
+
+            self._finish_instrument(page)
+            charts = page.evaluate("""() => App.doc.elements.filter(el =>
+              el && el.type === 'chart' && el.chart.data.source_info &&
+              el.chart.data.source_info.elements).map(el => el.chart.data.source_info.elements)""")
+            self.assertTrue(charts)
+            for elements in charts:
+                self.assertEqual(elements["schema"], "xps-elements/1")
+                self.assertIn("K", elements["confirmed"])
+                self.assertEqual(elements["categories"]["K"], "metal")
+                self.assertNotIn("Ti", elements["confirmed"])
+                self.assertIn("K", elements["added"])
+                self.assertIn("Ti", elements["removed"])
         finally:
             page.context.close()
 

@@ -1071,6 +1071,8 @@
                   blockProv.blocks = [{ id: block.id, label: block.label }];
                   blockProv.block_id = block.id;
                   blockProv.block_label = block.label;
+                  var blockElements = xpsElementsForCommit(flow, ctx.confirmedElements);
+                  if (blockElements) blockProv.elements = blockElements;
                   attachSourceInfo(built.elements, provenanceForCommit(blockProv, blockCtx));
                   return built;
                 });
@@ -1082,6 +1084,8 @@
               } else {
                 buildResult = buildDraftShared(templateId, mapping, canvasChoice, title, ctx);
                 commitProv = provenanceForCommit(flow.sourceInfo, ctx);
+                var confirmedElements = xpsElementsForCommit(flow, ctx.confirmedElements);
+                if (confirmedElements) commitProv.elements = confirmedElements;
                 attachSourceInfo(buildResult.elements, commitProv);
                 ops = (buildResult._canvasOps || []).concat(
                   buildTableOps(buildResult, filename, templateId, null, wizardOpts.notePrefix));
@@ -1342,7 +1346,42 @@
     return out;
   }
 
-  function makeInstrumentFlow(dataset, detection, blocks) {
+  function xpsElementsForCommit(flow, confirmed) {
+    var detection = flow.elements;
+    if (!detection || detection.schema !== 'xps-elements/1') return null;
+    var table = global.FigPresets &&
+      typeof FigPresets.xpsElementLines === 'function'
+      ? FigPresets.xpsElementLines() : null;
+    var detected = (detection.elements || []).map(function (item) {
+      return { symbol: item.symbol, confidence: item.confidence,
+        auto_checked: item.auto_checked === true };
+    });
+    var automatic = detected.filter(function (item) {
+      return item.auto_checked;
+    }).map(function (item) { return item.symbol; });
+    confirmed = Array.from(new Set(confirmed || []));
+    var categories = {};
+    confirmed.forEach(function (symbol) {
+      var found = (detection.elements || []).find(function (item) {
+        return item.symbol === symbol;
+      });
+      var record = table && table.elements && table.elements[symbol];
+      var category = (found && found.category) || (record && record.category);
+      if (category) categories[symbol] = category;
+    });
+    return {
+      schema: detection.schema,
+      detected: detected,
+      confirmed: confirmed,
+      added: confirmed.filter(function (symbol) { return automatic.indexOf(symbol) < 0; }),
+      removed: automatic.filter(function (symbol) { return confirmed.indexOf(symbol) < 0; }),
+      categories: categories,
+      charge_shift_eV: detection.charge_shift_eV,
+      survey_block: detection.survey_block
+    };
+  }
+
+  function makeInstrumentFlow(dataset, detection, blocks, elements) {
     var info = dataset.technique_info || {};
     var defaultSelection = blocks.map(function (block) { return block.id; });
     if (dataset.format_id === 'bruker_opus') {
@@ -1523,6 +1562,7 @@
     return {
       dataset: dataset,
       detection: detection || [],
+      elements: elements || null,
       blocks: blocks,
       techniqueInfo: info,
       defaultMode: defaultMode,
@@ -1540,7 +1580,8 @@
     setReadingStatus(file.name, true);
     return postInstrumentOpen(file, detection.format_id).then(function (result) {
       var blocks = instrumentTables(result);
-      var flow = makeInstrumentFlow(result.dataset, result.detection || [detection], blocks);
+      var flow = makeInstrumentFlow(
+        result.dataset, result.detection || [detection], blocks, result.elements);
       if (!flow.recommendations.length) {
         throw new Error('该技术没有可用的图表模板');
       }

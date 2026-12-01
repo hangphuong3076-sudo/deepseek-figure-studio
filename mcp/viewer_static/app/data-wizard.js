@@ -540,8 +540,17 @@
         placeIn: placeInChoice(),
         axesExtra: axesExtraForCreate(),  // R4-HB：右轴配置透传给 buildDraft
         instrumentMode: instrumentMode,
-        instrumentSelection: instrumentSelection.slice()
+        instrumentSelection: instrumentSelection.slice(),
+        confirmedElements: selectedXpsElements()
       };
+    }
+
+    function selectedXpsElements() {
+      if (!instrumentFlow || !instrumentStep ||
+          instrumentFlow.dataset.technique !== 'xps') return [];
+      return Array.prototype.map.call(
+        instrumentStep.querySelectorAll('[data-xps-element]:checked'),
+        function (input) { return input.getAttribute('data-xps-element'); });
     }
 
     // R4-HB：右轴系列 → opts.axes.y2；无右轴系列或全在右轴时返回 null
@@ -2048,8 +2057,16 @@
       }
       var paramRows = Object.keys(acquisition).map(function (key) {
         var param = acquisition[key];
-        return [key, param && param.value !== undefined ? param.value : param,
-          param && param.unit ? param.unit : ''];
+        var value = param && param.value !== undefined ? param.value : param;
+        if (Array.isArray(value) && value.some(function (item) { return item && typeof item === 'object'; })) {
+          value = value.length + ' 项：' + value.map(function (item) {
+            return item && typeof item === 'object'
+              ? (item.name || item.label || item.region || item.id || JSON.stringify(item)) : item;
+          }).join('、');
+        } else if (value && typeof value === 'object') {
+          value = JSON.stringify(value);
+        }
+        return [key, value, param && param.unit ? param.unit : ''];
       });
       if (paramRows.length) {
         step.appendChild(h('div', { 'class': 'dw-h', text: '采集参数' }));
@@ -2084,6 +2101,151 @@
         });
         step.appendChild(reasons);
       }
+
+      function renderXpsElements() {
+        var detection = instrumentFlow.elements;
+        if (dataset.technique !== 'xps' || !detection ||
+            detection.schema !== 'xps-elements/1') return;
+        var section = h('section', {
+          'class': 'dw-xps-element-review',
+          'data-xps-elements': '1',
+          style: 'border:1px solid #ccd7e3;border-radius:6px;padding:8px;margin:8px 0'
+        });
+        section.appendChild(h('div', { 'class': 'dw-h', text: '元素核验' }));
+        section.appendChild(h('div', {
+          'class': 'dw-note',
+          text: '自动检出仅供参考；勾选的元素才会用于后续图表与分峰推荐。'
+        }));
+        section.appendChild(h('div', {
+          'data-xps-element-charge': '1',
+          text: '全谱荷电位移 Δ = ' +
+            Number(detection.charge_shift_eV || 0).toFixed(2) + ' eV'
+        }));
+        (detection.warnings || []).forEach(function (warning) {
+          section.appendChild(h('div', {
+            'class': 'dw-note', text: '警告：' + warning
+          }));
+        });
+        var list = h('div', {
+          'data-xps-element-list': '1',
+          style: 'display:flex;flex-wrap:wrap;gap:5px;margin:6px 0'
+        });
+        var confidenceText = {
+          region: '区域名', high: '全谱多线吻合',
+          medium: '全谱单线', candidate: '可能'
+        };
+        var detected = detection.elements || [];
+        function evidenceText(item) {
+          return (item.evidence || []).map(function (evidence) {
+            if (evidence.kind === 'region') return '区域名：' + evidence.block;
+            return evidence.line + ' 观测 ' + Number(evidence.observed_eV).toFixed(1) +
+              ' eV（参考 ' + Number(evidence.expected_eV).toFixed(1) +
+              '，位移 ' + Number(evidence.shift_eV).toFixed(1) + ' eV）';
+          }).concat(item.notes || []).join('；');
+        }
+        function addChip(item, manual) {
+          var metal = item.category === 'metal';
+          var chip = h('div', {
+            'class': 'dw-xps-element-chip' + (metal ? ' dw-xps-element-metal' : ''),
+            style: 'display:inline-flex;align-items:center;gap:4px;border:1px solid ' +
+              (metal ? '#c58a24' : '#cbd3dc') + ';border-radius:14px;padding:3px 7px;' +
+              (metal ? 'background:#fff6df' : 'background:#fff')
+          });
+          var choice = h('label', {
+            style: 'display:inline-flex;align-items:center;gap:4px'
+          });
+          var checkbox = h('input', {
+            type: 'checkbox', checked: manual || item.auto_checked,
+            'data-xps-element': item.symbol
+          });
+          choice.appendChild(checkbox);
+          choice.appendChild(h('strong', { text: item.symbol }));
+          choice.appendChild(h('span', { text: metal ? '金属' : '非金属' }));
+          choice.appendChild(h('span', {
+            'class': 'dw-xps-element-confidence',
+            text: manual ? '人工新增' : (confidenceText[item.confidence] || '可能'),
+            title: evidenceText(item)
+          }));
+          chip.appendChild(choice);
+          if (item.evidence && item.evidence.length || item.notes && item.notes.length) {
+            var details = h('details', { 'class': 'dw-xps-element-evidence' });
+            details.appendChild(h('summary', { text: '证据' }));
+            details.appendChild(h('div', { text: evidenceText(item) }));
+            chip.appendChild(details);
+          }
+          list.appendChild(chip);
+        }
+        detected.forEach(function (item) { addChip(item, false); });
+        section.appendChild(list);
+        var addRow = h('div', {
+          style: 'display:flex;align-items:center;gap:6px;margin:5px 0'
+        });
+        var addInput = h('input', {
+          type: 'text', placeholder: '元素符号，如 K',
+          'data-xps-element-add-input': '1',
+          style: 'width:110px'
+        });
+        var addButton = h('button', {
+          type: 'button', text: '添加元素', 'data-xps-element-add': '1'
+        });
+        var addStatus = h('span', {
+          'data-xps-element-add-status': '1', 'aria-live': 'polite'
+        });
+        addRow.appendChild(addInput);
+        addRow.appendChild(addButton);
+        addRow.appendChild(addStatus);
+        section.appendChild(addRow);
+        var diff = h('div', {
+          'data-xps-element-diff': '1', 'aria-live': 'polite'
+        });
+        section.appendChild(diff);
+        function renderDiff() {
+          var auto = detected.filter(function (item) {
+            return item.auto_checked;
+          }).map(function (item) { return item.symbol; });
+          var confirmed = Array.prototype.map.call(
+            section.querySelectorAll('[data-xps-element]:checked'),
+            function (input) { return input.getAttribute('data-xps-element'); });
+          var added = confirmed.filter(function (symbol) { return auto.indexOf(symbol) < 0; });
+          var removed = auto.filter(function (symbol) { return confirmed.indexOf(symbol) < 0; });
+          var same = confirmed.filter(function (symbol) { return auto.indexOf(symbol) >= 0; });
+          diff.textContent = '自动检出 ' + auto.length + ' 个，人工确认 ' +
+            confirmed.length + ' 个：一致 ' + same.length + ' 个；人工新增：' +
+            (added.join('、') || '无') + '；人工去除：' + (removed.join('、') || '无');
+        }
+        section.addEventListener('change', function (event) {
+          if (event.target && event.target.hasAttribute('data-xps-element')) renderDiff();
+        });
+        addButton.addEventListener('click', function () {
+          var lineTable = global.FigPresets &&
+            typeof FigPresets.xpsElementLines === 'function'
+            ? FigPresets.xpsElementLines() : null;
+          var table = lineTable && lineTable.elements;
+          var raw = addInput.value.trim();
+          var symbol = raw.slice(0, 1).toUpperCase() + raw.slice(1).toLowerCase();
+          var element = table && table[symbol];
+          if (!/^[A-Z][a-z]?$/.test(symbol) || !element) {
+            addStatus.textContent = '请输入谱线表中的元素符号';
+            return;
+          }
+          var existing = Array.prototype.find.call(
+            section.querySelectorAll('[data-xps-element]'),
+            function (input) { return input.getAttribute('data-xps-element') === symbol; });
+          if (existing) {
+            existing.checked = true;
+          } else {
+            addChip({ symbol: symbol, category: element.category,
+              confidence: 'candidate', auto_checked: false, evidence: [],
+              notes: ['人工新增'] }, true);
+          }
+          addInput.value = '';
+          addStatus.textContent = '';
+          renderDiff();
+        });
+        renderDiff();
+        step.appendChild(section);
+      }
+      renderXpsElements();
 
       step.appendChild(h('div', { 'class': 'dw-h', text: '数据区块与预览' }));
       var blocksHost = h('div', { 'data-instrument-blocks': '1' });
@@ -2367,7 +2529,8 @@
           mode: (instrumentStep.querySelector('input[name="instrument-layout"]:checked') || {}).value,
           blocks: Array.prototype.map.call(selected, function (input) {
             return input.getAttribute('data-instrument-block');
-          })
+          }),
+          elements: selectedXpsElements()
         };
       }
       return sortDeep({

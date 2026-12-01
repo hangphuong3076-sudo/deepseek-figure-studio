@@ -1531,13 +1531,17 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 block_ids = [value for value in block_ids.split(",") if value]
             candidates = INSTRUMENTS.detect(file_name, raw[:65536], len(raw))
             dataset = INSTRUMENTS.read(raw, file_name, format_id=format_id)
-            self._send_json({
+            result = {
                 "ok": True,
                 "detection": candidates,
                 "dataset": INSTRUMENTS.summarize(dataset),
                 "table": INSTRUMENTS.to_table(
                     dataset, block_ids=block_ids, layout=layout),
-            })
+            }
+            elements = INSTRUMENTS.detect_elements(dataset)
+            if elements is not None:
+                result["elements"] = elements
+            self._send_json(result)
             return
         body = self._read_json_body(max_bytes=MAX_INSTRUMENT_JSON_BYTES)
         if not isinstance(body, dict):

@@ -214,13 +214,28 @@ class PeakFitTests(unittest.TestCase):
                 if component.get("evidence") is not None:
                     self.assertIn(component["evidence"], evidence_types,
                                   (item["id"], component["label"]))
+                if isinstance(component.get("doublet"), dict):
+                    doublet = component["doublet"]
+                    ratio = doublet.get("area_ratio")
+                    self.assertEqual(len(ratio), 2, (item["id"], component["label"]))
+                    self.assertTrue(all(value > 0 for value in ratio),
+                                    (item["id"], component["label"]))
+                    self.assertGreater(doublet.get("splitting_eV", 0), 0,
+                                       (item["id"], component["label"]))
+                elif component.get("doublet") is True:
+                    self.assertTrue(item.get("doublet"),
+                                    (item["id"], component["label"]))
                 centers = component[center_key]
                 self.assertGreaterEqual(centers[0], window[0],
                                         (item["id"], component["label"]))
                 self.assertLessEqual(centers[1], window[1],
                                      (item["id"], component["label"]))
-            doublet = item.get("doublet")
-            if doublet:
+            if item.get("doublet"):
+                self.assertIsInstance(item["doublet"], dict, item["id"])
+            doublets = ([item["doublet"]] if isinstance(item.get("doublet"), dict) else [])
+            doublets.extend(component["doublet"] for component in components
+                            if isinstance(component.get("doublet"), dict))
+            for doublet in doublets:
                 ratio = doublet.get("area_ratio")
                 self.assertIsInstance(ratio, list, item["id"])
                 self.assertEqual(len(ratio), 2, item["id"])

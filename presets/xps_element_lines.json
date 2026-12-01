@@ -1,0 +1,1499 @@
+{
+ "schema": "xps-element-lines/1",
+ "excitation": "Al Kα 1486.6 eV；只收录结合能 10–1400 eV 的谱线",
+ "source": "芯能级结合能取自 X-ray Data Booklet 表 1-1（G. P. Williams，LBNL，元素态、相对费米能级），经 xraydb 4.6.2（MIT 许可）的 xray_levels 表读取。https://xdb.lbl.gov/Section1/Table_1-1.pdf",
+ "overrides": "N 1s、O 1s、F 1s 在原表中为气相值（409.9/543.1/696.7 eV），改为常见固体值 400.0/531.0/685.0 eV；C 1s 改为外来碳 284.8 eV（与荷电校正基准一致）。依据：Thermo Fisher XPS 元素参考页。",
+ "notes": "主谱线按常规选取：Z≤12 用 1s，Z 13–32 用 2p3/2，Z 33–61 用 3d5/2，Z 62–71 用 4d，Z≥72 用 4f7/2。partner 为自旋轨道双峰的另一支（间距 <2 eV 时不单列，<1 eV 时合并）；secondary 为同元素另一条较强谱线，用于交叉确认。化合物相对元素态的化学位移通常为 −3 至 +6 eV。",
+ "auger_al_ka": [
+  {
+   "label": "O KLL",
+   "be_eV": [
+    970,
+    985
+   ]
+  },
+  {
+   "label": "C KLL",
+   "be_eV": [
+    1210,
+    1230
+   ]
+  },
+  {
+   "label": "N KLL",
+   "be_eV": [
+    1100,
+    1115
+   ]
+  },
+  {
+   "label": "F KLL",
+   "be_eV": [
+    825,
+    840
+   ]
+  },
+  {
+   "label": "Na KLL",
+   "be_eV": [
+    490,
+    500
+   ]
+  }
+ ],
+ "auger_note": "俄歇峰位置按动能约 O 510、C 263–272、N 379、F 656、Na 990 eV 换算为 Al Kα 下的表观结合能，只用于提示“可能是俄歇峰”，不参与元素判定。",
+ "nondiagnostic_bands": [
+  {
+   "label": "O 2s / 价带区",
+   "be_eV": [
+    0,
+    30
+   ]
+  }
+ ],
+ "nondiagnostic_note": "0–30 eV 内的峰（O 2s、价带）不作为元素主线证据，例如 Ta/Hf 4f 需由 4d 等其他谱线支持。",
+ "elements": {
+  "Li": {
+   "z": 3,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "1s",
+     "be_eV": 54.7,
+     "role": "main"
+    }
+   ]
+  },
+  "Be": {
+   "z": 4,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "1s",
+     "be_eV": 111.5,
+     "role": "main"
+    }
+   ]
+  },
+  "B": {
+   "z": 5,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "1s",
+     "be_eV": 188.0,
+     "role": "main"
+    }
+   ]
+  },
+  "C": {
+   "z": 6,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "1s",
+     "be_eV": 284.8,
+     "role": "main"
+    }
+   ]
+  },
+  "N": {
+   "z": 7,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "1s",
+     "be_eV": 400.0,
+     "role": "main"
+    }
+   ]
+  },
+  "O": {
+   "z": 8,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "1s",
+     "be_eV": 531.0,
+     "role": "main"
+    }
+   ]
+  },
+  "F": {
+   "z": 9,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "1s",
+     "be_eV": 685.0,
+     "role": "main"
+    }
+   ]
+  },
+  "Na": {
+   "z": 11,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "1s",
+     "be_eV": 1070.8,
+     "role": "main"
+    },
+    {
+     "line": "2s",
+     "be_eV": 63.5,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Mg": {
+   "z": 12,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "1s",
+     "be_eV": 1303.0,
+     "role": "main"
+    },
+    {
+     "line": "2s",
+     "be_eV": 88.6,
+     "role": "secondary"
+    },
+    {
+     "line": "2p3/2",
+     "be_eV": 49.21,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Al": {
+   "z": 13,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p",
+     "be_eV": 72.5,
+     "role": "main"
+    },
+    {
+     "line": "2s",
+     "be_eV": 117.8,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Si": {
+   "z": 14,
+   "category": "metalloid",
+   "lines": [
+    {
+     "line": "2p",
+     "be_eV": 99.2,
+     "role": "main"
+    },
+    {
+     "line": "2s",
+     "be_eV": 149.7,
+     "role": "secondary"
+    }
+   ]
+  },
+  "P": {
+   "z": 15,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 135.0,
+     "role": "main"
+    },
+    {
+     "line": "2s",
+     "be_eV": 189.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "S": {
+   "z": 16,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 162.5,
+     "role": "main"
+    },
+    {
+     "line": "2s",
+     "be_eV": 230.9,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Cl": {
+   "z": 17,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 200.0,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 202.0,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 270.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "K": {
+   "z": 19,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 294.6,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 297.3,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 378.6,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ca": {
+   "z": 20,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 346.2,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 349.7,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 438.4,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Sc": {
+   "z": 21,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 398.7,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 403.6,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 498.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ti": {
+   "z": 22,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 453.8,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 460.2,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 560.9,
+     "role": "secondary"
+    }
+   ]
+  },
+  "V": {
+   "z": 23,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 512.1,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 519.8,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 626.7,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Cr": {
+   "z": 24,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 574.1,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 583.8,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 696.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Mn": {
+   "z": 25,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 638.7,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 649.9,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 769.1,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Fe": {
+   "z": 26,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 706.8,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 719.9,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 844.6,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Co": {
+   "z": 27,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 778.1,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 793.2,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 925.1,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ni": {
+   "z": 28,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 852.7,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 870.0,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 1008.6,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Cu": {
+   "z": 29,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 932.7,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 952.3,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 1096.7,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Zn": {
+   "z": 30,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 1021.8,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 1044.9,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 1196.2,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ga": {
+   "z": 31,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 1116.4,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 1143.2,
+     "role": "partner"
+    },
+    {
+     "line": "2s",
+     "be_eV": 1299.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ge": {
+   "z": 32,
+   "category": "metalloid",
+   "lines": [
+    {
+     "line": "2p3/2",
+     "be_eV": 1217.0,
+     "role": "main"
+    },
+    {
+     "line": "2p1/2",
+     "be_eV": 1248.1,
+     "role": "partner"
+    }
+   ]
+  },
+  "As": {
+   "z": 33,
+   "category": "metalloid",
+   "lines": [
+    {
+     "line": "3d",
+     "be_eV": 41.7,
+     "role": "main"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 141.2,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Se": {
+   "z": 34,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "3d",
+     "be_eV": 54.6,
+     "role": "main"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 160.7,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Br": {
+   "z": 35,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 69.0,
+     "role": "main"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 182.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Rb": {
+   "z": 37,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 112.0,
+     "role": "main"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 239.1,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Sr": {
+   "z": 38,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 134.2,
+     "role": "main"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 270.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Y": {
+   "z": 39,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 155.8,
+     "role": "main"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 298.8,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Zr": {
+   "z": 40,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 178.8,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 181.1,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 329.8,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Nb": {
+   "z": 41,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 202.3,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 205.0,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 360.6,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Mo": {
+   "z": 42,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 227.9,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 231.1,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 394.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ru": {
+   "z": 44,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 280.0,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 284.2,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 461.5,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Rh": {
+   "z": 45,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 307.2,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 311.9,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 496.5,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Pd": {
+   "z": 46,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 335.2,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 340.5,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 532.3,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ag": {
+   "z": 47,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 368.3,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 374.0,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 573.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Cd": {
+   "z": 48,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 405.2,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 411.9,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 618.4,
+     "role": "secondary"
+    }
+   ]
+  },
+  "In": {
+   "z": 49,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 443.9,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 451.4,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 665.3,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Sn": {
+   "z": 50,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 484.9,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 493.2,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 714.6,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Sb": {
+   "z": 51,
+   "category": "metalloid",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 528.2,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 537.5,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 766.4,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Te": {
+   "z": 52,
+   "category": "metalloid",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 573.0,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 583.4,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 820.8,
+     "role": "secondary"
+    }
+   ]
+  },
+  "I": {
+   "z": 53,
+   "category": "nonmetal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 619.3,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 630.8,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 875.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Cs": {
+   "z": 55,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 726.6,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 740.5,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 1003.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ba": {
+   "z": 56,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 780.5,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 795.7,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 1063.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "La": {
+   "z": 57,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 836.0,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 853.0,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 1128.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ce": {
+   "z": 58,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 883.8,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 902.4,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 1187.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Pr": {
+   "z": 59,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 928.8,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 948.3,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 1242.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Nd": {
+   "z": 60,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "3d5/2",
+     "be_eV": 980.4,
+     "role": "main"
+    },
+    {
+     "line": "3d3/2",
+     "be_eV": 1003.3,
+     "role": "partner"
+    },
+    {
+     "line": "3p3/2",
+     "be_eV": 1297.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Sm": {
+   "z": 62,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4d",
+     "be_eV": 129.0,
+     "role": "main"
+    },
+    {
+     "line": "4p3/2",
+     "be_eV": 247.4,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Eu": {
+   "z": 63,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4d5/2",
+     "be_eV": 127.7,
+     "role": "main"
+    },
+    {
+     "line": "4d3/2",
+     "be_eV": 133.0,
+     "role": "partner"
+    },
+    {
+     "line": "4p3/2",
+     "be_eV": 257.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Gd": {
+   "z": 64,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4d",
+     "be_eV": 142.6,
+     "role": "main"
+    },
+    {
+     "line": "4p3/2",
+     "be_eV": 271.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Tb": {
+   "z": 65,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4d",
+     "be_eV": 150.5,
+     "role": "main"
+    },
+    {
+     "line": "4p3/2",
+     "be_eV": 284.1,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Dy": {
+   "z": 66,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4d",
+     "be_eV": 153.6,
+     "role": "main"
+    },
+    {
+     "line": "4p3/2",
+     "be_eV": 293.2,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ho": {
+   "z": 67,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4d",
+     "be_eV": 160.0,
+     "role": "main"
+    },
+    {
+     "line": "4p3/2",
+     "be_eV": 308.2,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Er": {
+   "z": 68,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4d",
+     "be_eV": 167.6,
+     "role": "main"
+    },
+    {
+     "line": "4p3/2",
+     "be_eV": 320.2,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Tm": {
+   "z": 69,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4d",
+     "be_eV": 175.5,
+     "role": "main"
+    },
+    {
+     "line": "4p3/2",
+     "be_eV": 332.6,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Yb": {
+   "z": 70,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4d5/2",
+     "be_eV": 182.4,
+     "role": "main"
+    },
+    {
+     "line": "4d3/2",
+     "be_eV": 191.2,
+     "role": "partner"
+    },
+    {
+     "line": "4p3/2",
+     "be_eV": 339.7,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Lu": {
+   "z": 71,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4d5/2",
+     "be_eV": 196.3,
+     "role": "main"
+    },
+    {
+     "line": "4d3/2",
+     "be_eV": 206.1,
+     "role": "partner"
+    },
+    {
+     "line": "4p3/2",
+     "be_eV": 359.2,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Hf": {
+   "z": 72,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 14.2,
+     "role": "main"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 211.5,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ta": {
+   "z": 73,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 21.6,
+     "role": "main"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 226.4,
+     "role": "secondary"
+    }
+   ]
+  },
+  "W": {
+   "z": 74,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 31.4,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 33.6,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 243.5,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Re": {
+   "z": 75,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 40.5,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 42.9,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 260.5,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Os": {
+   "z": 76,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 50.7,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 53.4,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 278.5,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Ir": {
+   "z": 77,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 60.8,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 63.8,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 296.3,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Pt": {
+   "z": 78,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 71.2,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 74.5,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 314.6,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Au": {
+   "z": 79,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 83.9,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 87.6,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 335.1,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Hg": {
+   "z": 80,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 99.9,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 104.0,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 358.8,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Tl": {
+   "z": 81,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 117.8,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 122.2,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 385.0,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Pb": {
+   "z": 82,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 136.9,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 141.7,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 412.2,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Bi": {
+   "z": 83,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 157.0,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 162.3,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 440.1,
+     "role": "secondary"
+    }
+   ]
+  },
+  "Th": {
+   "z": 90,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 333.1,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 342.4,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 675.2,
+     "role": "secondary"
+    }
+   ]
+  },
+  "U": {
+   "z": 92,
+   "category": "metal",
+   "lines": [
+    {
+     "line": "4f7/2",
+     "be_eV": 377.4,
+     "role": "main"
+    },
+    {
+     "line": "4f5/2",
+     "be_eV": 388.2,
+     "role": "partner"
+    },
+    {
+     "line": "4d5/2",
+     "be_eV": 736.2,
+     "role": "secondary"
+    }
+   ]
+  }
+ }
+}

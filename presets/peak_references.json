@@ -2226,7 +2226,7 @@
       "title": "C 1s：碳载金属 / 碳化物 / 碳酸盐",
       "window_eV": [
         280,
-        296
+        300
       ],
       "background": "shirley",
       "sources": [
@@ -2382,9 +2382,36 @@
           "sources": [
             "moulder1992"
           ]
+        },
+        {
+          "label": "K 2p（K⁺）",
+          "center_eV": [
+            292.2,
+            293.4
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20"
+          ],
+          "optional": true,
+          "doublet": {
+            "subshell": "p",
+            "splitting_eV": 2.8,
+            "area_ratio": [
+              2,
+              1
+            ]
+          },
+          "notes": "K 2p3/2：常见钾盐 292.2–293.2（KCl 292.7–292.9、KF 292.8、K₂SO₄ 292.9、K₃PO₄ 292.5；K 金属 294.7，仅 1 条）；K 2p1/2 高 2.77–2.8 eV。可与 π–π* 卫星峰混淆（Thermo），建议用 K 2s（约 377–380 eV）佐证"
         }
       ],
-      "notes": "荷电校正：外来碳 284.8 eV（Biesinger 不建议把外来碳定为 284.5；聚合物常用 285.0）。重叠：K 2p3/2 约 292.7–293.2（K 2p1/2 再高 2.8 eV）；含 Ru 时改用 xps-ru3d-c1s 模板。C–B（283.4–285.3，有争议）、C–P（285.1–285.8）与 sp²/sp³ 重叠，不单列组分。"
+      "notes": "荷电校正：外来碳 284.8 eV（Biesinger 不建议把外来碳定为 284.5；聚合物常用 285.0）。含 K 时启用可选的 K 2p 双峰组分（间距 2.8 eV、面积比 2:1）；含 Ru 时改用 xps-ru3d-c1s 模板。C–B（283.4–285.3，有争议）、C–P（285.1–285.8）与 sp²/sp³ 重叠，不单列组分。"
     },
     {
       "id": "xps-p2p-doped",

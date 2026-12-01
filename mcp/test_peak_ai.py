@@ -40,14 +40,17 @@ const offline = FigAI.templatePeakProposal(tpl, [1100, 1800]);
 if (offline.mode !== 'offline' || offline.components.length < 2) throw Error('offline template');
 if (offline.label !== '按参考模板初始化（未用 AI）') throw Error('offline label');
 const xps = FigAI.templatePeakProposal(
-  refs.templates.find(item => item.id === 'xps-s2p-doped-carbon'), [160, 172]);
+  refs.templates.find(item => item.id === 'xps-s2p-doped-carbon'), [160, 172],
+  {includeOptional: ['金属硫化物 S²⁻']});
 if (xps.constraints.length !== 3 || xps.constraints[0].area_ratio !== 0.5) {
   throw Error('doublet template constraints');
 }
 let checkedTemplates = 0;
 refs.templates.filter(item => !item.guidance_only).forEach(template => {
   const proposal = FigAI.templatePeakProposal(
-    template, template.window_eV || template.window_cm1);
+    template, template.window_eV || template.window_cm1,
+    {includeOptional: (template.components || [])
+      .filter(item => item.optional).map(item => item.label)});
   let cursor = 0;
   (template.components || []).forEach(source => {
     const first = proposal.components[cursor++];
@@ -57,13 +60,15 @@ refs.templates.filter(item => !item.guidance_only).forEach(template => {
         first.evidence !== source.evidence) {
       throw Error('component provenance mismatch: ' + template.id + '/' + source.label);
     }
-    if (source.doublet) {
+    const doublet = source.doublet && typeof source.doublet === 'object'
+      ? source.doublet : (source.doublet === true ? template.doublet : null);
+    if (doublet) {
       const partner = proposal.components[cursor++];
       const rule = proposal.constraints.find(item => item.reference === first.id);
-      const ratio = template.doublet.area_ratio;
+      const ratio = doublet.area_ratio;
       if (!partner || !rule ||
-          Math.abs(partner.center - first.center - template.doublet.splitting_eV) > 1e-9 ||
-          rule.splitting_eV !== template.doublet.splitting_eV ||
+          Math.abs(partner.center - first.center - doublet.splitting_eV) > 1e-9 ||
+          rule.splitting_eV !== doublet.splitting_eV ||
           Math.abs(rule.area_ratio - ratio[1] / ratio[0]) > 1e-9) {
         throw Error('doublet constraint mismatch: ' + template.id + '/' + source.label);
       }
@@ -75,6 +80,20 @@ refs.templates.filter(item => !item.guidance_only).forEach(template => {
 if (checkedTemplates !== refs.templates.filter(item => !item.guidance_only).length) {
   throw Error('not all non-guidance templates were tested');
 }
+const metalTemplate = refs.templates.find(item => item.id === 'xps-c1s-carbon-metal');
+if (FigAI.templatePeakProposal(metalTemplate, metalTemplate.window_eV)
+    .components.some(item => item.label.startsWith('K 2p'))) {
+  throw Error('optional K 2p component enabled without confirmation');
+}
+const kComponent = metalTemplate.components.find(item =>
+  item.optional && item.label.startsWith('K 2p'));
+const k = FigAI.templatePeakProposal(metalTemplate, metalTemplate.window_eV,
+  {includeOptional: [kComponent.label]});
+const kMain = k.components.find(item => item.label.includes('K 2p') && item.label.includes('3/2'));
+const kPartner = k.components.find(item => item.label.includes('K 2p') && item.label.includes('1/2'));
+const kRule = k.constraints.find(item => item.reference === kMain.id);
+if (!kPartner || !kRule || Math.abs(kPartner.center - kMain.center - 2.8) > 1e-9 ||
+    Math.abs(kRule.area_ratio - 0.5) > 1e-9) throw Error('component-level K doublet');
 const c1s = FigAI.templatePeakProposal(
   refs.templates.find(item => item.id === 'xps-c1s-carbon'), [282, 294]);
 if (c1s.components[0].shape !== 'split_pseudo_voigt') throw Error('split PV approximation');

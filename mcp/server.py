@@ -1087,12 +1087,16 @@ def tool_figure_open_instrument(args):
     else:
         candidates = INSTRUMENTS.detect_path(path_or_bytes)
     dataset = INSTRUMENTS.read(path_or_bytes, file_name, format_id=format_id)
-    return {
+    result = {
         "ok": True,
         "detection": candidates,
         "dataset": INSTRUMENTS.summarize(dataset),
         "table": INSTRUMENTS.to_table(dataset, block_ids=block_ids, layout=layout),
     }
+    elements = INSTRUMENTS.detect_elements(dataset)
+    if elements is not None:
+        result["elements"] = elements
+    return result
 
 
 def tool_figure_fit_peaks(args):

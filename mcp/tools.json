@@ -185,7 +185,7 @@
     },
     {
       "name": "figure_open_instrument",
-      "description": "读取仪器导出文件并转成可供 figure_create_chart 使用的表格；返回数据集摘要和 {columns:[字符串],rows,source_info}。文件仅在本机读取，不执行宏/脚本；上限 300 MiB。已实现 reader 的 format_id：agilent_chemstation_d、aif_adsorption、andi_cdf、autolab_nova_ascii、autosorb_text、biologic_mpr、biologic_mpt、bruker_brml、bruker_opus、bruker_raw、chi_bin_txt、chi_text_cv、edax_spc、emsa_msa、gamry_dta、horiba_labspec、jcamp_dx、land_text、mettler_stare_text、micromeritics_text、micromeritics_xls、netzsch_text、neware_ndax、neware_text、nicolet_spa、panalytical_xrdml、phi_spe、renishaw_wdf、rigaku_ras、rigaku_rasx、specs_sle、ta_trios_text、thermo_avantage、uvvis_text、vamas；其它检测候选会明确提示尚无 reader，不会猜测读取。",
+      "description": "读取仪器导出文件并转成可供 figure_create_chart 使用的表格；返回数据集摘要和 {columns:[字符串],rows,source_info}。文件仅在本机读取，不执行宏/脚本；上限 300 MiB。XPS 文件会额外返回元素检出建议，须由用户在导入向导核验后才会用于后续分峰推荐。已实现 reader 的 format_id：agilent_chemstation_d、aif_adsorption、andi_cdf、autolab_nova_ascii、autosorb_text、biologic_mpr、biologic_mpt、bruker_brml、bruker_opus、bruker_raw、chi_bin_txt、chi_text_cv、edax_spc、emsa_msa、gamry_dta、horiba_labspec、jcamp_dx、land_text、mettler_stare_text、micromeritics_text、micromeritics_xls、netzsch_text、neware_ndax、neware_text、nicolet_spa、panalytical_xrdml、phi_spe、renishaw_wdf、rigaku_ras、rigaku_rasx、specs_sle、ta_trios_text、thermo_avantage、uvvis_text、vamas；其它检测候选会明确提示尚无 reader，不会猜测读取。",
       "inputSchema": {
         "type": "object",
         "properties": {

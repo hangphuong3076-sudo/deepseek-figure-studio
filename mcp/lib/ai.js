@@ -1530,9 +1530,13 @@
       cautions: Array.isArray(p.cautions) ? p.cautions.map(String) : [] };
   };
 
-  FigAI.templatePeakProposal = function (template, window) {
+  FigAI.templatePeakProposal = function (template, window, options) {
     var components = [], constraints = [];
+    options = options || {};
     (template.components || []).forEach(function (item) {
+      if (item.optional === true && /^K\s+2p/i.test(item.label || "") &&
+          (!Array.isArray(options.includeOptional) ||
+           options.includeOptional.indexOf(item.label) < 0)) return;
       var center = item.center_eV || item.center_cm1;
       var width = item.fwhm_eV || item.fwhm_cm1;
       if (!Array.isArray(center) || !Array.isArray(width)) return;
@@ -1550,24 +1554,25 @@
         reason: item.notes || ""
       };
       components.push(first);
-      if (item.doublet === true && template.doublet &&
-          typeof template.doublet.splitting_eV === "number") {
+      var doublet = item.doublet && typeof item.doublet === "object"
+        ? item.doublet : (item.doublet === true ? template.doublet : null);
+      if (doublet && typeof doublet.splitting_eV === "number") {
         var partnerId = "peak-" + (components.length + 1);
         var subshellLabels = { p: ["3/2", "1/2"], d: ["5/2", "3/2"], f: ["7/2", "5/2"] }[
-          template.doublet.subshell] || ["3/2", "1/2"];
-        var ratio = template.doublet.area_ratio;
+          doublet.subshell] || ["3/2", "1/2"];
+        var ratio = doublet.area_ratio;
         var areaRatio = Array.isArray(ratio) && ratio.length === 2
           ? Number(ratio[1]) / Number(ratio[0]) : Number(ratio || 1);
         components.push(Object.assign({}, first, {
           id: partnerId, label: item.label + " " + subshellLabels[1],
-          center: first.center + template.doublet.splitting_eV,
+          center: first.center + doublet.splitting_eV,
           center_bounds: first.center_bounds.map(function (v) {
-            return v + template.doublet.splitting_eV;
+            return v + doublet.splitting_eV;
           })
         }));
         constraints.push({
           type: "doublet", reference: id, component: partnerId,
-          splitting_eV: template.doublet.splitting_eV,
+          splitting_eV: doublet.splitting_eV,
           area_ratio: areaRatio, shared_fwhm: true
         });
         first.label = item.label + " " + subshellLabels[0];

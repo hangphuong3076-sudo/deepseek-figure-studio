@@ -15,6 +15,7 @@ description: 仪器原始数据直读与表征出图技能（属于 figure-drawi
 2. **读取**：`figure_open_instrument {path, format_id?, block_ids?, layout?}`，返回 `dataset`（区块、列的物理量/单位/角色、采集参数、警告）和可直接建图的 `table`。
    - 只报告文件里写明的仪器信息与参数；缺失就说缺失。
    - 读取器警告（如“未做荷电校正”、单位换算说明）必须转述给用户。
+   - XPS 额外返回的元素检出只是建议；必须在导入向导由用户确认或编辑后，才会用于后续推荐和分峰。
 3. **出图**：`figure_create_chart`，`data.inline` 用返回的 `table`，模板按技术类型选：
    - XPS：结合能横轴反向。
    - EIS：Nyquist 图（Z′ 对 −Z″，两轴等比例）或 Bode 图。

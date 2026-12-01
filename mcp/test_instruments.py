@@ -410,6 +410,8 @@ class InstrumentReaderTests(unittest.TestCase):
         opened = server.tool_figure_open_instrument(payload)
         self.assertEqual(opened["dataset"]["format_id"], "chi_bin_txt")
         self.assertEqual(opened["table"]["columns"][0], "Freq/Hz")
+        self.assertNotIn("elements", opened)
+
         detected = server.tool_figure_detect_instrument(payload)
         self.assertEqual(detected["candidates"][0]["format_id"], "chi_bin_txt")
 
@@ -486,6 +488,14 @@ class InstrumentReaderTests(unittest.TestCase):
                     os.environ.pop("FIGURE_DATA_DIR", None)
                 else:
                     os.environ["FIGURE_DATA_DIR"] = old_data_dir
+
+    def test_open_instrument_returns_xps_element_suggestions(self):
+        path = ROOT / "docs" / "optimization" / "instruments" / "fixtures" / \
+            "xps_eds" / "specs_sle_16086027_RRGV13_fresh.sle"
+        opened = server.tool_figure_open_instrument({"path": str(path)})
+        self.assertEqual(opened["elements"]["schema"], "xps-elements/1")
+        self.assertEqual(opened["elements"]["line_table"],
+                         "presets/xps_element_lines.json")
 
 
 if __name__ == "__main__":

@@ -24,6 +24,7 @@
   var _styles = null;     // deep copy of styles.json styles array (可选)
   var _diagramThemes = null; // deep copy of diagram_themes.json themes (可选)
   var _peakReferences = null;
+  var _xpsElementLines = null;
   var _uidCounter = 0;
 
   // ------------------------------------------------------- name heuristics
@@ -277,6 +278,9 @@
     var refs = bundle.peakReferences || bundle.peak_references;
     _peakReferences = _isObj(refs) && Array.isArray(refs.templates)
       ? _deepCopy(refs) : null;
+    var lineTable = bundle.xpsElementLines || bundle.xps_element_lines;
+    _xpsElementLines = _isObj(lineTable) && _isObj(lineTable.elements)
+      ? _deepCopy(lineTable) : null;
     // R9：diagram_themes.json 可选：{themes:{id:theme}} 或 {id:theme}；
     // 缺省时 FigDiagram 回退到内核内置同名主题。
     var dt = bundle.diagramThemes || bundle.diagram_themes;
@@ -592,6 +596,10 @@
 
   function peakReferences() {
     return _peakReferences ? _deepCopy(_peakReferences) : null;
+  }
+
+  function xpsElementLines() {
+    return _xpsElementLines ? _deepCopy(_xpsElementLines) : null;
   }
 
   function style(id) {
@@ -2339,6 +2347,7 @@
     styles: styles,
     style: style,
     peakReferences: peakReferences,
+    xpsElementLines: xpsElementLines,
     diagramTheme: diagramTheme,
     diagramThemes: diagramThemes,
     templates: templates,
