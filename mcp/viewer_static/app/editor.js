@@ -2190,6 +2190,15 @@
     });
     menu.appendChild(send);
     menu.appendChild(manage);
+    var comparisonIds = global.App && global.App.selection().filter(function (id) {
+      var el = global.FigDoc.get(global.App.doc, id);
+      return el && el.type === 'chart' && String((el.chart.characterization || {}).technique).toLowerCase() === 'xps';
+    });
+    if (comparisonIds && comparisonIds.length >= 2) {
+      var comparison = makeContextButton(5, 'XPS 对比图…', 'XPS 对比图', false);
+      comparison.addEventListener('click', function () { closeContextMenu(); global.PeakFitting.compare(comparisonIds); });
+      menu.appendChild(comparison);
+    }
     if (target && target.kind === 'element' && global.FigDoc && global.App && global.App.doc) {
       var fitEl = global.FigDoc.get(global.App.doc, target.id);
       var fitTechnique = fitEl && fitEl.type === 'chart' &&

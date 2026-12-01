@@ -3163,7 +3163,114 @@
     }).catch(function (err) { progress.textContent = "报告失败：" + err.message; body.setAttribute("data-error", "true"); throw err; });
   }
 
+  function comparisonData(charts, options) {
+    if (!Array.isArray(charts) || charts.length < 2) throw new Error("至少选择两个 XPS 图表");
+    options = options || {};
+    function interpolate(points, x) {
+      if (!isFinite(x) || x < points[0][0] || x > points[points.length - 1][0]) throw new Error("结合能不在数据范围内");
+      var lo = 0, hi = points.length - 1;
+      while (hi - lo > 1) { var mid = Math.floor((lo + hi) / 2); if (points[mid][0] <= x) lo = mid; else hi = mid; }
+      return points[lo][1] + (points[hi][1] - points[lo][1]) * (x - points[lo][0]) / (points[hi][0] - points[lo][0]);
+    }
+    var factors = [], spectra = charts.map(function (el) {
+      var data = chartData(el.chart);
+      var points = data.x.map(function (x, i) { return [x, data.y[i]]; }).sort(function (a, b) { return a[0] - b[0]; });
+      if (points.some(function (p, i) { return i && p[0] <= points[i - 1][0]; })) throw new Error("比较要求各图结合能无重复点");
+      var factor = 1, normalization = options.normalization || "none";
+      if (normalization === "max") {
+        var range = options.range || [], selected = points.filter(function (p) { return p[0] >= range[0] && p[0] <= range[1]; });
+        if (range.length !== 2 || !selected.length) throw new Error("归一化区间内没有数据点");
+        factor = Math.max.apply(null, selected.map(function (p) { return p[1]; }));
+      } else if (normalization === "component") {
+        var component = ((el.chart.fit || {}).components || []).find(function (c) { return c.label === options.component; });
+        if (!component) throw new Error("所有图表都需要同名拟合组分");
+        factor = component.area;
+      } else if (normalization === "intensity") factor = interpolate(points, Number(options.energy));
+      else if (normalization !== "none") throw new Error("未知归一化方法");
+      if (!isFinite(factor) || factor <= 0) throw new Error("归一化因子必须大于零");
+      factors.push(factor);
+      return points.map(function (p) { return [p[0], p[1] / factor]; });
+    });
+    var rows = [], grids = [], baseline = Math.max(0, charts.findIndex(function (el) { return el.id === options.baseline; }));
+    function label(index) { return (charts[index].name || "XPS") + " [" + (index + 1) + "]"; }
+    spectra.forEach(function (points, index) {
+      if (options.mode !== "difference") {
+        points.forEach(function (p) { rows.push([p[0], p[1] + index * Number(options.offset || 0), label(index)]); });
+        return;
+      }
+      if (index === baseline) return;
+      var base = spectra[baseline], lo = Math.max(points[0][0], base[0][0]);
+      var hi = Math.min(points[points.length - 1][0], base[base.length - 1][0]);
+      if (hi <= lo) throw new Error("差谱需要重叠的结合能区间");
+      function minStep(values) { return Math.min.apply(null, values.slice(1).map(function (p, i) { return p[0] - values[i][0]; })); }
+      var step = Math.min(minStep(points), minStep(base));
+      var count = Math.floor((hi - lo) / step + 1e-8) + 1;
+      grids.push({ source: charts[index].id, baseline: charts[baseline].id, range: [lo, hi], step: step });
+      for (var i = 0; i < count; i++) {
+        var x = Math.min(hi, lo + i * step);
+        rows.push([x, interpolate(points, x) - interpolate(base, x), label(index) + " − " + label(baseline)]);
+      }
+      rows.push([lo, 0, "零线"], [hi, 0, "零线"]);
+    });
+    return { columns: ["Binding Energy (eV)", "Intensity", "Sample"], rows: rows,
+      provenance: { sources: charts.map(function (el, i) { return { chart_id: el.id, name: el.name,
+        sha256: sourceHash(el), factor: factors[i], charge_correction: ((el.chart.data.source_info || {}).instrument || {}).charge_correction || null }; }),
+        parameters: JSON.parse(JSON.stringify(options)), grids: grids } };
+  }
+  function compare(ids) {
+    var app = global.App, charts = ids.map(function (id) { return global.FigDoc.get(app.doc, id); });
+    if (charts.length < 2 || charts.some(function (el) {
+      return !el || el.type !== "chart" || String((el.chart.characterization || {}).technique).toLowerCase() !== "xps";
+    })) throw new Error("至少选择两个 XPS 图表");
+    var normalization = node("select", { "data-testid": "xps-compare-normalization" });
+    [["none", "无"], ["max", "区间最大值"], ["component", "拟合组分面积"], ["intensity", "指定结合能处强度"]].forEach(function (item) {
+      normalization.appendChild(node("option", { value: item[0], text: item[1] }));
+    });
+    var common = ((charts[0].chart.fit || {}).components || []).map(function (c) { return c.label; }).filter(function (label) {
+      return charts.every(function (el) { return ((el.chart.fit || {}).components || []).some(function (c) { return c.label === label; }); });
+    });
+    normalization.querySelector('[value="component"]').disabled = !common.length;
+    var component = node("select", { "data-testid": "xps-compare-component" }, common.map(function (label) {
+      return node("option", { value: label, text: label });
+    }));
+    var data = chartData(charts[0].chart), lo = valueInput(Math.min.apply(null, data.x)), hi = valueInput(Math.max.apply(null, data.x));
+    lo.setAttribute("data-testid", "xps-compare-lo"); hi.setAttribute("data-testid", "xps-compare-hi");
+    var energy = valueInput((Number(lo.value) + Number(hi.value)) / 2), offset = valueInput(0);
+    energy.setAttribute("data-testid", "xps-compare-energy"); offset.setAttribute("data-testid", "xps-compare-offset");
+    var mode = node("select", { "data-testid": "xps-compare-mode" }, [node("option", { value: "overlay", text: "叠加" }), node("option", { value: "difference", text: "差谱 X−A" })]);
+    var baseline = node("select", { "data-testid": "xps-compare-baseline" }, charts.map(function (el) { return node("option", { value: el.id, text: el.name || el.id }); }));
+    var notice = node("div", { role: "status", "data-testid": "xps-compare-status" });
+    return global.Ui.modal({ title: "XPS 对比图", body: node("div", { "data-testid": "xps-compare-dialog" }, [
+      node("p", { text: "使用各图已有荷电校正后的结合能轴；尚未校正的图请先完成校正。" }),
+      field("归一化", normalization), field("BE 区间", node("span", {}, [lo, hi])), field("组分", component),
+      field("结合能 eV", energy), field("显示", mode), field("基准 A", baseline), field("纵向偏移", offset), notice]),
+      actions: [{ label: "生成对比图", primary: true, onClick: function () {
+        try {
+          var options = { normalization: normalization.value, range: [Number(lo.value), Number(hi.value)],
+            component: component.value, energy: Number(energy.value), mode: mode.value,
+            baseline: baseline.value, offset: Number(offset.value) };
+          var data = comparisonData(charts, options), element = JSON.parse(JSON.stringify(charts[0]));
+          element.id = global.FigDoc.uid("xps-comparison"); element.name = mode.value === "difference" ? "XPS 差谱" : "XPS 叠加对比";
+          delete element.parent_id;
+          element.transform = { x: 10, y: 10, w: 120, h: 90, rotation: 0 };
+          element.style.panelRelative = false;
+          element.chart = { chartType: "line", legend: "right", data: { inline: { columns: data.columns, rows: data.rows },
+            source_info: { xps_comparison: data.provenance } },
+            mapping: { x: data.columns[0], y: data.columns[1], group: data.columns[2] },
+            axes: { xLabel: data.columns[0], yLabel: normalization.value === "none" ? "Intensity" : "Normalized intensity", xReverse: true },
+            characterization: { technique: "XPS", x_reverse: true } };
+          var ops = [{ op: "add_element", element: element }], valid = global.FigOps.validateAll(ops, app.doc);
+          if (!valid.ok) throw new Error(valid.errors.join("；"));
+          return Promise.resolve(app.commit(ops, { label: element.name, source: "user" })).then(function (saved) {
+            if (!saved || !saved.applied) throw new Error("对比图未写入");
+            return true;
+          }).catch(function (err) { notice.textContent = err.message; return false; });
+        } catch (err) { notice.textContent = err.message; return false; }
+      } }] });
+  }
+
   global.PeakFitting = {
+    compare: compare, comparisonData: comparisonData,
     open: open, report: report, resultsCsv: resultsCsv, methodsText: methodsText,
     parseConstraintExpression: parseConstraintExpression,
     componentLetter: componentLetter

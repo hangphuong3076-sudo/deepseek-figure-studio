@@ -3213,6 +3213,15 @@
     var doc = App.doc;
     var ids = effectiveIds();
     var els = elementsOf(ids);
+    var comparisonButton = panelEl.querySelector(".xps-compare-open");
+    if (!comparisonButton) {
+      comparisonButton = h("button", { text: "XPS 对比图…", className: "ui-btn xps-compare-open" });
+      panelEl.prepend(comparisonButton);
+    }
+    comparisonButton.hidden = !(els.length >= 2 && els.every(function (el) {
+      return el.type === "chart" && String((el.chart.characterization || {}).technique).toLowerCase() === "xps";
+    }));
+    comparisonButton.onclick = function () { global.PeakFitting.compare(ids); };
     var single = ids.length === 1;
     var noSel = !ids.length;
 

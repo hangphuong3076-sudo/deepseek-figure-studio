@@ -4,6 +4,8 @@ import tempfile
 import threading
 import unittest
 import urllib.request
+import subprocess
+import shutil
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -11,6 +13,35 @@ from unittest.mock import patch
 from test_peak_fitting import _component
 import numpy as np
 from fitting import fit_peaks, fit_peaks_global
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_normalization_and_interpolated_analytic_difference(self):
+        if not shutil.which('node'): self.skipTest('Node unavailable')
+        root = Path(__file__).resolve().parents[1]
+        script = r'''
+const assert = require('assert');
+require('./mcp/viewer_static/app/peak-fitting.js');
+function chart(id, xs, f) {return {id,name:id,chart:{data:{inline:{columns:['x','y'],rows:xs.map(x=>[x,f(x)])}},
+ mapping:{x:'x',y:'y'},fit:{components:[{label:'P',area:2}]}}};}
+const a=chart('a',[0,1,2,3,4],x=>2*x+4);
+const b=chart('b',[.5,1,1.5,2,2.5,3,3.5,4],x=>3*x+5);
+const f=PeakFitting.comparisonData;
+let result=f([a,b],{mode:'difference',baseline:'a'});
+assert.equal(result.provenance.grids[0].step,.5);
+result.rows.filter(r=>r[2]!=='零线').forEach(r=>assert.ok(Math.abs(r[1]-(r[0]+1))<1e-10));
+assert.ok(result.rows.some(r=>r[2]==='零线' && r[1]===0));
+result=f([a,b],{normalization:'max',range:[1,3],offset:2});
+assert.deepEqual(result.provenance.sources.map(s=>s.factor),[10,14]);
+assert.equal(result.rows.find(r=>r[0]===3 && r[2]==='b [2]')[1],3);
+result=f([a,b],{normalization:'intensity',energy:1.25});
+assert.deepEqual(result.provenance.sources.map(s=>s.factor),[6.5,8.75]);
+result=f([a,b],{normalization:'component',component:'P'});
+assert.equal(result.rows[0][1],2);
+assert.throws(()=>f([a,b],{normalization:'max',range:[99,100]}));
+assert.throws(()=>f([a,b],{normalization:'intensity',energy:99}));
+'''
+        subprocess.run(['node', '-e', script], cwd=root, check=True, capture_output=True, text=True)
 
 
 class InformationTests(unittest.TestCase):

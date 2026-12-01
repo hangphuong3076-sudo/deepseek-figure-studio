@@ -2592,6 +2592,47 @@ class WizardUITest(unittest.TestCase):
         finally:
             page.context.close()
 
+    def test_46_xps_comparison_overlay_difference_and_undo(self):
+        path = INSTRUMENT_FIXTURES / 'vamas_4899130_3rd.vms'
+        if not path.is_file(): self.skipTest('缺少公开 VAMAS 样例')
+        page = self.open_page(1280,900)
+        try:
+            self._open_instrument(page,path)
+            self._finish_instrument(page)
+            ids=page.evaluate('''() => {
+              const el=App.doc.elements.find(e=>e.chart && /C\\s*1s/i.test(e.name));
+              const copy=JSON.parse(JSON.stringify(el)); copy.id+='-compare'; copy.name+=' B';
+              copy.chart.data.inline.rows.forEach(row=>row[1]*=1.2); App.doc.elements.push(copy);
+              return [el.id,copy.id];
+            }''')
+            page.evaluate("() => App.commit([{op:'set_doc_title',title:'comparison fixture'}],{label:'comparison fixture',source:'user'})")
+            page.locator('#tab-layers').click()
+            page.locator('.layer-row[data-id="%s"]'%ids[0]).click()
+            page.locator('.layer-row[data-id="%s"]'%ids[1]).click(modifiers=['Control'])
+            page.locator('#tab-props').click()
+            button=page.get_by_role('button',name='XPS 对比图…',exact=True)
+            button.wait_for(state='visible')
+            before=page.evaluate('App.doc.elements')
+            history=page.evaluate('App.doc.history.length')
+            for mode in ('overlay','difference'):
+                button.click()
+                page.get_by_test_id('xps-compare-mode').select_option(mode)
+                page.get_by_role('button',name='生成对比图',exact=True).click()
+                page.wait_for_selector('[data-testid="xps-compare-dialog"]',state='detached')
+                charts=page.evaluate('App.doc.elements')
+                self.assertEqual(len(charts),len(before)+1)
+                created=next(e for e in charts if e['id'] not in {e['id'] for e in before})
+                self.assertEqual(created['type'],'chart')
+                self.assertIn('group',created['chart']['mapping'])
+                self.assertEqual(created['chart']['data']['source_info']['xps_comparison']['parameters']['mode'],mode)
+                self.assertEqual(page.evaluate('App.doc.history.length'),history+1)
+                if mode=='difference':
+                    self.assertTrue(any(row[2]=='零线' for row in created['chart']['data']['inline']['rows']))
+                page.locator('#btn-undo').click()
+                self.assertEqual(page.evaluate('App.doc.elements'),before)
+        finally:
+            page.context.close()
+
     def test_28_legacy_spectra_and_battery_csvs_use_instrument_flow(self):
         fixtures = ROOT / "docs" / "optimization" / "instruments" / "fixtures"
         cases = [
