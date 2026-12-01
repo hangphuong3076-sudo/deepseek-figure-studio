@@ -6,6 +6,7 @@ import time
 
 import numpy as np
 from scipy.integrate import trapezoid
+from scipy.fft import rfftn, irfftn, next_fast_len
 from scipy.optimize import least_squares
 from scipy.signal import fftconvolve
 
@@ -78,7 +79,7 @@ def _area_factor(component, values, x=None):
     return float(trapezoid((1 - eta) * g + eta * l, grid))
 
 
-def _curve(component, values, x):
+def _curve(component, values, x, *, kernel_fft_cache=None):
     if component["shape"] == "la":
         # Fixed uniform grid keeps finite differences smooth as widths change.
         step = min(0.01, (float(x[-1]) - float(x[0])) / 2048)
@@ -98,7 +99,17 @@ def _curve(component, values, x):
                 kernel = np.exp(-4 * math.log(2) * (cache["kernel_x"] / values["gauss_fwhm"]) ** 2)
                 cache["kernel"] = kernel / kernel.sum()
                 cache["kernel_width"] = values["gauss_fwhm"]
-            broadened = fftconvolve(profile, cache["kernel"], mode="same")
+            if kernel_fft_cache is None:
+                broadened = fftconvolve(profile, cache["kernel"], mode="same")
+            else:
+                # MC perturbations of center/width/tails share the Gaussian kernel transform.
+                size = next_fast_len(len(profile) + len(cache["kernel"]) - 1, real=True)
+                width = values["gauss_fwhm"]
+                if width not in kernel_fft_cache:
+                    kernel_fft_cache[width] = rfftn(cache["kernel"], [size])
+                full = irfftn(rfftn(profile, [size]) * kernel_fft_cache[width], [size])
+                start = (len(cache["kernel"]) - 1) // 2
+                broadened = full[start:start + len(profile)]
             cache["profile"] = broadened / broadened.max()
             cache["shape_key"] = shape_key
         return values["height"] * np.interp(x, grid, cache["profile"])
@@ -196,7 +207,7 @@ def _prepare_components(spec, window, height_limit):
     return components, keys
 
 
-def _fit_problem(x, y, spec, *, clamp_bounds=False):
+def _fit_problem(x, y, spec, *, joint=False):
     """Fit components by bounded least-squares and return curves/statistics."""
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -411,7 +422,11 @@ def _fit_problem(x, y, spec, *, clamp_bounds=False):
     if np.any(lower >= upper):
         raise ValueError("自由参数 bounds 必须有正宽度")
 
-    def expand(q):
+    derived_references = {dep: ref[0] for dep, (ref, _, _) in deps.items()}
+    derived_references.update({(second, "center"): first for first, second, *_ in delta_rules})
+    derived_references.update({(second, "height"): first for first, second, *_ in area_rules})
+
+    def expand(q, conflicts=None):
         values = {}
         for component in components:
             key = component["id"]
@@ -444,13 +459,19 @@ def _fit_problem(x, y, spec, *, clamp_bounds=False):
                 factor_a = _area_factor(component_by_id[first], values[first])
                 factor_b = _area_factor(component_by_id[second], values[second])
                 values[second]["height"] = values[first]["height"] * ratio * factor_a / factor_b
-        if clamp_bounds:
-            # Joint mappings and relations can exceed each component's own bounds.
-            for component in components:
-                params = values[component["id"]]
-                for name, cfg in component["params"].items():
-                    lo, hi = cfg["bounds"]
-                    params[name] = min(hi, max(lo, params[name]))
+        # Absolute component bounds take priority over derived relations and joint mappings.
+        for component in components:
+            key = component["id"]
+            params = values[key]
+            for name, cfg in component["params"].items():
+                lo, hi = cfg["bounds"]
+                expected = params[name]
+                params[name] = min(hi, max(lo, expected))
+                if (conflicts is not None and params[name] != expected and
+                        (key, name) in derived_references):
+                    conflicts.append({"component": key, "reference": derived_references[(key, name)],
+                                      "parameter": name, "expected": float(expected),
+                                      "actual": float(params[name]), "bounds": [lo, hi]})
         return values
 
     def curves(q):
@@ -465,8 +486,10 @@ def _fit_problem(x, y, spec, *, clamp_bounds=False):
                              for first, second, _, _ in area_rules for key in (first, second))
     last_eval_x, last_eval_residual = None, None
 
-    def residual(q):
+    def residual(q, *, reuse=False):
         nonlocal last_eval_x, last_eval_residual
+        if reuse and last_eval_x is not None and np.array_equal(q, last_eval_x):
+            return last_eval_residual
         result = background + np.sum(curves(q), axis=0) - ys
         last_eval_x, last_eval_residual = np.array(q, copy=True), result
         return result
@@ -495,16 +518,22 @@ def _fit_problem(x, y, spec, *, clamp_bounds=False):
                     changed = True
             if not changed:
                 break
-        for rule_index, (first, second, delta, _) in enumerate(delta_rules):
-            index = delta_indices[rule_index]
-            values[second]["center"] = values[first]["center"] + (
-                q_batch[:, index] if index is not None else delta)
-        for first, second, ratio, ratio_index in area_rules:
-            if ratio_index is not None:
-                ratio = q_batch[:, ratio_index]
-            factor_a = area_factor_batch(component_by_id[first], values[first])
-            factor_b = area_factor_batch(component_by_id[second], values[second])
-            values[second]["height"] = values[first]["height"] * ratio * factor_a / factor_b
+        for _ in range(len(delta_rules) + 1):
+            for rule_index, (first, second, delta, _) in enumerate(delta_rules):
+                index = delta_indices[rule_index]
+                values[second]["center"] = values[first]["center"] + (
+                    q_batch[:, index] if index is not None else delta)
+        for _ in range(len(area_rules) + 1):
+            for first, second, ratio, ratio_index in area_rules:
+                if ratio_index is not None:
+                    ratio = q_batch[:, ratio_index]
+                factor_a = area_factor_batch(component_by_id[first], values[first])
+                factor_b = area_factor_batch(component_by_id[second], values[second])
+                values[second]["height"] = values[first]["height"] * ratio * factor_a / factor_b
+        for component in components:
+            for name, cfg in component["params"].items():
+                values[component["id"]][name] = np.clip(
+                    values[component["id"]][name], *cfg["bounds"])
         return background + np.sum(
             [curve_batch(component, values[component["id"]], xs)
              for component in components], axis=0) - ys
@@ -523,8 +552,15 @@ def _fit_problem(x, y, spec, *, clamp_bounds=False):
     def curve_batch(component, values, x):
         shape = component["shape"]
         if shape == "la":
-            return np.asarray([_curve(component, {key: value[i] for key, value in values.items()}, x)
-                               for i in range(len(values["center"]))])
+            # Height-only perturbations and shared mappings reuse each distinct LA profile.
+            names = ("center", "fwhm", "alpha", "beta", "gauss_fwhm")
+            shapes, inverse = np.unique(np.column_stack([values[k] for k in names]),
+                                        axis=0, return_inverse=True)
+            kernel_fft_cache = {}
+            profiles = np.asarray([_curve(component, dict(zip(names, row), height=1.0), x,
+                                          kernel_fft_cache=kernel_fft_cache)
+                                   for row in shapes])
+            return values["height"][:, None] * profiles[inverse]
         center = values["center"][:, None]
         height = values["height"][:, None]
         dx = x[None, :] - center
@@ -560,7 +596,9 @@ def _fit_problem(x, y, spec, *, clamp_bounds=False):
 
     def finish(q, jac, nfev, success, message, covariance=None):
         iterations = nfev
-        params, component_curves = expand(q), curves(q)
+        relation_conflicts = []
+        params, component_curves = expand(q, relation_conflicts), curves(q)
+        clipped_parameters = {(item["component"], item["parameter"]) for item in relation_conflicts}
         envelope = background + np.sum(component_curves, axis=0)
         residuals = ys - envelope
         ss_res = float(np.sum(residuals ** 2))
@@ -610,9 +648,9 @@ def _fit_problem(x, y, spec, *, clamp_bounds=False):
             p = params[key]
             area = p["height"] * _area_factor(component, p)
             cfgs = component["params"]
-            bounds_hit = [name for name in (cfgs if clamp_bounds else
-                                           ("center", "fwhm", "fwhm_low", "fwhm_high", "height"))
-                          if name in cfgs and (
+            bounds_hit = [name for name in cfgs
+                          if (joint or name in ("center", "fwhm", "fwhm_low", "fwhm_high", "height")
+                              or (key, name) in clipped_parameters) and (
                               abs(p[name] - cfgs[name]["bounds"][0]) <= 1e-7 or
                               abs(p[name] - cfgs[name]["bounds"][1]) <= 1e-7)]
             results.append({
@@ -635,6 +673,7 @@ def _fit_problem(x, y, spec, *, clamp_bounds=False):
         for item in results:
             item["area_percent"] = item["area"] / total_area * 100 if total_area else 0.0
         return {
+            "relation_conflicts": relation_conflicts,
             "correlations": _correlations(components, expand, q, covariance),
             "uncertainty": None,
             "schema": "peak-fit-result/1", "engine_version": ENGINE_VERSION,
@@ -651,6 +690,7 @@ def _fit_problem(x, y, spec, *, clamp_bounds=False):
     return {"initial": initial, "lower": lower, "upper": upper,
             "residual": residual, "jacobian": vectorized_jacobian if vectorizable else "2-point",
             "mc_jacobian": vectorized_jacobian if mc_vectorizable else "2-point",
+            "residual_batch": residual_batch if mc_vectorizable else None,
             "finish": finish, "expand": expand, "components": components,
             "free": free, "xs": xs, "ys": ys}
 
@@ -788,7 +828,7 @@ def fit_peaks_global(datasets, spec, shared=None):
         local_spec = data.get("spec", spec)
         if not isinstance(local_spec, dict):
             raise ValueError("dataset spec 必须是对象")
-        problems.append(_fit_problem(data.get("x"), data.get("y"), local_spec, clamp_bounds=True))
+        problems.append(_fit_problem(data.get("x"), data.get("y"), local_spec, joint=True))
     initial, lower, upper, mappings, owners = [], [], [], [], {}
     anchor = problems[0]["components"][0]["id"]
     first_free = {(key, param): i for i, (key, param, *_rest) in enumerate(problems[0]["free"])}
@@ -831,8 +871,29 @@ def fit_peaks_global(datasets, spec, shared=None):
         matrices.append(matrix)
     def residual(q):
         return np.concatenate([p["residual"](m @ q) for p, m in zip(problems, matrices)])
+    active_columns = [np.flatnonzero(np.any(m != 0, axis=0)) for m in matrices]
+
+    def mc_jacobian(q):
+        steps = np.sqrt(np.finfo(float).eps) * np.maximum(1.0, np.abs(q))
+        lower_room, upper_room = q - joint["lower"], joint["upper"] - q
+        direction = np.where(upper_room >= steps, 1.0, -1.0)
+        steps = direction * np.minimum(steps, np.where(direction > 0, upper_room, lower_room))
+        perturbed = np.broadcast_to(q, (len(q), len(q))).copy()
+        diagonal = np.arange(len(q))
+        perturbed[diagonal, diagonal] += steps
+        blocks = []
+        for problem, matrix, columns in zip(problems, matrices, active_columns):
+            block = np.zeros((len(problem["xs"]), len(q)))
+            if len(columns):
+                base = problem["residual"](matrix @ q, reuse=True)
+                batch = problem["residual_batch"](perturbed[columns] @ matrix.T)
+                block[:, columns] = ((batch - base) / steps[columns, None]).T
+            blocks.append(block)
+        return np.concatenate(blocks)
+
     joint = {"initial": np.asarray(initial), "lower": np.asarray(lower), "upper": np.asarray(upper),
-             "jacobian": "2-point", "residual": residual}
+             "jacobian": "2-point", "residual": residual,
+             "mc_jacobian": mc_jacobian if all(p["residual_batch"] is not None for p in problems) else "2-point"}
     solved = _solve(joint)
     q, jac, nfev, converged, message = solved
     covariance = _covariance(jac, residual(q))

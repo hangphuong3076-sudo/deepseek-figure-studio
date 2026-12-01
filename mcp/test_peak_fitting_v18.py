@@ -78,6 +78,15 @@ class LATests(unittest.TestCase):
         for k in ("alpha", "beta", "gauss_fwhm"):
             self.assertEqual(result["components"][0][k], self.params[k])
             self.assertEqual(result["components"][1][k], self.params[k])
+        self.assertEqual(result['relation_conflicts'], [])
+        # Point estimates captured at 7d7a923 for this existing no-conflict case.
+        np.testing.assert_array_equal(
+            [[c[k] for k in ('center', 'fwhm', 'height', 'eta', 'area', 'area_percent')]
+             for c in result['components']],
+            [[2.179191115994029e-15, .7000000000000123, 99.99999999999991, .5,
+              154.92653912602955, 74.28281995523763],
+             [1.3000000000000078, .899999999999981, 29.99999999999983, .35,
+              53.63654345401699, 25.717180044762365]])
 
     def test_la_mc_batch_jacobian_matches_residual_derivatives(self):
         from fitting.peaks import _fit_problem
@@ -152,6 +161,14 @@ class GlobalTests(unittest.TestCase):
         from fitting import fit_peaks_global
         datasets, spec, areas = self.synthetic()
         independent = [fit_peaks(d["x"],d["y"],spec) for d in datasets]
+        self.assertEqual(independent[0]['relation_conflicts'], [])
+        np.testing.assert_array_equal(
+            [[c[k] for k in ('center', 'fwhm', 'height', 'eta', 'area', 'area_percent')]
+             for c in independent[0]['components']],
+            [[-.11835972708096403, .9010849242444179, 120.1561056323143, .3,
+              131.696966834089, 93.95826683749233],
+             [1.0037228055800365, .855613499165531, 8.13692818700568, .3,
+              8.468418572464433, 6.041733162507676]])
         joint = fit_peaks_global(datasets,spec,{})
         actual = list(joint["results"].values())
         self.assertTrue(joint["quality"]["converged"])
@@ -211,6 +228,47 @@ class GlobalTests(unittest.TestCase):
             self.assertEqual(len(payload["result"]["results"]),3)
         finally:
             httpd.shutdown();httpd.server_close();thread.join(3)
+
+    def test_global_la_mc_batch_matches_scalar_differences(self):
+        from fitting import fit_peaks_global
+        from fitting.peaks import _solve
+        x = np.linspace(-4, 6, 101)
+        metal = _component('a', 0, .9, 50, .3, .4)
+        metal.update(shape='la', alpha={'value': 1.4, 'fixed': True},
+                     beta={'value': .8, 'fixed': True}, gauss_fwhm={'value': .5, 'fixed': True})
+        satellite = _component('b', 3, .9, 12, .3, .1)
+        satellite['eta']['fixed'] = True
+        spec = {'background': 'none', 'components': [metal, satellite],
+                'constraints': [{'type': 'relation', 'component': 'b', 'reference': 'a',
+                                 'parameter': 'center', 'op': '+', 'value': 3}],
+                'uncertainty': {'monte_carlo': 3, 'seed': 45}}
+        datasets = []
+        for i, shift in enumerate((0, -.25)):
+            values = dict(center=shift, fwhm=.9, height=50, eta=.3,
+                          alpha=1.4, beta=.8, gauss_fwhm=.5)
+            y = _curve({'shape': 'la'}, values, x) + _pv(x, max(2.9, 3+shift), .9, 12, .3)
+            datasets.append({'id': str(i), 'x': x, 'y': y + .1*np.sin(x*37+i)})
+        batch_calls = []
+        def solve(problem, initial=None, deadline=None, residual=None, max_nfev=None):
+            if initial is not None:
+                self.assertTrue(callable(problem['mc_jacobian']))
+                batch_calls.append(initial)
+                problem = dict(problem, mc_jacobian='2-point')
+            return _solve(problem, initial, deadline, residual, max_nfev)
+        batched = fit_peaks_global(datasets, spec)
+        with patch('fitting.peaks._solve', side_effect=solve):
+            scalar = fit_peaks_global(datasets, spec)
+        self.assertEqual(len(batch_calls), 3)
+        for id_, fitted in batched['results'].items():
+            expected = scalar['results'][id_]
+            self.assertEqual(fitted['uncertainty']['completed'], 3)
+            self.assertEqual(fitted['uncertainty']['converged'], expected['uncertainty']['converged'])
+            self.assertEqual(fitted['relation_conflicts'], expected['relation_conflicts'])
+            for a, b in zip(fitted['components'], expected['components']):
+                for key in ('center', 'fwhm', 'height', 'area', 'area_percent'):
+                    self.assertEqual(a[key], b[key])
+                for key in ('center_sd', 'fwhm_sd', 'area_pct_sd'):
+                    np.testing.assert_allclose(a[key], b[key], rtol=2e-3, atol=1e-6)
 
     def test_mc_time_limit_also_applies_when_all_parameters_are_fixed(self):
         data, spec, _ = self.synthetic()

@@ -45,6 +45,55 @@ assert.throws(()=>f([a,b],{normalization:'intensity',energy:99}));
 
 
 class InformationTests(unittest.TestCase):
+    def test_relations_clip_to_absolute_center_bounds_and_report_conflicts(self):
+        from test_peak_fitting import _pv
+        x = np.linspace(282, 292, 101)
+        anchor = _component('cc', 284.8, .7, 100, .2)
+        target = _component('co', 287.5, .9, 20, .2)
+        target['center']['bounds'] = [287.4, 288.1]
+        for component in (anchor, target):
+            for cfg in component.values():
+                if isinstance(cfg, dict):
+                    cfg['fixed'] = True
+        y = _pv(x, 284.8, .7, 100, .2) + _pv(x, 288.8, .9, 20, .2)
+        rules = [
+            ({'type': 'relation', 'parameter': 'center', 'op': '+', 'value': 4}, 4),
+            ({'type': 'relation', 'parameter': 'center', 'op': '+', 'value': 4,
+              'tolerance': .4}, 3.6),
+            ({'type': 'center_offset', 'offset_eV': 4}, 4),
+            ({'type': 'doublet', 'splitting_eV': 4, 'area_ratio': .5}, 4),
+        ]
+        for rule, offset in rules:
+            spec = {'background': 'none', 'components': [anchor, target],
+                    'constraints': [dict(rule, reference='cc', component='co')]}
+            independent = fit_peaks(x, y, spec)
+            joint = fit_peaks_global([{'id': 's', 'x': x, 'y': y}], spec)['results']['s']
+            for fitted in (independent, joint):
+                with self.subTest(rule=rule, joint=fitted is joint):
+                    self.assertEqual(fitted['components'][1]['center'], 288.1)
+                    self.assertIn('center', fitted['components'][1]['bounds_hit'])
+                    self.assertEqual(len(fitted['relation_conflicts']), 1)
+                    conflict = dict(fitted['relation_conflicts'][0])
+                    self.assertAlmostEqual(conflict.pop('expected'), 284.8 + offset, places=8)
+                    self.assertEqual(conflict, {
+                        'component': 'co', 'reference': 'cc', 'parameter': 'center',
+                        'actual': 288.1, 'bounds': [287.4, 288.1]})
+                    np.testing.assert_allclose(fitted['components'][1]['curve'], _pv(
+                        x, 288.1, fitted['components'][1]['fwhm'], fitted['components'][1]['height'], .2))
+
+    def test_no_conflict_v19_point_estimate_is_unchanged(self):
+        x = np.linspace(-3, 3, 121)
+        y = 20*np.exp(-4*np.log(2)*x**2) + .1*np.sin(x*37)
+        c = _component('a', .01, 1, 19, 0, .2)
+        c['shape'] = 'gaussian'
+        result = fit_peaks(x, y, {'background': 'none', 'components': [c]})
+        self.assertEqual(result['relation_conflicts'], [])
+        # Point estimates captured at 7d7a923, before clipping derived parameters.
+        np.testing.assert_array_equal(
+            [result['components'][0][k] for k in ('center', 'fwhm', 'height', 'eta', 'area', 'area_percent')],
+            [2.0687420635822038e-12, .9999999999978043, 20.000000000032614,
+             0., 21.289340388612498, 100.])
+
     def test_global_clamps_shifted_centers_to_component_bounds(self):
         from test_peak_fitting import _pv
         x = np.linspace(282, 294, 241)
@@ -90,14 +139,18 @@ class InformationTests(unittest.TestCase):
                 'constraints': [{'type': 'relation', 'reference': 'a', 'component': 'b',
                                  'parameter': name, 'op': '*', 'value': 2} for name in limits]}
         # Fixed references make each derived value exceed the target's upper bound.
-        independent = fit_peaks(x, np.ones(len(x)), spec)['components'][1]
+        independent_result = fit_peaks(x, np.ones(len(x)), spec)
+        independent = independent_result['components'][1]
         result = fit_peaks_global([{'id': 'a', 'x': x, 'y': np.ones(len(x))}], spec)
         fitted = result['results']['a']['components'][1]
         for name, (lo, hi) in limits.items():
-            self.assertGreater(independent[name], hi)
+            self.assertEqual(independent[name], hi)
+            self.assertIn(name, independent['bounds_hit'])
             self.assertGreaterEqual(fitted[name], lo)
             self.assertLessEqual(fitted[name], hi)
             self.assertIn(name, fitted['bounds_hit'])
+        self.assertEqual(len(independent_result['relation_conflicts']), len(limits))
+        self.assertEqual(result['results']['a']['relation_conflicts'], independent_result['relation_conflicts'])
 
     def test_mc_counts_unconverged_refits_and_excludes_them_from_sd(self):
         from fitting.peaks import _solve
