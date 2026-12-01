@@ -729,14 +729,29 @@
     var style = isObj(el.style) ? el.style : {};
     var frag;
     try {
-      frag = String(fd.renderChartSVG(el.chart, {
+      var captures = ctx.sharedLegendCaptures || [];
+      var capture = captures.length ? {} : null;
+      var chartSpec = el.chart;
+      if (capture) {
+        chartSpec = Object.assign({}, el.chart);
+        var presentation = Object.assign({}, el.chart.presentation || {});
+        presentation.legend = Object.assign({}, presentation.legend || {}, { position: 'none' });
+        chartSpec.presentation = presentation;
+      }
+      frag = String(fd.renderChartSVG(chartSpec, {
         width_mm: t.w,
         height_mm: t.h,
         dpi: ctx.dpi,
         fontFamily: style.fontFamily,
         fontSizePt: style.fontSizePt,
-        compactMarks: ctx.compactMarks === true
+        compactMarks: ctx.compactMarks === true,
+        legendCapture: capture
       }));
+      if (capture && Array.isArray(capture.items)) {
+        captures.forEach(function (target) {
+          target.items = target.items.concat(capture.items);
+        });
+      }
       if (!frag.trim()) throw new Error('FigData 返回空 SVG，未生成真实图表');
     } catch (e) {
       throw chartRenderError(el, e);
@@ -798,12 +813,54 @@
 
   function renderContainer(el, ctx, t) {
     var kids = childrenOf(el, ctx);
-    var inner = '';
-    for (var i = 0; i < kids.length; i++) {
-      if (kids[i].visible === false) continue;
-      inner += renderElement(kids[i], ctx);
-    }
     var isPanel = el.type === 'panel';
+    var layout = isObj(el.panelLayout) ? el.panelLayout : {};
+    var shared = isPanel && layout.sharedLegend === true;
+    var previousCaptures = ctx.sharedLegendCaptures || [];
+    var capture = { items: [] };
+    if (shared) ctx.sharedLegendCaptures = previousCaptures.concat([capture]);
+    var inner = '';
+    try {
+      for (var i = 0; i < kids.length; i++) {
+        if (kids[i].visible === false) continue;
+        inner += renderElement(kids[i], ctx);
+      }
+    } finally {
+      if (shared) ctx.sharedLegendCaptures = previousCaptures;
+    }
+    if (shared) {
+      var entries = [], seen = Object.create(null);
+      capture.items.forEach(function (item) {
+        if (!item || typeof item.label !== 'string' || !item.label ||
+            item.seriesKind === 'residual' || seen[item.label]) return;
+        seen[item.label] = true;
+        var entry = Object.assign({}, item);
+        if (entry.seriesKind === 'component') entry.kind = 'rect';
+        entries.push(entry);
+      });
+      var pad = Number(layout.padding_mm) || 0;
+      var legendH = global.FigDoc.SHARED_LEGEND_HEIGHT_MM;
+      var x = t.x + pad, y = t.y + t.h - pad - legendH;
+      var w = t.w - 2 * pad;
+      var lastBottom = -Infinity;
+      kids.forEach(function (kid) {
+        if (kid.visible === false) return;
+        var box = resolveBox(kid, ctx);
+        lastBottom = Math.max(lastBottom, box.y + box.h);
+      });
+      if (lastBottom > y + 0.01) {
+        fail('FigRender：共享图例与面板网格重叠，请重新应用组图排版');
+      }
+      if (entries.length) {
+        var fd = global.FigData;
+        var k = 25.4 / ctx.dpi;
+        inner += '<g data-fig-id="' + escAttr(el.id + '-shared-legend') +
+          '" transform="translate(' + fmt(x) + ' ' + fmt(y) + ') scale(' + fmt(k) + ')">' +
+          fd.renderSharedLegendSVG(entries, {
+            width_mm: w, height_mm: legendH, dpi: ctx.dpi
+          }) + '</g>';
+      }
+    }
     var clipId = null;
     if (isPanel) {
       // every panel gets a clipPath in <defs>; clipping is applied only

@@ -1759,7 +1759,9 @@
     var pad = layout.padding_mm || 0;
     var t = panel.transform || { x: 0, y: 0, w: 0, h: 0 };
     var innerW = Math.max(0.1, t.w - 2 * pad);
-    var innerH = Math.max(0.1, t.h - 2 * pad);
+    var legendH = layout.sharedLegend === true
+      ? figdoc().SHARED_LEGEND_HEIGHT_MM : 0;
+    var innerH = Math.max(0.1, t.h - 2 * pad - legendH);
     var cellW = Math.max(0.1, (innerW - (cols - 1) * gap) / cols);
     var cellH = Math.max(0.1, (innerH - (rows - 1) * gap) / rows);
     var kids = Array.isArray(panel.children) ? panel.children : [];
@@ -4363,6 +4365,9 @@
              op.panel.order.some(function (x) { return typeof x !== "string" || !x; }))) {
           errors.push("panel.order 必须是元素 id 字符串数组");
         }
+        if (op.panel.sharedLegend !== undefined && typeof op.panel.sharedLegend !== "boolean") {
+          errors.push("panel.sharedLegend 必须是布尔值");
+        }
         if (op.panel.areas !== undefined) {
           var tids = resolveTargets(doc, op.targets) || [];
           for (var ti = 0; ti < tids.length; ti++) {
@@ -4751,9 +4756,10 @@
     recolor: { usage: "recolor: {palette_id, recolor_strategy?}",
                enums: { recolor_strategy: RECOLOR_STRATEGIES } },
     panel_layout: {
-      usage: "panel_layout: {targets, panel:{cols, rows, gap_mm, padding_mm, areas?, order?, label?, labelStyle?, labelPosition?}}（目标须为 panel）",
+      usage: "panel_layout: {targets, panel:{cols, rows, gap_mm, padding_mm, areas?, order?, label?, labelStyle?, labelPosition?, sharedLegend?}}（目标须为 panel）",
       notes: [
         "组图结构：外层 panel（panelLayout 网格）→ 每格一个子 panel（自身 panelLayout.label/labelStyle/labelPosition 绘制子图字母）→ 子 panel 内含 chart/image/group 元素",
+        "sharedLegend=true 时隐藏子图图例，在网格下方绘制一个去重共享图例，并为其预留 10 mm",
         "panelLayout.areas 与 children 顺序对齐：[{col,row,colSpan,rowSpan}] 0 基整数、cols×rows 界内、互不重叠；可少于 children（其余按行主序填空位），用于上一大两小/左大右二等跨格版式",
         "panel.order 为子元素 id 数组，调整 children 顺序（未列出的保持原相对顺序排在后面）；areas/order 是 op.panel 的键，不写入 panelLayout 持久字段",
         "子图字母 labelPosition：top-left（框外左上）/top-right/below/inside-top-left（框内左上）；labelStyle {fontSizePt,fontFamily,fontWeight,fill}"

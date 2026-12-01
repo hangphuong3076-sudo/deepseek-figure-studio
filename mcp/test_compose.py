@@ -65,6 +65,55 @@ def run(script):
 class PanelAreasKernelTest(unittest.TestCase):
     """panelLayout.areas：校验 + 跨格坐标。"""
 
+    def test_shared_legend_roundtrip_and_style_union(self):
+        out = run(r"""
+          const doc=mkPanelDoc(), cols=['x','Intensity','Residual','Background','Envelope','Component','K component'];
+          ['c1','c2','c3','c4'].forEach(id=>FigDoc.get(doc,id).style.panelRelative=false);
+          const rows=[[1,10,1,8,9,4,2],[2,12,-1,8,11,5,3]];
+          const chart={id:'shared-chart',type:'chart',parent_id:'c1',name:'shared',
+            transform:{x:0,y:0,w:1,h:1,rotation:0},style:{panelRelative:true,
+              fontFamily:'Arial, sans-serif',fontSizePt:8},children:[],
+            chart:{chartType:'line',data:{inline:{columns:cols,rows}},mapping:{x:'x',y:'Intensity'},
+              axes:{xLabel:'BE',yLabel:'I'},legend:'inside-tl',fit:{residual_offset:-4,legend_all_series:true},
+              characterization:{technique:'XPS',x_label:'BE',y_label:'I',fit_source:'fitted_in_app',
+                curves:[{role:'fit',column:'Envelope',label:'Envelope'},
+                  {role:'baseline',column:'Background',label:'Background'},
+                  {role:'component',column:'Component',label:'C–C/C=C'}]},
+              presentation:{version:1,legend:{position:'inside-tl',fontSizePt:8},series:{
+                'raw|Intensity|s:Intensity':{stroke:'#555B61',markerFill:'hollow',strokeWidthPt:.3},
+                'curve|fit|s:Envelope':{stroke:'#C44E52'},
+                'curve|baseline|s:Background':{stroke:'#888888',dash:'5 4'},
+                'curve|component|s:Component':{stroke:'#4C72B0'},
+                'curve|component|s:K component':{stroke:'#C44E9F'}}}}};
+          const second=JSON.parse(JSON.stringify(chart));
+          second.id='shared-chart-2'; second.parent_id='c2';
+          second.chart.characterization.curves.push(
+            {role:'component',column:'K component',label:'K 2p₃/₂'});
+          const a=FigOps.applyAll(doc,[{op:'add_element',element:chart},
+            {op:'add_element',element:second}],{label:'charts'}).doc;
+          const b=FigOps.applyAll(a,[{op:'panel_layout',targets:['p1'],panel:{sharedLegend:true}}],{label:'shared'}).doc;
+          const svg=FigRender.toSVG(JSON.parse(JSON.stringify(b)));
+          const start=svg.indexOf('data-shared-legend="true"'), shared=svg.slice(start,svg.indexOf('</g>',start));
+          const legendText=shared.match(/<text\b[^>]*>/), panelFont=FigDoc.get(b,'shared-chart').style.fontFamily;
+          const legendSize=legendText&&legendText[0].match(/font-size="([^"]+)"/);
+          console.log(JSON.stringify({valid:FigDoc.validate(b).ok,enabled:FigDoc.get(b,'p1').panelLayout.sharedLegend,
+            local:svg.includes('data-legend-pos'),raw:shared.includes('Raw data'),envelope:shared.includes('Envelope'),
+            background:shared.includes('Background'),component:/<rect[^>]*fill="#4C72B0"/.test(shared),
+            potassium:shared.includes('K 2p₃/₂'),
+            counts:['Raw data','Envelope','Background','C–C/C=C','K 2p₃/₂'].map(x=>
+              shared.split('>'+x+'</text>').length-1),
+            fontMatches:!!legendText&&legendText[0].includes('font-family="'+panelFont+'"'),
+            fontSizePt:legendSize?+legendSize[1]*72/300:null,
+            dashed:shared.includes('stroke-dasharray='),hollow:shared.includes('fill="none" stroke="#555B61"'),
+            residual:shared.includes('Residual'),repeat:svg===FigRender.toSVG(JSON.parse(JSON.stringify(b)))}));
+        """)
+        self.assertTrue(out["valid"] and out["enabled"] and out["repeat"], out)
+        self.assertFalse(out["local"] or out["residual"], out)
+        self.assertEqual(out["counts"], [1, 1, 1, 1, 1], out)
+        self.assertTrue(out["fontMatches"], "共享图例字体应与面板图表一致")
+        self.assertAlmostEqual(out["fontSizePt"], 8.0, places=2)
+        self.assertTrue(all(out[k] for k in ("raw", "envelope", "background", "component", "potassium", "dashed", "hollow")), out)
+
     def test_areas_span_coordinates(self):
         # 上一大两小：c1 跨整行，c2/c3 第二行，c4 无声明→填空位（无空位则回退）
         out = run(r"""
@@ -485,6 +534,9 @@ class ComposeUITest(unittest.TestCase):
             edit_btn.first.click()
             page.wait_for_selector(".compose-modal", timeout=10000)
             page.locator(".cp-field", has_text="间距").locator("input").fill("6")
+            shared = page.locator(".cp-check", has_text="面板下方共享图例").locator("input[type=checkbox]")
+            self.assertEqual(shared.count(), 1, "组图排版应提供共享图例选项")
+            shared.check()
             hh = page.evaluate(HIST_JS)
             page.locator(".ui-modal-footer button", has_text="应用").click()
             page.wait_for_timeout(600)
@@ -494,6 +546,9 @@ class ComposeUITest(unittest.TestCase):
                 "(id) => { const e = App.doc.elements.find(x=>x.id===%s);"
                 " return e.panelLayout.gap_mm; }" % json.dumps(outer))
             self.assertAlmostEqual(gap, 6.0, places=2)
+            self.assertTrue(page.evaluate(
+                "(id) => App.doc.elements.find(e=>e.id===id).panelLayout.sharedLegend",
+                outer), "共享图例选项应保存在组图布局中")
             # 解散：props 按钮或编辑对话框内
             page.evaluate("(id) => App.select && App.select([id])", outer)
             page.wait_for_timeout(300)

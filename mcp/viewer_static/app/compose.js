@@ -1187,6 +1187,7 @@
     var rowsInput = numInput(lay.rows || 2, { min: "1" });
     var colsInput = numInput(lay.cols || 2, { min: "1" });
     var gapInput = numInput(lay.gap_mm != null ? lay.gap_mm : 3, { min: "0", step: "0.5" });
+    var sharedLegendInput = checkInput(lay.sharedLegend === true);
     var labelFmt = selectInput(LABEL_FMTS, "a");
     var labelBold = checkInput(true);
     var labelPt = numInput((kids[0] && kids[0].panelLayout &&
@@ -1274,7 +1275,8 @@
         h("div", { class: "cp-sec-title", text: "版式" }),
         h("div", { class: "cp-grid2" }, [
           field("版式", layoutSel), field("行数", rowsInput), field("列数", colsInput),
-          field("间距 (mm)", gapInput)
+          field("间距 (mm)", gapInput),
+          h("label", { class: "cp-check" }, [sharedLegendInput, " 面板下方共享图例"])
         ])]),
       h("div", { class: "cp-sec" }, [
         h("div", { class: "cp-sec-title", text: "子图字母" }),
@@ -1299,6 +1301,7 @@
       var ops = [{ op: "panel_layout", targets: [panelId], panel: {
         cols: grid.cols, rows: grid.rows,
         gap_mm: isFinite(gap) ? gap : 3, padding_mm: 0,
+        sharedLegend: sharedLegendInput.checked,
         areas: grid.areas && grid.areas.length ? grid.areas : undefined
       } }];
       // areas 为 undefined 时不能进 patch（会写 undefined 键）——重建 patch

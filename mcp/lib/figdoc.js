@@ -16,6 +16,7 @@
   'use strict';
 
   const SCHEMA_VERSION = '1.0';
+  const SHARED_LEGEND_HEIGHT_MM = 9;
 
   const ELEMENT_TYPES = ['rect', 'ellipse', 'line', 'arrow', 'path', 'text', 'image', 'chart', 'group', 'panel', 'connector'];
   const ID_PATTERN = /^[A-Za-z0-9_.:-]+$/;
@@ -1101,6 +1102,7 @@
 
   const FigDoc = {
     SCHEMA_VERSION,
+    SHARED_LEGEND_HEIGHT_MM,
     ELEMENT_TYPES, elementTypeName,
     create, uid,
     mmToPx, pxToMm, ptToPx, normToMm, mmToNorm,

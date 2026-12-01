@@ -1899,6 +1899,7 @@
     var a = 'x="' + px(x) + '" y="' + px(y) + '"';
     if (o.anchor) a += ' text-anchor="' + o.anchor + '"';
     a += ' font-size="' + px(o.size || 10) + '"';
+    if (o.fontFamily) a += ' font-family="' + esc(o.fontFamily).replace(/"/g, "&quot;") + '"';
     if (o.fill) a += ' fill="' + o.fill + '"';
     if (o.weight) a += ' font-weight="' + o.weight + '"';
     if (o.opacity != null) a += ' fill-opacity="' + o.opacity + '"';
@@ -3123,16 +3124,26 @@
 
   function legendSwatch(ctx, it, x, y, maxDiaPx) {
     var u = ctx.dpi / 72, D = STYLE_DEFAULTS;
+    var style = it.style || {};
     if (it.kind === "line") {
+      var width = typeof style.strokeWidthPt === "number"
+        ? style.strokeWidthPt : D.legendLineWidthPt;
+      var extra = ' stroke-width="' + px(width * u) + '"';
+      if (style.dash && style.dash !== "solid" && style.dash !== "none") {
+        extra += ' stroke-dasharray="' + dashPt(style.dash, u) + '"';
+      }
       return lineEl(x, y, x + D.legendLineLenPt * u, y, it.color,
-        ' stroke-width="' + px(D.legendLineWidthPt * u) + '"');
+        extra);
     }
     if (it.kind === "marker") {
       // H1：散点图例标记直径＝该系列点实际直径，但不超过图例字号
       var dia = (typeof it.diaPt === "number") ? it.diaPt * u : D.legendBlockPt * u;
       if (typeof maxDiaPx === "number" && dia > maxDiaPx) dia = maxDiaPx;
       var r = dia / 2;
-      return markerShapeEl(x + r, y, r, it.color, "", it.marker || "circle");
+      var fill = style.markerFill === "hollow" ? "none" : it.color;
+      var markerExtra = ' stroke="' + esc(it.color) + '" stroke-width="' +
+        px((typeof style.strokeWidthPt === "number" ? style.strokeWidthPt : 0.5) * u) + '"';
+      return markerShapeEl(x + r, y, r, fill, markerExtra, style.marker || it.marker || "circle");
     }
     var b = D.legendBlockPt * u;
     return rectEl(x, y - b / 2, b, b, it.color);
@@ -3293,6 +3304,16 @@
 
   function drawLegend(ctx, fr) {
     var items = fr.legend || [];
+    if (ctx.legendCapture && typeof ctx.legendCapture === "object") {
+      var legendFont = presLegendStyle(ctx).fontSizePt;
+      ctx.legendCapture.items = items.map(function (item) {
+        return Object.assign({}, item, {
+          style: Object.assign({}, item.style || {}),
+          fontFamily: ctx.fontFamily,
+          fontSizePt: typeof legendFont === "number" ? legendFont : ctx.fontSizePt
+        });
+      });
+    }
     var pos = legendPos(ctx);
     if (!items.length || pos === "none") return "";
     // R6：inline —— 不画图例框，系列名写在各曲线右端（legendPos 已保证
@@ -3384,6 +3405,64 @@
     for (i = 0; i < entries.length; i++) parts.push(entries[i].svg);
     // data-legend-pos 供测试/诊断读取实际生效的图例位置（inside-best 已解析为具体角）
     return '<g data-legend-pos="' + esc(pos) + '">' + parts.join("") + "</g>";
+  }
+
+  function renderSharedLegendSVG(items, opts) {
+    opts = opts || {};
+    if (!Array.isArray(items) || !items.length) return "";
+    var width = positiveNumberOption(opts, "width_mm", 120);
+    var height = positiveNumberOption(opts, "height_mm", 10);
+    var dpi = positiveNumberOption(opts, "dpi", 300);
+    var W = width * dpi / 25.4, H = height * dpi / 25.4;
+    var ctx = { dpi: dpi };
+    var fontSizePt = typeof opts.fontSizePt === "number" ? opts.fontSizePt
+      : items.reduce(function (max, item) {
+          return typeof item.fontSizePt === "number" ? Math.max(max, item.fontSizePt) : max;
+        }, 0) || 8;
+    var size = fontPx(fontSizePt, dpi);
+    var fontFamily = opts.fontFamily ||
+      (items.find(function (item) { return typeof item.fontFamily === "string" && item.fontFamily; }) || {}).fontFamily ||
+      "Arial, sans-serif";
+    var gap = STYLE_DEFAULTS.legendGapPt * dpi / 72;
+    var pad = gap;
+    var maxW = W - pad * 2;
+    var infos = items.map(function (item) {
+      var label = legendLabel(item);
+      return { item: item, label: label, sw: legendSwatchW(ctx, item),
+        width: legendSwatchW(ctx, item) + gap + textW(label, size) };
+    });
+    var rows = [[]], rowWidths = [0];
+    for (var i = 0; i < infos.length; i++) {
+      var info = infos[i], row = rows.length - 1;
+      var nextW = rowWidths[row] + (rows[row].length ? gap * 2 : 0) + info.width;
+      if (nextW > maxW && rows.length < 2) {
+        rows.push([]);
+        rowWidths.push(0);
+        row = 1;
+        nextW = info.width;
+      }
+      if (nextW > maxW) throw new Error("共享图例超出两行可用宽度");
+      rows[row].push(info);
+      rowWidths[row] = nextW;
+    }
+    var rowH = size * STYLE_DEFAULTS.legendRowRatio;
+    if (rows.length * rowH > H) throw new Error("共享图例高度不足");
+    var parts = [];
+    for (var r = 0; r < rows.length; r++) {
+      var x = (W - rowWidths[r]) / 2;
+      var y = (H - rows.length * rowH) / 2 + r * rowH + size / 2;
+      for (var j = 0; j < rows[r].length; j++) {
+        var entry = rows[r][j], it = entry.item;
+        parts.push(legendSwatch(ctx, it, x, y, size));
+        var tx = x + entry.sw + gap;
+        parts.push(text(tx, y + size * 0.35, entry.label,
+          { size: size, fontFamily: it.fontFamily || fontFamily,
+            fill: undefined, part: "legend", seriesKey: it.key }));
+        x += entry.width + gap * 2;
+      }
+    }
+    return '<g data-shared-legend="true" data-legend-rows="' + rows.length + '">' +
+      parts.join("") + '</g>';
   }
 
   function wrap(ctx, parts) {
@@ -3989,7 +4068,10 @@
         label: showAllFitLegend && series[s].kind === "raw" ? "Raw data" : series[s].label,
         color: series[s].color,
         kind: series[s].kind === "raw" ? "marker" : "line",
-        key: series[s].key
+        key: series[s].key,
+        seriesKind: series[s].kind,
+        style: Object.assign({}, series[s].style,
+          ((presOf(ctx.chartSpec) || {}).series || {})[series[s].key] || {})
       });
     }
     var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(fmtNum), legend: legendItems });
@@ -8314,7 +8396,8 @@
         ? opts.fontSizePt : 7,
       palette: resolvePalette(chartSpec.paletteId),
       chartSpec: chartSpec,
-      compactMarks: opts.compactMarks === true
+      compactMarks: opts.compactMarks === true,
+      legendCapture: opts.legendCapture || null
     };
     var svg;
     // R5 返工：legend.position="inside-best" 先用无避让的 inside-tl 探测渲染
@@ -9114,6 +9197,7 @@
     inferChartType: inferChartType,
     makeChartElement: makeChartElement,
     renderChartSVG: renderChartSVG,
+    renderSharedLegendSVG: renderSharedLegendSVG,
     chartHitIndex: chartHitIndex,
     chartSignature: chartSignature,
     effectiveMarkStyle: effectiveMarkStyle,
