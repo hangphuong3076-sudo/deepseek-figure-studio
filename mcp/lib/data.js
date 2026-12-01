@@ -3792,6 +3792,26 @@
       curveSeries.push({ label: cu.label || cu.column, points: res1.points, kind: cu.role,
         key: stableSeriesKey("curve", cu.role, cu.column) });
     }
+    var fitView = spec.fit || {};
+    var residualOffset = (typeof fitView.residual_offset === "number" &&
+      isFinite(fitView.residual_offset)) ? fitView.residual_offset : null;
+    if (residualOffset !== null) {
+      var residualIndex = ctx.columns.indexOf("Residual");
+      if (residualIndex < 0) {
+        throw new Error("renderChartSVG：fit.residual_offset 需要 Residual 列");
+      }
+      var residualData = charCollectPoints(ctx, idx.x, residualIndex, char);
+      excludedLog += residualData.excludedLog;
+      skippedNonFinite += residualData.skippedNonFinite;
+      curveSeries.push({
+        label: "Residual",
+        points: residualData.points.map(function (point) {
+          return { x: point.x, y: point.y + residualOffset };
+        }),
+        kind: "residual",
+        key: stableSeriesKey("curve", "residual", "Residual")
+      });
+    }
 
     if (!rawSeries.length && !curveSeries.length) {
       throw new Error("renderChartSVG：characterization 没有可绘制的数据点");
@@ -3825,23 +3845,39 @@
       curveSeries[s].color = curveSeries[s].style.stroke;
     }
     if (char.fit_source === "fitted_in_app") {
+      var fittedSeriesStyles = (presOf(ctx.chartSpec) || {}).series || {};
       for (s = 0; s < rawSeries.length; s++) {
-        rawSeries[s].style.stroke = "#26384a";
-        rawSeries[s].style.strokeWidthPt = 0.75;
+        var rawStyleOverride = fittedSeriesStyles[rawSeries[s].key] || {};
+        if (!rawStyleOverride.stroke) rawSeries[s].style.stroke = "#26384a";
+        if (typeof rawStyleOverride.strokeWidthPt !== "number") {
+          rawSeries[s].style.strokeWidthPt = 0.75;
+        }
         rawSeries[s].color = rawSeries[s].style.stroke;
       }
       for (s = 0; s < curveSeries.length; s++) {
         var fittedCurve = curveSeries[s];
+        var fittedStyleOverride = fittedSeriesStyles[fittedCurve.key] || {};
         if (fittedCurve.kind === "fit") {
-          fittedCurve.style.stroke = "#243447";
-          fittedCurve.style.strokeWidthPt = 1.0;
-          fittedCurve.style.dash = "solid";
+          if (!fittedStyleOverride.stroke) fittedCurve.style.stroke = "#243447";
+          if (typeof fittedStyleOverride.strokeWidthPt !== "number") {
+            fittedCurve.style.strokeWidthPt = 1.0;
+          }
+          if (!fittedStyleOverride.dash) fittedCurve.style.dash = "solid";
         } else if (fittedCurve.kind === "baseline") {
-          fittedCurve.style.stroke = "#8b929a";
-          fittedCurve.style.strokeWidthPt = 0.6;
-          fittedCurve.style.dash = "5 4";
+          if (!fittedStyleOverride.stroke) fittedCurve.style.stroke = "#8b929a";
+          if (typeof fittedStyleOverride.strokeWidthPt !== "number") {
+            fittedCurve.style.strokeWidthPt = 0.6;
+          }
+          if (!fittedStyleOverride.dash) fittedCurve.style.dash = "5 4";
         } else if (fittedCurve.kind === "component") {
-          fittedCurve.style.strokeWidthPt = 0.7;
+          if (typeof fittedStyleOverride.strokeWidthPt !== "number") {
+            fittedCurve.style.strokeWidthPt = 0.7;
+          }
+        } else if (fittedCurve.kind === "residual") {
+          if (!fittedStyleOverride.stroke) fittedCurve.style.stroke = "#888888";
+          if (typeof fittedStyleOverride.strokeWidthPt !== "number") {
+            fittedCurve.style.strokeWidthPt = 0.45;
+          }
         }
         fittedCurve.color = fittedCurve.style.stroke;
       }
@@ -3876,7 +3912,7 @@
 
     // Draw order: components -> baseline -> raw -> fit (fit drawn last, on top,
     // so the model curve stays visible where it converges with the raw trace).
-    var PRIO = { component: 0, baseline: 1, raw: 2, fit: 3 };
+    var PRIO = { component: 0, baseline: 1, raw: 2, fit: 3, residual: 4 };
     var paintOrder = series.slice().sort(function (a, b) { return PRIO[a.kind] - PRIO[b.kind]; });
 
     // --- domains (x in transformed space, y after normalize/offset) ---
@@ -3944,11 +3980,17 @@
     yTicks = yTicks.filter(function (v) { return v >= dom.min - 1e-9 && v <= dom.max + 1e-9; });
 
     var legendItems = [];
+    var showAllFitLegend = char.fit_source === "fitted_in_app" &&
+      fitView.legend_all_series === true;
     for (s = 0; s < series.length; s++) {
-      if (char.fit_source === "fitted_in_app" &&
+      if (char.fit_source === "fitted_in_app" && !showAllFitLegend &&
           series[s].kind !== "fit" && series[s].kind !== "component") continue;
-      legendItems.push({ label: series[s].label, color: series[s].color, kind: "line",
-        key: series[s].key });
+      legendItems.push({
+        label: showAllFitLegend && series[s].kind === "raw" ? "Raw data" : series[s].label,
+        color: series[s].color,
+        kind: series[s].kind === "raw" ? "marker" : "line",
+        key: series[s].key
+      });
     }
     var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(fmtNum), legend: legendItems });
     // R7：等比展示（characterization.equal_aspect 或 EIS Nyquist technique）——
@@ -4026,6 +4068,11 @@
       return a.y + (b.y - a.y) * tt;
     }
     var parts = [clipOpenTag(ctx)];
+    if (residualOffset !== null && residualOffset >= dom.min && residualOffset <= dom.max) {
+      parts.push(lineEl(fr.x0, sy(residualOffset), fr.x0 + fr.pw, sy(residualOffset), "#B8B8B8",
+        ' stroke-width="' + px(0.45 * u) + '" stroke-dasharray="' + dashPt("2 2", u) +
+        '" data-chart-part="residual-zero"'));
+    }
     // R6-A：数学裁剪——曲线/填充/标记
     // 须在生成期落在绘图区内（xMin/xMax 或 yMin/yMax 裁切时尤为关键）。
     var clipR = plotClipRect(ctx, fr);
@@ -4178,7 +4225,10 @@
           var ms2 = effMarkStyle(ctx, {
             kind: "point", seriesKey: se3.key, pointKey: null,
             defFill: se3.color, defMarker: mDefMarker, defDiaPt: 144 / 170,
-            defStroke: null, defStrokeWidthPt: null, defOpacity: null
+            defStroke: null,
+            defStrokeWidthPt: se3.style && typeof se3.style.strokeWidthPt === "number"
+              ? se3.style.strokeWidthPt : null,
+            defOpacity: null
           });
           if (ms2.marker === "none") continue;
           var mr2 = ms2.sizePt * u / 2;

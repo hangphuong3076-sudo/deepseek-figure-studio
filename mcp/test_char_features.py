@@ -405,6 +405,75 @@ console.log(JSON.stringify({applied:res.applied,
         self.assertTrue(out["fill03"], "componentFill 应有 ~0.3 透明度填充")
         self.assertTrue(out["warnFree"], "给了 fit_source 不应有 missing 警告")
 
+    def test_fitted_curve_styles_honor_explicit_series_overrides(self):
+        out = run(r"""
+const X=XPS();
+let doc=mkDoc('line',X.cols,X.rows,X.mapping);
+const id=chartOf(doc).id;
+const res=setProps(doc,id,{characterization:{
+  technique:'XPS',x_label:'BE/eV',y_label:'Intensity',fit_source:'fitted_in_app',
+  curves:[{role:'fit',column:'fit',label:'Envelope'},
+          {role:'baseline',column:'base',label:'Background'}]},
+  presentation:{version:1,series:{
+    'curve|fit|s:fit':{stroke:'#C44E52',strokeWidthPt:1.25},
+    'curve|baseline|s:base':{stroke:'#888888',dash:'2 3',strokeWidthPt:0.8}
+  }}});
+const svg=svgOf(chartOf(res.doc));
+console.log(JSON.stringify({
+  fit:svg.includes('stroke="#C44E52"')&&svg.includes('data-series-key="curve|fit|s:fit"'),
+  baseline:svg.includes('stroke="#888888"')&&svg.includes('data-series-key="curve|baseline|s:base"'),
+  dash:svg.includes('stroke-dasharray="2 3"')
+}));
+""")
+        self.assertTrue(out["fit"], "拟合包络应尊重显式系列色")
+        self.assertTrue(out["baseline"], "背景曲线应尊重显式系列色")
+        self.assertTrue(out["dash"], "背景曲线应尊重显式虚线样式")
+
+    def test_fitted_residual_offset_and_full_legend(self):
+        out = run(r"""
+const cols=['BE','Intensity','Residual','Background','Envelope','Component: C–C/C=C'];
+const rows=[[1,40,10,5,38,20],[2,60,-10,5,58,30],[3,45,5,5,43,25]];
+let doc=mkDoc('line',cols,rows,{x:'BE',y:'Intensity'});
+const el=chartOf(doc), id=el.id;
+el.chart.fit={residual_offset:-200,legend_all_series:true};
+const res=setProps(doc,id,{
+  axes:{yMin:-450,yMax:2100},
+  characterization:{technique:'XPS',x_label:'BE',y_label:'Intensity',
+    fit_source:'fitted_in_app',
+    curves:[{role:'baseline',column:'Background',label:'Background'},
+            {role:'fit',column:'Envelope',label:'Envelope'},
+            {role:'component',column:'Component: C–C/C=C',label:'C–C/C=C'}]},
+  presentation:{version:1,legend:{position:'inside-tl'},series:{
+    'raw|Intensity|s:Intensity':{stroke:'#555B61',strokeWidthPt:0.3,
+      marker:'circle',markerFill:'hollow',markerSizePt:2},
+    'curve|baseline|s:Background':{stroke:'#888888',strokeWidthPt:0.8,dash:'5 4'},
+    'curve|fit|s:Envelope':{stroke:'#C44E52'},
+    'curve|component|s:Component: C–C/C=C':{stroke:'#4C72B0'},
+    'curve|residual|s:Residual':{stroke:'#888888',strokeWidthPt:0.45}
+  }}});
+const svg=svgOf(chartOf(res.doc));
+const zero=svg.match(/<line[^>]*y1="([^"]+)"[^>]*data-chart-part="residual-zero"/);
+const residual=svg.match(/<polyline points="([^"]+)"[^>]*data-series-key="curve\|residual\|s:Residual"/);
+const ys=residual?residual[1].split(' ').map(p=>+p.split(',')[1]):[];
+const raw=svg.match(/<polyline[^>]*data-series-key="raw\|Intensity\|s:Intensity"[^>]*>/);
+const rawWidth=raw&&raw[0].match(/stroke-width="([^"]+)"/);
+console.log(JSON.stringify({
+  residual:!!residual, zero:!!zero,
+  offset:!!zero&&ys.some(y=>y<+zero[1])&&ys.some(y=>y>+zero[1]),
+  rawLegend:svg.includes('Raw data'), backgroundLegend:svg.includes('Background'),
+  fitLegend:svg.includes('Envelope')&&svg.includes('C–C/C=C')&&svg.includes('Residual'),
+  rawThin:!!rawWidth&&+rawWidth[1]<1.5,
+  dashed:svg.includes('stroke-dasharray="5 4"')
+}));
+""")
+        self.assertTrue(out["residual"], "应绘制从存储 Residual 列生成的偏移曲线")
+        self.assertTrue(out["zero"], "应显示残差零位参考线")
+        self.assertTrue(out["offset"], "残差应围绕 -200 的零位线偏移")
+        self.assertTrue(out["rawLegend"] and out["backgroundLegend"] and out["fitLegend"],
+                        "完整图例应包含原始数据、拟合、背景、组分和残差")
+        self.assertTrue(out["rawThin"], "显式 raw 线宽应生效")
+        self.assertTrue(out["dashed"], "背景线应使用可见虚线")
+
     def test_component_fill_baseline_absent_uses_zero(self):
         out = run(r"""
 const X=XPS();
