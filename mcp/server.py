@@ -1099,6 +1099,20 @@ def tool_figure_open_instrument(args):
     return result
 
 
+def tool_figure_fit_peaks_global(args):
+    """HTTP joint-fit adapter; no document mutation."""
+    if FITTING is None:
+        raise ToolError("分峰拟合引擎不可用")
+    if (not isinstance(args, dict) or set(args) - {"datasets", "spec", "shared"} or
+            not isinstance(args.get("spec"), dict)):
+        raise ToolError("联合拟合请求需要 datasets、spec 及可选 shared")
+    try:
+        result = FITTING.fit_peaks_global(args.get("datasets"), args["spec"], args.get("shared"))
+    except (TypeError, ValueError, IndexError) as exc:
+        raise ToolError("联合拟合失败：%s" % exc) from exc
+    return {"ok": True, "result": result}
+
+
 def tool_figure_fit_peaks(args):
     if FITTING is None:
         raise ToolError("分峰拟合引擎不可用")

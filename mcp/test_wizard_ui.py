@@ -2165,6 +2165,12 @@ class WizardUITest(unittest.TestCase):
             page.context.close()
 
     def test_39_peak_fit_batch_write_is_one_undoable_commit(self):
+        self._check_peak_fit_batch(False)
+
+    def test_40_peak_fit_global_batch_and_mc_are_saved_and_undoable(self):
+        self._check_peak_fit_batch(True)
+
+    def _check_peak_fit_batch(self, global_fit):
         page = self.open_page(1100, 800)
         try:
             self.open_wizard(page)
@@ -2214,9 +2220,16 @@ class WizardUITest(unittest.TestCase):
               document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR')""",
                                    timeout=30000)
             self.assertLess(page.locator(".peak-fit-component-row").count(), component_count)
+            if global_fit:
+                page.locator('[data-testid="peak-fit-mc"]').click()
+                page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('Monte Carlo 完成 50/50')", timeout=35000)
+                self.assertIn("面积 ±", page.locator('.peak-fit-results').inner_text())
             batch = page.locator('[data-testid="peak-fit-batch"]')
             self.assertFalse(batch.is_disabled())
             batch.click()
+            joint = page.locator('[data-testid="peak-fit-batch-global"]')
+            self.assertFalse(joint.is_checked())
+            if global_fit: joint.check()
             page.locator('[data-testid="peak-fit-batch-preview"]').click()
             page.wait_for_selector('[data-testid="peak-fit-batch-comparison"]',
                                    timeout=30000)
@@ -2241,6 +2254,13 @@ class WizardUITest(unittest.TestCase):
             fits = page.evaluate("""() => App.doc.elements.filter(el =>
               el && el.type === 'chart' && el.chart.fit).map(el => el.id)""")
             self.assertEqual(set(fits), {chart_id, chart_id + "-batch-target"})
+            if global_fit:
+                stored = page.evaluate("() => App.doc.elements.filter(e => e.chart && e.chart.fit).map(e => e.chart.fit)")
+                for fit in stored:
+                    self.assertEqual(fit["spec"]["fit_mode"], "global")
+                    self.assertTrue(all(fit["spec"]["shared"].values()))
+                    self.assertEqual(fit["result"]["uncertainty"]["completed"], 50)
+                    self.assertTrue(all(c["area_pct_sd"] >= 0 for c in fit["components"]))
             self.assertEqual(page.evaluate("App.doc.history.length"), history_before + 1)
             page.locator(".peak-fit-modal .ui-modal-close").click()
             page.wait_for_selector('[data-testid="peak-fit-dialog"]',

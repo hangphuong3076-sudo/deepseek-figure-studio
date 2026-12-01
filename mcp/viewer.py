@@ -1417,6 +1417,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if path == "/api/fit/peaks":
                 self._handle_peak_fit()
                 return
+            if path == "/api/fit/peaks-global":
+                self._handle_peak_fit(global_fit=True)
+                return
             if path in ("/api/fit/bet", "/api/fit/eis"):
                 self._handle_analysis_fit(path)
                 return
@@ -1603,7 +1606,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
             result = shape_calibrations(FIGPATHS.data_dir() / "xps_shape_calibrations.json", method, body)
         self._send_json({"ok": True, "calibrations" if method == "GET" else "calibration": result})
 
-    def _handle_peak_fit(self):
+    def _handle_peak_fit(self, global_fit=False):
         if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
             self.close_connection = True
             self._send_json({"ok": False, "error": "分峰拟合仅允许本机 loopback 请求"}, 403)
@@ -1612,6 +1615,10 @@ class ViewerHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "error": "分峰拟合引擎不可用"}, 503)
             return
         body = self._read_json_body(max_bytes=64 * 1024 * 1024)
+        if global_fit:
+            from server import tool_figure_fit_peaks_global
+            self._send_json(tool_figure_fit_peaks_global(body))
+            return
         if not isinstance(body, dict) or set(body) != {"x", "y", "spec"}:
             raise ValueError("请求必须且只能包含 x、y、spec")
         result = FITTING.fit_peaks(body["x"], body["y"], body["spec"])

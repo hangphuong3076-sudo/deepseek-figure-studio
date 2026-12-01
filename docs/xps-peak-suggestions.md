@@ -233,3 +233,18 @@ LA 面积为当前拟合窗口内的数值积分，改变窗口会改变面积�
 包括区域、组分、峰形、参数、通能、仪器和来源。打开同区域时可勾选「使用标定峰形（锁定）」，
 锁定宽度和形状参数，显示「已标定」并记录标定 id；双方有仪器或通能时必须一致，缺失值记为 null。
 标定代表特定采集条件，不会自动替代用户核对。
+
+
+## 十、联合拟合、相关性与 Monte Carlo 误差（XPS v1.8）
+
+「套用到其他图表…」中可选择「联合拟合（共享半峰宽/峰形/峰间距）」，默认关闭。
+启用后同名组分共享宽度、eta/LA 参数和相对锚峰的偏移；每条谱有自己的整体位移、强度和背景。
+对比确认后所有结果一次写入，一次撤销；metadata 保存 fit_mode、shared 设置及共享值和标准误。
+HTTP POST /api/fit/peaks-global 接收 {datasets:[{id,x,y}],spec,shared}，返回 {ok,result:{results,shared,quality}}。
+Python 接口为 fit_peaks_global(datasets, spec, shared=None)，三个共享开关缺省均为 true。
+
+协方差传播到参数及面积后，|r|≥0.9 的相关对列在质量区，提示无法独立确定；这不代表化学归属得到确认。
+「估计误差（Monte Carlo）」默认进行 50 次，从拟合值出发按残差标准差添加高斯噪声再拟合。
+API 可设置 spec.uncertainty={monte_carlo:N,seed:s}，默认关闭；30 秒停止并记录请求数、完成数及是否超时。
+组分的 center_sd、fwhm_sd、area_pct_sd 是重复拟合样本标准差，面积误差以百分点表示，存入结果 metadata。
+这些误差以选定背景和模型为条件，不覆盖荷电基准、归属和仪器系统误差。

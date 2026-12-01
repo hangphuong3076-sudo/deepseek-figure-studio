@@ -250,6 +250,12 @@
     var removeLowSnrButton = node("button", { type: "button", className: "ui-btn",
       text: "移除低信噪比组分并重新拟合", hidden: true,
       "data-testid": "peak-fit-remove-low-snr" });
+    var mcButton = node("button", { type: "button", className: "ui-btn", text: "估计误差（Monte Carlo）",
+      "data-testid": "peak-fit-mc" });
+    mcButton.addEventListener("click", function () {
+      mcButton.disabled = true;
+      performFit({ monte_carlo: 50 }).catch(function () {}).finally(function () { mcButton.disabled = false; });
+    });
     var batchButton = node("button", { type: "button", className: "ui-btn",
       text: "套用到其他图表…", disabled: true, "data-testid": "peak-fit-batch" });
     var status = node("div", { className: "peak-fit-status", "aria-live": "polite" });
@@ -260,6 +266,7 @@
     var elementRuleOverrides = Object.create(null);
     var expressionErrors = [];
     var result = null;
+    var uncertaintySpec = null;
     var writeSpecOverride = null;
     var laDefaults = { alpha: [1, 0.5, 3], beta: [1, 0.3, 3], gauss_fwhm: [0.5, 0.05, 3] };
     var calibrations = [];
@@ -488,7 +495,7 @@
     resultSection.open = true;
     resultSection.appendChild(node("summary", { text: "结果" }));
     resultSection.appendChild(node("div", { className: "peak-fit-actions" },
-      [autoFit, batchButton, removeLowSnrButton]));
+      [autoFit, batchButton, mcButton, removeLowSnrButton]));
     resultSection.appendChild(field("显示残差小图", showResidual));
     resultSection.appendChild(stats);
     resultSection.appendChild(status);
@@ -1563,6 +1570,7 @@
       if (invalid) throw new Error(invalid.error);
       return {
         window: win, background: bg.value, endpoint_points: Number(nPoints.value),
+        uncertainty: uncertaintySpec, fit_mode: "independent",
         components: components.map(function (c, i) {
           var cb = c.center_bounds || [c.center - Math.max(0.3, (win[1] - win[0]) * 0.03),
             c.center + Math.max(0.3, (win[1] - win[0]) * 0.03)];
@@ -1608,7 +1616,8 @@
         }, [])
       };
     }
-    function performFit() {
+    function performFit(uncertainty) {
+      uncertaintySpec = uncertainty || null;
       var spec;
       try { spec = fitSpec(); }
       catch (err) { status.textContent = err.message; return Promise.resolve(null); }
@@ -1720,7 +1729,9 @@
           node("td", { text: c.area_percent.toFixed(2) }),
           node("td", { text: quality.sigma ? (c.height / quality.sigma).toFixed(2) +
             ((c.height / quality.sigma) < 3 ? " · 低于 3：可能无法与噪声区分（经验阈值）" : "") : "—" }),
-          node("td", { text: "±" + Number(c.standard_errors.center || 0).toFixed(2) }),
+          node("td", { text: c.area_pct_sd != null ?
+            "中心 ±" + Number(c.center_sd).toFixed(3) + " / FWHM ±" + Number(c.fwhm_sd).toFixed(3) +
+            " / 面积 ±" + Number(c.area_pct_sd).toFixed(2) + "%" : "±" + Number(c.standard_errors.center || 0).toFixed(2) }),
           node("td", { text: reportedBounds(c).map(function (flag) {
             return flagNames[flag] || flag;
           }).join("、") || "—" })
@@ -1736,6 +1747,17 @@
           (fitResult.converged ? "已收敛" : "未收敛"),
           title: "σ = 1.4826 × MAD(原始 y 的二阶差分) / √6" }),
         tableWrap);
+      (fitResult.correlations || []).forEach(function (pair) {
+        function caption(value) {
+          var parts = value.split("."), c = fitResult.components.find(function (item) { return item.id === parts[0]; });
+          return (c ? c.label : parts[0]) + " " + ({area: "面积",center: "峰位",fwhm: "半峰宽"}[parts[1]] || parts[1]);
+        }
+        stats.appendChild(node("div", { text: "无法独立确定：" + caption(pair.a) + " ↔ " + caption(pair.b) +
+          " (r=" + pair.r.toFixed(2) + ")" }));
+      });
+      if (fitResult.uncertainty) stats.appendChild(node("div", { text: "Monte Carlo 完成 " +
+        fitResult.uncertainty.completed + "/" + fitResult.uncertainty.requested +
+        (fitResult.uncertainty.timed_out ? "（30 s 时间上限）" : "") }));
       fitResult.quality = quality;
     }
     removeLowSnrButton.addEventListener("click", removeLowSnrAndRefit);
@@ -2019,6 +2041,37 @@
         ]
       });
     }
+    function requestGlobalItems(selected, currentItem) {
+      var items = [currentItem].concat(selected.map(function (selectedItem) {
+        var el = selectedItem.el, data = chartData(el.chart), spec = batchTargetSpec(el, currentItem.spec);
+        spec.charge_correction = batchCorrection(el, data, spec);
+        return { chartEl: el, table: data, spec: spec, components: spec.components.map(function (c) {
+          return { id: c.id, label: c.label, source_ids: c.sources || [], evidence: c.evidence, calibration: c.calibration };
+        }), region: region };
+      }));
+      var shared = { share_fwhm: true, share_shape: true, share_offsets: true };
+      var engineSpec = JSON.parse(JSON.stringify(currentItem.spec));
+      engineSpec.charge_correction = null;
+      return fetch("/api/fit/peaks-global", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ datasets: items.map(function (item) {
+          var correction = item.spec.charge_correction;
+          var delta = correction && !correction.already_applied ? Number(correction.shift) || 0 : 0;
+          item.delta = correction ? Number(correction.shift) || 0 : 0;
+          return { id: item.chartEl.id, x: item.table.x.map(function (x) { return x + delta; }), y: item.table.y };
+        }), spec: engineSpec, shared: shared })
+      }).then(function (r) { return r.json(); }).then(function (payload) {
+        if (!payload.ok) throw new Error(payload.error || "联合拟合失败");
+        items.forEach(function (item) {
+          item.result = payload.result.results[item.chartEl.id];
+          item.result.charge_correction = item.spec.charge_correction;
+          item.result.quality = fitQuality(item.result);
+          item.spec.fit_mode = "global"; item.spec.shared = shared;
+          item.spec.shared_result = payload.result.shared;
+          if (item.spec.charge_correction) item.spec.charge_correction.apply_to_siblings = false;
+        });
+        return items;
+      });
+    }
     function openBatchDialog() {
       if (!result) return;
       var candidates = (app.doc.elements || []).filter(function (el) {
@@ -2046,6 +2099,8 @@
       });
       var body = node("div", { className: "peak-fit-batch-select",
         "data-testid": "peak-fit-batch-select" }, checks.map(function (item) { return item.row; }));
+      var jointOn = node("input", { type: "checkbox", "data-testid": "peak-fit-batch-global" });
+      body.appendChild(field("联合拟合（共享半峰宽/峰形/峰间距）", jointOn));
       global.Ui.modal({
         title: "套用到其他图表", className: "ui-modal-wide peak-fit-modal",
         body: body, actions: [
@@ -2066,7 +2121,7 @@
                 currentSpec.charge_correction.apply_to_siblings = false;
               }
               currentItem.result.quality = currentItem.result.quality || fitQuality(currentItem.result);
-              var pending = selected.reduce(function (chain, selectedItem) {
+              var pending = (jointOn.checked ? requestGlobalItems(selected, currentItem) : selected.reduce(function (chain, selectedItem) {
                 return chain.then(function (items) {
                   var targetEl = selectedItem.el, targetData = chartData(targetEl.chart);
                   var targetSpec = batchTargetSpec(targetEl, currentSpec);
@@ -2122,7 +2177,7 @@
                     }
                   });
                 });
-              }, Promise.resolve([currentItem])).then(function (items) {
+              }, Promise.resolve([currentItem]))).then(function (items) {
                 openBatchComparison(items);
                 return true;
               }).catch(function (err) {
@@ -2204,12 +2259,13 @@
         spec: spec, result: { r_squared: result.r_squared,
           reduced_chi2: result.reduced_chi2, converged: result.converged,
           iterations: result.iterations, nfev: result.nfev || result.iterations,
-          quality: result.quality,
+          quality: result.quality, correlations: result.correlations, uncertainty: result.uncertainty,
           charge_correction: spec.charge_correction },
         components: result.components.map(function (c) {
           var source = components.find(function (item) { return item.id === c.id; }) || {};
           return { id: c.id, label: c.label, center: c.center, fwhm: c.fwhm,
             height: c.height, area: c.area, area_percent: c.area_percent,
+            center_sd: c.center_sd, fwhm_sd: c.fwhm_sd, area_pct_sd: c.area_pct_sd,
             shape: c.shape, alpha: c.alpha, beta: c.beta, gauss_fwhm: c.gauss_fwhm, calibration: source.calibration || (spec.components.find(function (item) { return item.id === c.id; }) || {}).calibration,
             eta: c.eta, bounds_hit: reportedBounds(c), standard_errors: c.standard_errors,
             signal_to_noise: result.quality && result.quality.sigma

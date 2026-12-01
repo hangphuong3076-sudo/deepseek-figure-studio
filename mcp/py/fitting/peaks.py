@@ -2,6 +2,7 @@
 
 import math
 import copy
+import time
 
 import numpy as np
 from scipy.integrate import trapezoid
@@ -183,7 +184,7 @@ def _prepare_components(spec, window, height_limit):
     return components, keys
 
 
-def fit_peaks(x, y, spec):
+def _fit_problem(x, y, spec):
     """Fit components by bounded least-squares and return curves/statistics."""
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
@@ -530,101 +531,325 @@ def fit_peaks(x, y, spec):
         return ((residual_batch(perturbed) - base) /
                 (direction * steps)[:, None]).T
 
-    if len(free):
-        fit = least_squares(residual, initial, bounds=(lower, upper), method="trf",
-                             jac=vectorized_jacobian if vectorizable else "2-point",
-                             x_scale="jac", max_nfev=max(20000, 200 * len(free)))
-        q = fit.x
-        jac = fit.jac
-        nfev = iterations = int(fit.nfev)
-        success, message = bool(fit.success), str(fit.message)
-    else:
-        q = initial
-        jac = np.empty((len(xs), 0))
-        nfev = iterations = 0
-        success, message = True, "所有参数固定"
-    params, component_curves = expand(q), curves(q)
-    envelope = background + np.sum(component_curves, axis=0)
-    residuals = ys - envelope
-    ss_res = float(np.sum(residuals ** 2))
-    ss_tot = float(np.sum((ys - np.mean(ys)) ** 2))
-    r_squared = 1.0 - ss_res / ss_tot if ss_tot > 0 else 1.0
-    dof = max(1, len(ys) - len(q))
-    reduced_chi2 = ss_res / dof
-    covariance = None
-    if len(q) and jac.size:
-        try:
-            covariance = np.linalg.pinv(jac.T @ jac) * reduced_chi2
-        except np.linalg.LinAlgError:
-            covariance = None
+    def finish(q, jac, nfev, success, message, covariance=None):
+        iterations = nfev
+        params, component_curves = expand(q), curves(q)
+        envelope = background + np.sum(component_curves, axis=0)
+        residuals = ys - envelope
+        ss_res = float(np.sum(residuals ** 2))
+        ss_tot = float(np.sum((ys - np.mean(ys)) ** 2))
+        r_squared = 1.0 - ss_res / ss_tot if ss_tot > 0 else 1.0
+        dof = max(1, len(ys) - len(q))
+        reduced_chi2 = ss_res / dof
+        if covariance is None and len(q) and jac.size:
+            try:
+                covariance = np.linalg.pinv(jac.T @ jac) * reduced_chi2
+            except np.linalg.LinAlgError:
+                covariance = None
 
-    def errors_for(key):
-        output = {}
-        if covariance is None:
+        def errors_for(key):
+            output = {}
+            if covariance is None:
+                return output
+            base = params[key]
+            for param in base:
+                gradient = np.zeros(len(q))
+                for i in range(len(q)):
+                    step = math.sqrt(np.finfo(float).eps) * max(1.0, abs(q[i]))
+                    q2 = q.copy()
+                    q2[i] += step
+                    gradient[i] = (expand(q2)[key][param] - base[param]) / step
+                output[param] = float(math.sqrt(max(0.0, gradient @ covariance @ gradient)))
             return output
-        base = params[key]
-        for param in base:
+
+        def effective_relation_value(relation, target_component, target_params):
+            reference = relation["reference"]
+            parameter = relation["parameter"]
+            reference_params = params[reference]
+            if parameter == "center":
+                return target_params["center"] - reference_params["center"]
+            if parameter == "area":
+                target_value = target_params["height"] * _area_factor(target_component, target_params)
+                ref_component = components[by_id[reference]]
+                reference_value = reference_params["height"] * _area_factor(ref_component, reference_params)
+            else:
+                target_value = target_params[parameter]
+                reference_value = reference_params[parameter]
+            return target_value / reference_value if abs(reference_value) > 1e-15 else None
+
+        results = []
+        for index, component in enumerate(components):
+            key = component["id"]
+            p = params[key]
+            area = p["height"] * _area_factor(component, p)
+            cfgs = component["params"]
+            bounds_hit = [name for name in ("center", "fwhm", "fwhm_low", "fwhm_high",
+                                            "height")
+                          if name in cfgs and (
+                              abs(p[name] - cfgs[name]["bounds"][0]) <= 1e-7 or
+                              abs(p[name] - cfgs[name]["bounds"][1]) <= 1e-7)]
+            results.append({
+                "id": key, "label": component["label"], "shape": component["shape"],
+                "center": p["center"], "fwhm": p["fwhm"], "height": p["height"],
+                "area": area, "area_percent": 0.0,
+                "eta": p["eta"], "standard_errors": errors_for(key),
+                "standard_error_note": "近似标准误", "bounds_hit": bounds_hit,
+                "effective_relations": [{
+                    "reference": relation["reference"],
+                    "parameter": relation["parameter"], "op": relation["op"],
+                    "value": relation["value"], "tolerance": relation["tolerance"],
+                    "effective_value": effective_relation_value(relation, component, p)
+                } for relation in relations_by_component.get(key, [])],
+                "fwhm_low": p.get("fwhm_low"), "fwhm_high": p.get("fwhm_high"),
+                **{name: p[name] for name in _LA_DEFAULTS if name in p},
+                "curve": component_curves[index].tolist()
+            })
+        total_area = sum(item["area"] for item in results)
+        for item in results:
+            item["area_percent"] = item["area"] / total_area * 100 if total_area else 0.0
+        return {
+            "correlations": _correlations(components, expand, q, covariance),
+            "uncertainty": None,
+            "schema": "peak-fit-result/1", "engine_version": ENGINE_VERSION,
+            "x": xs.tolist(), "data": ys.tolist(), "background": background.tolist(),
+            "components": results, "envelope": envelope.tolist(),
+            "residual": residuals.tolist(), "r_squared": r_squared,
+            "reduced_chi2": reduced_chi2, "iterations": iterations, "nfev": nfev,
+            "converged": success, "message": message, "background_info": bg_info,
+            "charge_correction": {"shift": shift, "target_eV": charge.get("target_eV")}
+            if charge else None
+        }
+
+    return {"initial": initial, "lower": lower, "upper": upper,
+            "residual": residual, "jacobian": vectorized_jacobian if vectorizable else "2-point",
+            "finish": finish, "expand": expand, "components": components,
+            "free": free, "xs": xs, "ys": ys}
+
+
+def _solve(problem, initial=None, deadline=None, residual=None):
+    base_residual = residual or problem["residual"]
+    def objective(q):
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("Monte Carlo 时间上限")
+        return base_residual(q)
+    q0 = problem["initial"] if initial is None else initial
+    if not len(q0):
+        return q0, np.empty((len(objective(q0)), 0)), 0, True, "所有参数固定"
+    fit = least_squares(objective, q0, bounds=(problem["lower"], problem["upper"]),
+                        jac=problem["jacobian"], x_scale="jac",
+                        max_nfev=max(20000, 200 * len(q0)))
+    return fit.x, fit.jac, int(fit.nfev), bool(fit.success), str(fit.message)
+
+
+def _covariance(jac, residual):
+    if not jac.size:
+        return None
+    return np.linalg.pinv(jac.T @ jac) * float(residual @ residual) / max(1, len(residual) - jac.shape[1])
+
+
+def _correlations(components, expand, q, covariance):
+    if covariance is None or not len(q):
+        return []
+    def metrics(vector):
+        values = expand(vector)
+        numbers, names = [], []
+        for c in components:
+            p = values[c["id"]]
+            for key, value in {**p, "area": p["height"] * _area_factor(c, p)}.items():
+                names.append(c["id"] + "." + key)
+                numbers.append(value)
+        return names, np.asarray(numbers)
+    names, base = metrics(q)
+    gradients = np.zeros((len(base), len(q)))
+    for i in range(len(q)):
+        step = np.sqrt(np.finfo(float).eps) * max(1, abs(q[i]))
+        q2 = q.copy(); q2[i] += step
+        gradients[:, i] = (metrics(q2)[1] - base) / step
+    cov = gradients @ covariance @ gradients.T
+    sd = np.sqrt(np.maximum(0, np.diag(cov)))
+    output = []
+    for i in range(len(names)):
+        for j in range(i + 1, len(names)):
+            if sd[i] > 1e-10 and sd[j] > 1e-10:
+                r = float(np.clip(cov[i,j] / (sd[i] * sd[j]), -1, 1))
+                if abs(r) >= 0.9:
+                    output.append({"a": names[i], "b": names[j], "r": r})
+    return output
+
+
+def _mc_settings(spec):
+    if not isinstance(spec, dict):
+        raise ValueError("spec 必须是对象")
+    cfg = spec.get("uncertainty") or {}
+    if not isinstance(cfg, dict):
+        raise ValueError("uncertainty 必须是对象")
+    count = cfg.get("monte_carlo", 0)
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        raise ValueError("monte_carlo 必须是非负整数")
+    return count, cfg.get("seed")
+
+
+def _add_mc(results, samples, requested, seed, elapsed):
+    for id_, result in results.items():
+        result["uncertainty"] = {"method": "monte_carlo", "requested": requested,
+            "completed": len(samples), "seed": seed, "elapsed_seconds": elapsed,
+            "timed_out": len(samples) < requested}
+        for index, component in enumerate(result["components"]):
+            values = [sample[id_]["components"][index] for sample in samples]
+            for key, target in (("center", "center_sd"), ("fwhm", "fwhm_sd"), ("area_percent", "area_pct_sd")):
+                component[target] = float(np.std([v[key] for v in values], ddof=1)) if len(values) > 1 else None
+
+
+def fit_peaks(x, y, spec):
+    """Fit a spectrum; optional uncertainty={monte_carlo:N, seed:s}."""
+    count, seed = _mc_settings(spec)
+    problem = _fit_problem(x, y, spec)
+    solved = _solve(problem)
+    result = problem["finish"](*solved)
+    if count:
+        start = time.monotonic(); deadline = start + 30
+        rng = np.random.default_rng(seed)
+        samples = []
+        base = np.asarray(result["residual"])
+        sigma = float(np.std(base, ddof=1))
+        for _ in range(count):
+            perturbation = base + rng.normal(0, sigma, len(base))
+            def residual(q):
+                return problem["residual"](q) + perturbation
+            try:
+                sample = problem["finish"](*_solve(problem, solved[0], deadline, residual))
+            except TimeoutError:
+                break
+            samples.append({"single": sample})
+        _add_mc({"single": result}, samples, count, seed, time.monotonic() - start)
+    return result
+
+
+def fit_peaks_global(datasets, spec, shared=None):
+    """Joint least squares using the same compiled local models and constraints."""
+    if not isinstance(datasets, list) or not datasets:
+        raise ValueError("datasets 必须是非空数组")
+    settings = {"share_fwhm": True, "share_shape": True, "share_offsets": True}
+    if shared is not None:
+        if (not isinstance(shared, dict) or set(shared) - set(settings) or
+                any(not isinstance(v, bool) for v in shared.values())):
+            raise ValueError("shared 仅支持 share_fwhm/share_shape/share_offsets 布尔值")
+        settings.update(shared)
+    count, seed = _mc_settings(spec)
+    ids, problems = [], []
+    for data in datasets:
+        if not isinstance(data, dict) or not isinstance(data.get("id"), str) or not data["id"]:
+            raise ValueError("dataset 需要非空字符串 id、x、y")
+        if data["id"] in ids:
+            raise ValueError("dataset id 重复")
+        ids.append(data["id"])
+        problems.append(_fit_problem(data.get("x"), data.get("y"), spec))
+    initial, lower, upper, mappings, owners = [], [], [], [], {}
+    anchor = problems[0]["components"][0]["id"]
+    first_free = {(key, param): i for i, (key, param, *_rest) in enumerate(problems[0]["free"])}
+    can_shift = (anchor, "center") in first_free
+    for dataset_index, problem in enumerate(problems):
+        mapping = []
+        local_anchor = None
+        for key, param, value, bounds in problem["free"]:
+            share = ((settings["share_fwhm"] and param in ("fwhm", "fwhm_low", "fwhm_high")) or
+                     (settings["share_shape"] and param in ("eta", *_LA_DEFAULTS)) or
+                     (settings["share_offsets"] and key.startswith("__delta_")))
+            if dataset_index and share:
+                mapping.append(dict(mappings[0][first_free[(key, param)]]))
+            elif (dataset_index and settings["share_offsets"] and can_shift and
+                  param == "center" and not key.startswith("__")):
+                # Local center = shared center + this spectrum's anchor shift.
+                if local_anchor is None:
+                    local_anchor = len(initial)
+                    initial.append(0.0)
+                    anchor_cfg = problem["components"][0]["params"]["center"]
+                    anchor_value = anchor_cfg["value"]
+                    lower.append(anchor_cfg["bounds"][0] - anchor_value)
+                    upper.append(anchor_cfg["bounds"][1] - anchor_value)
+                    owners[local_anchor] = ids[dataset_index] + ".shift"
+                coefficients = dict(mappings[0][first_free[(key, param)]])
+                coefficients[local_anchor] = 1.0
+                mapping.append(coefficients)
+            else:
+                index = len(initial)
+                mapping.append({index: 1.0})
+                initial.append(value); lower.append(bounds[0]); upper.append(bounds[1])
+                owners[index] = ids[dataset_index] + "." + key + "." + param
+        mappings.append(mapping)
+    matrices = []
+    for mapping in mappings:
+        matrix = np.zeros((len(mapping), len(initial)))
+        for row, coefficients in enumerate(mapping):
+            for col, value in coefficients.items():
+                matrix[row, col] = value
+        matrices.append(matrix)
+    def residual(q):
+        return np.concatenate([p["residual"](m @ q) for p, m in zip(problems, matrices)])
+    joint = {"initial": np.asarray(initial), "lower": np.asarray(lower), "upper": np.asarray(upper),
+             "jacobian": "2-point", "residual": residual}
+    solved = _solve(joint)
+    q, jac, nfev, converged, message = solved
+    covariance = _covariance(jac, residual(q))
+    def finish(vector, joint_covariance=covariance):
+        results = {}
+        for id_, problem, matrix in zip(ids, problems, matrices):
+            local_q = matrix @ vector
+            local_cov = matrix @ joint_covariance @ matrix.T if joint_covariance is not None else None
+            results[id_] = problem["finish"](local_q, np.empty((len(problem["xs"]), 0)),
+                                             nfev, converged, message, local_cov)
+        return results
+    results = finish(q)
+    shared_values = {}
+    for index, owner in owners.items():
+        shared_values[owner] = {"value": float(q[index]), "error":
+            float(np.sqrt(max(0, covariance[index,index]))) if covariance is not None else None}
+    # Also expose the resolved shared parameters by component id, without dataset prefixes.
+    values = problems[0]["expand"](matrices[0] @ q)
+    parameters = {}
+    for key, params in values.items():
+        parameters[key] = {name: value for name, value in params.items()
+            if (settings["share_fwhm"] and name in ("fwhm", "fwhm_low", "fwhm_high")) or
+               (settings["share_shape"] and name in ("eta", *_LA_DEFAULTS))}
+        if settings["share_offsets"]:
+            parameters[key]["offset"] = params["center"] - values[anchor]["center"]
+    parameter_errors = {}
+    for key in parameters:
+        parameter_errors[key] = {}
+        for name in parameters[key]:
             gradient = np.zeros(len(q))
             for i in range(len(q)):
-                step = math.sqrt(np.finfo(float).eps) * max(1.0, abs(q[i]))
-                q2 = q.copy()
-                q2[i] += step
-                gradient[i] = (expand(q2)[key][param] - base[param]) / step
-            output[param] = float(math.sqrt(max(0.0, gradient @ covariance @ gradient)))
-        return output
-
-    def effective_relation_value(relation, target_component, target_params):
-        reference = relation["reference"]
-        parameter = relation["parameter"]
-        reference_params = params[reference]
-        if parameter == "center":
-            return target_params["center"] - reference_params["center"]
-        if parameter == "area":
-            target_value = target_params["height"] * _area_factor(target_component, target_params)
-            ref_component = components[by_id[reference]]
-            reference_value = reference_params["height"] * _area_factor(ref_component, reference_params)
-        else:
-            target_value = target_params[parameter]
-            reference_value = reference_params[parameter]
-        return target_value / reference_value if abs(reference_value) > 1e-15 else None
-
-    results = []
-    for index, component in enumerate(components):
-        key = component["id"]
-        p = params[key]
-        area = p["height"] * _area_factor(component, p)
-        cfgs = component["params"]
-        bounds_hit = [name for name in ("center", "fwhm", "fwhm_low", "fwhm_high",
-                                        "height")
-                      if name in cfgs and (
-                          abs(p[name] - cfgs[name]["bounds"][0]) <= 1e-7 or
-                          abs(p[name] - cfgs[name]["bounds"][1]) <= 1e-7)]
-        results.append({
-            "id": key, "label": component["label"], "shape": component["shape"],
-            "center": p["center"], "fwhm": p["fwhm"], "height": p["height"],
-            "area": area, "area_percent": 0.0,
-            "eta": p["eta"], "standard_errors": errors_for(key),
-            "standard_error_note": "近似标准误", "bounds_hit": bounds_hit,
-            "effective_relations": [{
-                "reference": relation["reference"],
-                "parameter": relation["parameter"], "op": relation["op"],
-                "value": relation["value"], "tolerance": relation["tolerance"],
-                "effective_value": effective_relation_value(relation, component, p)
-            } for relation in relations_by_component.get(key, [])],
-            "fwhm_low": p.get("fwhm_low"), "fwhm_high": p.get("fwhm_high"),
-            **{name: p[name] for name in _LA_DEFAULTS if name in p},
-            "curve": component_curves[index].tolist()
-        })
-    total_area = sum(item["area"] for item in results)
-    for item in results:
-        item["area_percent"] = item["area"] / total_area * 100 if total_area else 0.0
-    return {
-        "schema": "peak-fit-result/1", "engine_version": ENGINE_VERSION,
-        "x": xs.tolist(), "data": ys.tolist(), "background": background.tolist(),
-        "components": results, "envelope": envelope.tolist(),
-        "residual": residuals.tolist(), "r_squared": r_squared,
-        "reduced_chi2": reduced_chi2, "iterations": iterations, "nfev": nfev,
-        "converged": success, "message": message, "background_info": bg_info,
-        "charge_correction": {"shift": shift, "target_eV": charge.get("target_eV")}
-        if charge else None
-    }
+                step = np.sqrt(np.finfo(float).eps) * max(1, abs(q[i]))
+                perturbed = q.copy(); perturbed[i] += step
+                p2 = problems[0]["expand"](matrices[0] @ perturbed)
+                value = p2[key]["center"] - p2[anchor]["center"] if name == "offset" else p2[key][name]
+                gradient[i] = (value - parameters[key][name]) / step
+            parameter_errors[key][name] = (float(np.sqrt(max(0, gradient @ covariance @ gradient)))
+                                            if covariance is not None else None)
+    if count:
+        start = time.monotonic(); deadline = start + 30
+        rng = np.random.default_rng(seed)
+        samples = []
+        offsets = np.concatenate([np.asarray(r["residual"]) for r in results.values()])
+        sigmas = np.concatenate([np.full(len(r["residual"]), np.std(r["residual"], ddof=1))
+                                 for r in results.values()])
+        for _ in range(count):
+            perturbation = offsets + rng.normal(0, sigmas)
+            try:
+                sample_q = _solve(joint, q, deadline, lambda v: residual(v) + perturbation)[0]
+            except TimeoutError:
+                break
+            samples.append(finish(sample_q, None))
+        _add_mc(results, samples, count, seed, time.monotonic() - start)
+    residuals = residual(q)
+    all_y = np.concatenate([p["ys"] for p in problems])
+    ss_total = float(np.sum((all_y - all_y.mean()) ** 2))
+    return {"results": results,
+            "correlations": [dict(pair, dataset=id_) for id_, result in results.items()
+                             for pair in result["correlations"]],
+            "shared": {"settings": settings, "parameters": parameters,
+            "errors": parameter_errors,
+            "variables": shared_values}, "quality": {
+        "r_squared": 1 - float(residuals @ residuals) / ss_total if ss_total else 1.0,
+        "reduced_chi2": float(residuals @ residuals) / max(1, len(all_y) - len(q)),
+        "converged": converged}}

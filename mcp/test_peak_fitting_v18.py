@@ -109,3 +109,97 @@ class LATests(unittest.TestCase):
                 self.assertTrue((Path(tmp) / "xps_shape_calibrations.json").exists())
             finally:
                 httpd.shutdown(); httpd.server_close(); thread.join(3)
+
+
+class GlobalTests(unittest.TestCase):
+    def synthetic(self):
+        x = np.linspace(-4, 6, 401)
+        spec = {"background": "none", "components": [
+            _component("a", 0, 0.95, 100, 0.3, 0.5),
+            _component("b", 1.1, 0.95, 12, 0.3, 0.5)]}
+        for c in spec["components"]:
+            c["eta"]["fixed"] = True
+        rng = np.random.default_rng(29)
+        datasets, areas = [], []
+        for i,(shift, height, weak) in enumerate([(-0.12, 120, 8), (0.05, 80, 7), (0.16, 160, 10)]):
+            y = _pv(x, shift, 0.9, height, 0.3) + _pv(x, 1.1+shift, 0.9, weak, 0.3)
+            y += rng.normal(0, 0.7, len(x))
+            datasets.append(dict(id=str(i), x=x.tolist(), y=y.tolist()))
+            areas.append(weak * _area_factor({"shape": "pseudo_voigt"}, dict(fwhm=0.9, eta=0.3)))
+        return datasets, spec, areas
+
+    def test_global_shared_width_offsets_and_weak_area(self):
+        from fitting import fit_peaks_global
+        datasets, spec, areas = self.synthetic()
+        independent = [fit_peaks(d["x"],d["y"],spec) for d in datasets]
+        joint = fit_peaks_global(datasets,spec,{})
+        actual = list(joint["results"].values())
+        self.assertTrue(joint["quality"]["converged"])
+        for result in actual:
+            self.assertEqual(set(result),set(independent[0]))
+            for c in result["components"]:
+                self.assertLess(abs(c["fwhm"] / 0.9 - 1),0.02)
+        self.assertAlmostEqual(actual[0]["components"][1]["center"] - actual[0]["components"][0]["center"],
+                               actual[2]["components"][1]["center"] - actual[2]["components"][0]["center"],places=10)
+        error = lambda results: np.sqrt(np.mean([(r["components"][1]["area"] - a)**2 for r,a in zip(results,areas)]))
+        self.assertLess(error(actual),error(independent))
+        unshared = fit_peaks_global(datasets,spec,dict(share_fwhm=False,share_shape=False,share_offsets=False))
+        for d,r in zip(datasets,independent):
+            np.testing.assert_allclose(unshared["results"][d["id"]]["envelope"],r["envelope"],rtol=1e-5,atol=1e-4)
+
+    def test_correlations_overlap_vs_separated(self):
+        x = np.linspace(-5,9,501)
+        for gap,expected in [(0.3,True),(3,False)]:
+            spec = {"background":"none", "components":[_component("a",0,1,100,0.3),_component("b",gap,1,50,0.3)]}
+            for c in spec["components"]: c["eta"]["fixed"]=True
+            y = _pv(x,0,1,100,0.3)+_pv(x,gap,1,50,0.3)+np.random.default_rng(7).normal(0,0.1,len(x))
+            result = fit_peaks(x,y,spec)
+            pairs=[c for c in result["correlations"] if c["a"]=="a.area" and c["b"]=="b.area"]
+            self.assertEqual(bool(pairs),expected)
+            if not expected: self.assertEqual(result["correlations"],[])
+
+    def test_mc_finite_positive_and_repeatable(self):
+        datasets,spec,_ = self.synthetic()
+        spec["uncertainty"]={"monte_carlo":20,"seed":38}
+        d=datasets[0]
+        a,b=[fit_peaks(d["x"],d["y"],spec) for _ in range(2)]
+        self.assertEqual(a["uncertainty"]["completed"],20)
+        for ca,cb in zip(a["components"],b["components"]):
+            for key in ("center_sd","fwhm_sd","area_pct_sd"):
+                self.assertTrue(np.isfinite(ca[key]) and ca[key]>0)
+                self.assertEqual(ca[key],cb[key])
+
+    def test_global_http_and_mc_constraints(self):
+        from fitting import fit_peaks_global
+        import server
+        datasets,spec,_=self.synthetic()
+        spec["constraints"]=[{"type":"relation","reference":"a","component":"b","parameter":"fwhm","op":"*","value":1}]
+        spec["uncertainty"]={"monte_carlo":3,"seed":9}
+        result=server.tool_figure_fit_peaks_global(dict(datasets=datasets,spec=spec))["result"]
+        for fitted in result["results"].values():
+            self.assertEqual(fitted["uncertainty"]["completed"],3)
+            self.assertGreater(fitted["components"][1]["area_pct_sd"],0)
+            self.assertEqual(fitted["components"][0]["fwhm"],fitted["components"][1]["fwhm"])
+        import viewer
+        httpd=ThreadingHTTPServer(("127.0.0.1",0),viewer.ViewerHandler)
+        thread=threading.Thread(target=httpd.serve_forever,daemon=True);thread.start()
+        try:
+            req=urllib.request.Request("http://127.0.0.1:%d/api/fit/peaks-global"%httpd.server_address[1],
+                data=json.dumps(dict(datasets=datasets,spec=spec)).encode(),headers={"Content-Type":"application/json"})
+            with urllib.request.urlopen(req) as response: payload=json.load(response)
+            self.assertTrue(payload["ok"])
+            self.assertEqual(len(payload["result"]["results"]),3)
+        finally:
+            httpd.shutdown();httpd.server_close();thread.join(3)
+
+    def test_mc_time_limit_also_applies_when_all_parameters_are_fixed(self):
+        data, spec, _ = self.synthetic()
+        spec["components"] = spec["components"][:1]
+        for cfg in spec["components"][0].values():
+            if isinstance(cfg, dict) and "value" in cfg:
+                cfg["fixed"] = True
+        spec["uncertainty"] = {"monte_carlo": 50, "seed": 1}
+        with patch("fitting.peaks.time.monotonic", side_effect=range(1000)):
+            result = fit_peaks(data[0]["x"], data[0]["y"], spec)
+        self.assertTrue(result["uncertainty"]["timed_out"])
+        self.assertLess(result["uncertainty"]["completed"], 50)
