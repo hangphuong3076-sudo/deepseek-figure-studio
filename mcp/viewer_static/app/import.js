@@ -1309,10 +1309,26 @@
           return index >= 0 ? row[index] : null;
         });
       }) : blockRows;
+      var columns = block.columns;
+      if (result.dataset.technique === 'xps') {
+        var kinetic = columns.findIndex(function (column) {
+          return column.role === 'x' && /kinetic|\bke\b/i.test(column.quantity + ' ' + column.name);
+        });
+        if (kinetic >= 0) {
+          var sourceEnergy = (result.dataset.acquisition || {}).source_energy;
+          sourceEnergy = Number(sourceEnergy && typeof sourceEnergy === 'object' ? sourceEnergy.value : sourceEnergy);
+          if (!isFinite(sourceEnergy) || sourceEnergy <= 0) throw new Error('动能轴转换为结合能需要 X 射线源能量');
+          names = names.concat('Binding Energy (eV)');
+          columns = columns.map(function (column, index) {
+            return index === kinetic ? Object.assign({}, column, { role: 'aux' }) : column;
+          }).concat({ name: 'Binding Energy (eV)', quantity: 'binding_energy', unit: 'eV', role: 'x' });
+          rows = rows.map(function (row) { return row.concat(sourceEnergy - Number(row[kinetic])); });
+        }
+      }
       return {
         id: block.id,
         label: block.label,
-        columns: block.columns,
+        columns: columns,
         data: { columns: names, rows: rows }
       };
     });
@@ -1549,6 +1565,9 @@
         reasons: ['按仪器数据推荐'] };
     });
     var sourceInfo = instrumentSourceInfo(dataset, blocks);
+    if (dataset.technique === 'xps' && (dataset.blocks || []).some(function (block) {
+      return block.columns.some(function (column) { return column.role === 'x' && /kinetic|\bke\b/i.test(column.quantity + ' ' + column.name); });
+    })) sourceInfo.instrument.energy_conversion = { formula: 'BE = source_energy - KE', source_energy: dataset.acquisition.source_energy };
     if (drift) sourceInfo.xps_drift = drift;
     if (dataset.technique === 'eis' && blocks.some(function (block) {
       return !negativeImaginary(block) && !!rawImaginary(block);

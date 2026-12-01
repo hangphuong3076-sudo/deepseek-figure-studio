@@ -208,6 +208,16 @@
     var info = el.chart.data.source_info || {};
     return info.block_label || info.block && info.block.label || el.name || "";
   }
+  function normalizeXpsRegion(value) {
+    var normalized = String(value || "").replace(/\s+(?:scan|region)\b.*$/i, "")
+      .toLowerCase().replace(/\s+/g, "").replace(/[‐‑‒–—−]/g, "-");
+    var table = global.FigPresets && global.FigPresets.xpsElementLines && global.FigPresets.xpsElementLines();
+    var symbol = table && Object.keys(table.elements).find(function (key) { return key.toLowerCase() === normalized; });
+    var main = symbol && table.elements[symbol].lines.find(function (line) { return line.role === "main"; });
+    var shell = main && main.line.match(/\d[spdf]/i);
+    if (shell) return normalized + shell[0].toLowerCase();
+    return normalized === "c" ? "c1s" : normalized;
+  }
   function loadUserTemplates() {
     return fetch("/api/xps/user-templates").then(function (response) { return response.json(); })
       .then(function (payload) {
@@ -290,9 +300,7 @@
     var lineElements = elementLineTable && elementLineTable.elements || {};
     var MANUAL_TEMPLATE = "__manual__";
     function normalizeRegion(value) {
-      var normalized = String(value || "").toLowerCase().replace(/\s+/g, "")
-        .replace(/[‐‑‒–—−]/g, "-");
-      return normalized === "c" ? "c1s" : normalized;
+      return normalizeXpsRegion(value);
     }
     function xpsRegionMatch(template, value) {
       var target = normalizeRegion(template.region);
@@ -3072,9 +3080,12 @@
     var app = global.App, selected = global.FigDoc.get(app.doc, chartId);
     var hash = selected && sourceHash(selected);
     if (!hash) throw new Error("一键 XPS 报告需要同一导入文件的来源 SHA-256");
-    var charts = app.doc.elements.filter(function (el) {
+    var sourceCharts = app.doc.elements.filter(function (el) {
       if (!el || el.type !== "chart" || !el.chart || sourceHash(el) !== hash ||
           String((el.chart.characterization || {}).technique).toLowerCase() !== "xps") return false;
+      return true;
+    });
+    var charts = sourceCharts.filter(function (el) {
       var region = chartRegion(el);
       if (/wide|survey|全谱|宽谱|^su1s$/i.test(region)) return false;
       var data = chartData(el.chart);
@@ -3084,10 +3095,11 @@
     var body = node("div", { "data-testid": "xps-report-summary" });
     var progress = node("div", { text: "正在准备同源窄谱…", "aria-live": "polite" });
     body.appendChild(progress);
-    var entries = [], unfitted = [], correction = null, controls = [];
+    var entries = [], unfitted = sourceCharts.filter(function (el) { return charts.indexOf(el) < 0; })
+      .map(function (el) { return { region: chartRegion(el), reason: "全谱用于元素核验，请选窄谱进行分峰" }; }), correction = null, controls = [];
     global.Ui.modal({ title: "一键 XPS 报告", className: "ui-modal-wide peak-fit-modal", body: body,
       actions: [{ label: "关闭", onClick: function () { return true; } }] });
-    var c1s = charts.find(function (el) { return /^c(?:1s)?$/i.test(chartRegion(el).replace(/\s+/g, "")); });
+    var c1s = charts.find(function (el) { return normalizeXpsRegion(chartRegion(el)) === "c1s"; });
     var ordered = c1s ? [c1s].concat(charts.filter(function (el) { return el !== c1s; })) : charts;
     return ordered.reduce(function (chain, el) {
       return chain.then(function () {
@@ -3121,7 +3133,7 @@
       });
     }).then(function () {
       progress.textContent = "已拟合 " + entries.length + " 个区域；Δ=" +
-        (correction ? Number(correction.shift).toFixed(4) : "未确定") + " eV；一次撤销可还原全部写入。";
+        (correction ? Number(correction.shift).toFixed(4) : "未校正（缺少可用的 C 1s 基准）") + " eV；一次撤销可还原全部写入。";
       var info = selected.chart.data.source_info || {}, elements = info.elements || {};
       var automatic = elements.auto || elements.detected || [];
       body.appendChild(node("div", { text: "元素（自动）：" + automatic.map(function (item) {

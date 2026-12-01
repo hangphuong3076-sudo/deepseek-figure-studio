@@ -5,7 +5,7 @@ import numpy as np
 from scipy.integrate import trapezoid
 from scipy.signal import savgol_filter
 
-from .xps_elements import _REGION_SUFFIX, _survey_spectrum, detect_elements
+from .xps_elements import _REGION_SUFFIX, _survey_spectrum, detect_elements, _lines
 
 DRIFT_BE_EV = 0.2
 DRIFT_AREA_PCT = 10
@@ -14,7 +14,14 @@ DRIFT_OVERLAP = 0.8
 
 def normalize_region(value):
     value = re.sub(r"\s+", "", _REGION_SUFFIX.sub("", str(value or "")).lower())
-    return "c1s" if value == "c" else value
+    element = next((item for symbol, item in _lines()["elements"].items() if symbol.lower() == value), None)
+    if element:
+        line = next((line for line in element["lines"] if line.get("role") == "main"), None)
+        if line:
+            match = re.search(r"\d[spdf]", line["line"], re.I)
+            if match:
+                return value + match[0].lower()
+    return value
 
 
 def check_drift(dataset):

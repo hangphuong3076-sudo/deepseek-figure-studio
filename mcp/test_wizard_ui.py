@@ -2633,6 +2633,81 @@ class WizardUITest(unittest.TestCase):
         finally:
             page.context.close()
 
+    def _check_xps_report_format(self, pattern, format_id):
+        public = ROOT.parents[1] / '示例数据' / '仪器原始数据' / '01_XPS'
+        path = next(public.glob(pattern), None)
+        if path is None: self.skipTest('缺少公开 XPS 样例：' + pattern)
+        page = self.open_page(1280,900)
+        errors = []
+        page.on('pageerror',lambda error: errors.append(str(error)))
+        try:
+            self._open_instrument(page,path)
+            self._finish_instrument(page)
+            before=page.evaluate("() => App.doc.elements.filter(e=>e.type==='chart')")
+            self.assertTrue(before)
+            self.assertTrue(all(c['chart']['data']['source_info']['instrument']['format_id']==format_id for c in before))
+            history=page.evaluate('App.doc.history.length')
+            page.evaluate('id => { PeakFitting.report(id); }', before[0]['id'])
+            page.wait_for_function("() => {const e=document.querySelector('[data-testid=\"xps-report-summary\"]');return e&&(e.dataset.complete||e.dataset.error);}",timeout=90000)
+            summary=page.get_by_test_id('xps-report-summary')
+            self.assertEqual(summary.get_attribute('data-complete'),'true',summary.inner_text())
+            after=page.evaluate("() => App.doc.elements.filter(e=>e.type==='chart')")
+            fitted=[e for e in after if e['chart'].get('fit')]
+            unfit=summary.get_by_test_id('xps-report-unfitted').all_inner_texts()
+            def narrow(c):
+                import re
+                label=c['chart']['data']['source_info'].get('block_label',c['name'])
+                data=c['chart']['data']['inline']; xi=data['columns'].index(c['chart']['mapping']['x'])
+                xs=[row[xi] for row in data['rows']]
+                return not re.search(r'wide|survey|全谱|宽谱|^su1s$',label,re.I) and max(xs)-min(xs)<500
+            narrow_count=sum(narrow(c) for c in before)
+            self.assertEqual(len(fitted)+len(unfit),len(before),summary.inner_text())
+            self.assertTrue(fitted or unfit)
+            self.assertTrue(all('未拟合（' in reason and len(reason.split('（')[1])>2 for reason in unfit))
+            if fitted:
+                corrections=[e['chart']['fit']['spec']['charge_correction'] for e in fitted]
+                self.assertEqual(len({c['shift'] for c in corrections}),1)
+                c1=next(c for c in corrections if c.get('reference_region')=='C 1s' or c.get('measured_position_eV') is not None)
+                measured=c1.get('measured_position_eV')
+                self.assertIsNotNone(measured)
+                self.assertAlmostEqual(c1['shift'],c1['target_eV']-measured)
+                self.assertLess(abs(c1['shift']),15,'Binding-energy charge shift should not compensate an unconverted kinetic axis')
+                if '动能轴' in path.name:
+                    self.assertTrue(all('energy_conversion' in c['chart']['data']['source_info']['instrument'] for c in before))
+                self.assertEqual(page.evaluate('App.doc.history.length'),history+1)
+            else:
+                self.assertIn('未校正',summary.inner_text())
+                self.assertEqual(page.evaluate('App.doc.history.length'),history)
+            evidence=ROOT/'docs/optimization/xps-v19-v2'
+            evidence.mkdir(parents=True,exist_ok=True)
+            (evidence/(format_id+'-'+path.suffix.lstrip('.')+'-'+str(narrow_count)+'.json')).write_text(json.dumps({
+                'file':str(path),'format':format_id,'fitted':[{'region':c['name'],'r2':c['chart']['fit']['result']['r_squared'],
+                 'delta':c['chart']['fit']['spec']['charge_correction']} for c in fitted],
+                'unfitted':unfit,'summary':summary.inner_text(),'errors':errors},ensure_ascii=False,indent=2),encoding='utf-8')
+            self.assertEqual(errors,[])
+            summary.get_by_role('button',name='导出合并 CSV',exact=True).wait_for()
+            page.locator('.ui-modal-overlay').last.get_by_role('button',name='关闭',exact=True).click()
+            if fitted:
+                page.locator('#btn-undo').click()
+                self.assertEqual(page.evaluate("() => App.doc.elements.filter(e=>e.type==='chart')"),before)
+        finally:
+            page.context.close()
+
+    def test_47_xps_report_phi(self):
+        self._check_xps_report_format('*.spe','phi_spe')
+
+    def test_48_xps_report_specs(self):
+        self._check_xps_report_format('*.sle','specs_sle')
+
+    def test_49_xps_report_thermo(self):
+        self._check_xps_report_format('*.xlsx','thermo_avantage')
+
+    def test_50_xps_report_vamas_binding(self):
+        self._check_xps_report_format('*未荷电校正.vms','vamas')
+
+    def test_51_xps_report_vamas_kinetic(self):
+        self._check_xps_report_format('*动能轴.vms','vamas')
+
     def test_28_legacy_spectra_and_battery_csvs_use_instrument_flow(self):
         fixtures = ROOT / "docs" / "optimization" / "instruments" / "fixtures"
         cases = [
