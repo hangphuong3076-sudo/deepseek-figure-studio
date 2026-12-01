@@ -208,6 +208,13 @@
     var info = el.chart.data.source_info || {};
     return info.block_label || info.block && info.block.label || el.name || "";
   }
+  function loadUserTemplates() {
+    return fetch("/api/xps/user-templates").then(function (response) { return response.json(); })
+      .then(function (payload) {
+        if (!payload.ok) throw new Error(payload.error || "读取用户模板失败");
+        return payload.templates;
+      });
+  }
   function chargeChartOperations(el, correction) {
     var chart = el.chart, data = JSON.parse(JSON.stringify(chart.data.inline));
     var info = JSON.parse(JSON.stringify(chart.data.source_info || {}));
@@ -324,6 +331,19 @@
     }));
     var nPoints = valueInput(5, 1, 1);
     var templateSelect = node("select", { "data-testid": "peak-fit-template" });
+    function addUserTemplates(records) {
+      var matching = records.filter(function (item) { return normalizeRegion(item.region) === normalizeRegion(region); });
+      if (!matching.length) return;
+      var group = node("optgroup", { label: "我的模板" });
+      matching.forEach(function (item) {
+        var template = { id: "user:" + item.id, label: item.name, region: item.region,
+          technique: "xps", window_eV: item.spec.window, components: item.model.components,
+          user_model: item };
+        templates.push(template);
+        group.appendChild(node("option", { value: template.id, text: item.name + (item.default ? "（默认）" : "") }));
+      });
+      templateSelect.appendChild(group);
+    }
     if (technique === "xps") {
       templateSelect.appendChild(node("option", { value: MANUAL_TEMPLATE,
         text: "不使用模板（手动添加组分）" }));
@@ -1134,6 +1154,24 @@
         setTemplateWindow(activeTemplateWindow);
         renderTemplateInfo(template);
       }
+      if (template.user_model) {
+        var saved = template.user_model, model = saved.model;
+        components = JSON.parse(JSON.stringify(model.components));
+        ruleCards = JSON.parse(JSON.stringify(model.rule_cards || []));
+        constraintRules = JSON.parse(JSON.stringify(model.constraint_rules || []));
+        elementRuleOverrides = Object.assign({}, model.element_rule_overrides || {});
+        bg.value = typeof saved.spec.background === "object" ? saved.spec.background.type : saved.spec.background;
+        nPoints.value = saved.spec.endpoint_points || 5;
+        chargeSelect.replaceChildren();
+        components.forEach(function (c) { chargeSelect.appendChild(node("option", { value: c.id, text: c.label })); });
+        chargeSelect.disabled = !components.length;
+        var reference = components.find(function (c) { return /C\s*[–—-]\s*C|C\s*1s/i.test(c.label); });
+        if (reference) chargeSelect.value = reference.id;
+        result = null;
+        status.textContent = "用户模板：" + saved.name;
+        draw();
+        return;
+      }
       var guidanceOnly = technique === "xps" && template.guidance_only === true;
       if (guidanceOnly) {
         constraintRules = [];
@@ -1743,6 +1781,7 @@
         }),
         charge_correction: chargeCorrectionSpec(),
         template_id: templateSelect.value,
+        user_template: templateSelect.value.indexOf("user:") === 0 ? templateSelect.value.slice(5) : null,
         rule_cards: ruleCards.map(function (card) {
           return { target: card.targetId, origin: card.origin, sources: card.sources.slice(),
             target_label: (findComponent(card.targetId) || {}).label,
@@ -2397,6 +2436,7 @@
           sourceInfo.id || sourceInfo.file_name);
       sourceRef = sourceRef || chart.data.source_ref || chart.data.ref || ("peak-fit:" + chartId);
       var spec = fitSpec();
+      if (sourceInfo && spec.user_template) sourceInfo.user_template = spec.user_template;
       var fit = { schema: "peak-fit/1", engine_version: result.engine_version,
         spec: spec, result: { r_squared: result.r_squared,
           reduced_chi2: result.reduced_chi2, converged: result.converged,
@@ -2556,6 +2596,28 @@
       else status.textContent = "请先完成拟合";
     });
     resultSection.append(copyMethods, downloadMethods);
+    function saveUserTemplate() {
+      var name = node("input", { type: "text", value: region + " 模型", "data-testid": "xps-template-name" });
+      var regionInput = node("input", { type: "text", value: normalizeRegion(region), "data-testid": "xps-template-region" });
+      var defaultOn = node("input", { type: "checkbox", "data-testid": "xps-template-default" });
+      var notice = node("div", { role: "status" });
+      global.Ui.modal({ title: "保存为我的模板", body: node("div", {}, [field("名称", name),
+        field("区域", regionInput), field("设为该区域默认", defaultOn), notice]),
+        actions: [{ label: "保存", primary: true, onClick: function () {
+          return metadataReady.then(function () {
+            return fetch("/api/xps/user-templates", { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name: name.value, region: regionInput.value, default: defaultOn.checked,
+                spec: fitSpec(), model: { components: components, rule_cards: ruleCards,
+                  constraint_rules: constraintRules, element_rule_overrides: elementRuleOverrides },
+                source: { chart: chartEl.name, software: software } }) });
+          }).then(function (r) { return r.json(); }).then(function (payload) {
+            if (!payload.ok) throw new Error(payload.error);
+            addUserTemplates([payload.template]);
+            status.textContent = "已保存用户模板：" + payload.template.name;
+            return true;
+          }).catch(function (err) { notice.textContent = err.message; return false; });
+        } }] });
+    }
     autoFit.addEventListener("click", function () { applyTemplate(); performFit(); });
     batchButton.addEventListener("click", openBatchDialog);
     templateSelect.addEventListener("change", function () {
@@ -2675,6 +2737,16 @@
       if (aiController) aiController.abort();
     });
     var savedFitSpec = chart.fit && chart.fit.spec;
+    if (options.userTemplates) {
+      addUserTemplates(options.userTemplates);
+      var defaultTemplate = options.userTemplates.find(function (item) {
+        return item.default && normalizeRegion(item.region) === normalizeRegion(region);
+      });
+      if (defaultTemplate) {
+        templateSelect.value = "user:" + defaultTemplate.id;
+        suggested = templates.find(function (item) { return item.id === templateSelect.value; });
+      }
+    }
     (savedFitSpec && savedFitSpec.rule_cards || []).forEach(function (card) {
       if (card.decision && card.decision.eligible) {
         elementRuleOverrides[card.decision.label] = card.active === true;
@@ -2779,12 +2851,33 @@
       correctionOperations: function (correction) { return chargeChartOperations(chartEl, correction); }
     };
     if (technique === "xps") loadCalibrations();
+    if (technique === "xps") {
+      metadataReady = Promise.all([metadataReady, loadUserTemplates().then(function (records) {
+        addUserTemplates(records);
+        if (savedFitSpec && savedFitSpec.user_template) {
+          templateSelect.value = "user:" + savedFitSpec.user_template;
+          if (templateSelect.value) {
+            applyTemplate();
+            components.forEach(function (c) {
+              var stored = (chart.fit.components || []).find(function (item) { return item.id === c.id; });
+              var cfg = (savedFitSpec.components || []).find(function (item) { return item.id === c.id; });
+              ["center", "fwhm", "height", "eta", "alpha", "beta", "gauss_fwhm"].forEach(function (key) {
+                if (stored && stored[key] != null) c[key] = stored[key];
+                if (cfg && cfg[key]) c[key + "_fixed"] = cfg[key].fixed === true;
+              });
+            });
+            draw();
+          }
+        }
+      }).catch(function (err) { status.textContent = err.message; })]);
+    }
     if (!global.Ui || typeof global.Ui.modal !== "function") throw new Error("Ui.modal 不可用");
     var modalResult = global.Ui.modal({
       title: "分峰拟合 · " + (region || chartEl.name || technique.toUpperCase()),
       className: "ui-modal-wide peak-fit-modal",
       body: body,
       actions: [
+        { label: "保存为我的模板", onClick: function () { saveUserTemplate(); return false; } },
         { label: "保存为峰形标定", onClick: function () { saveCalibration(); return false; } },
         { label: "导出结果表", onClick: function () { downloadCsv(); return false; } },
         { label: "重新拟合", onClick: function () { return performFit().then(function () { return false; }); } },
@@ -2795,7 +2888,8 @@
     return modalResult;
   }
 
-  function report(chartId) {
+  function report(chartId, userTemplates) {
+    if (!Array.isArray(userTemplates)) return loadUserTemplates().then(function (items) { return report(chartId, items); });
     var app = global.App, selected = global.FigDoc.get(app.doc, chartId);
     var hash = selected && sourceHash(selected);
     if (!hash) throw new Error("一键 XPS 报告需要同一导入文件的来源 SHA-256");
@@ -2824,7 +2918,7 @@
           return;
         }
         var controller;
-        try { controller = open(el.id, { prepareOnly: true }); }
+        try { controller = open(el.id, { prepareOnly: true, userTemplates: userTemplates }); }
         catch (err) { unfitted.push({ region: chartRegion(el), reason: err.message }); return; }
         return controller.prepare(el === c1s ? null : correction).then(function (item) {
           if (el === c1s) {
@@ -2857,6 +2951,7 @@
       entries.forEach(function (item) {
         var table = node("table", { className: "peak-fit-results" });
         table.appendChild(node("caption", { text: item.region + " · R²=" + item.result.r_squared.toFixed(5) +
+          " · 模板来源：" + (item.spec.user_template ? "我的模板 " + item.spec.user_template : "推荐模板 " + item.spec.template_id) +
           " · " + (item.result.converged ? "已收敛" : "未收敛") + " · 区域 SNR=" + item.result.quality.regionSNR.toFixed(2) }));
         var head = node("tr");
         ["组分", "峰形", "中心 eV", "FWHM", "面积 %", "S/N", "质量提示"].forEach(function (text) {

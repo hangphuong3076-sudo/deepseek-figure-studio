@@ -2476,6 +2476,52 @@ class WizardUITest(unittest.TestCase):
         finally:
             page.context.close()
 
+    def test_44_user_template_reopens_constraints_and_report_default(self):
+        path = INSTRUMENT_FIXTURES / 'vamas_4899130_3rd.vms'
+        if not path.is_file(): self.skipTest('缺少公开 VAMAS 样例')
+        page = self.open_page(1280, 900)
+        template_id = None
+        try:
+            self._open_instrument(page, path)
+            self._finish_instrument(page)
+            chart_id = page.evaluate(r"() => App.doc.elements.find(e => e.chart && /C\s*1s/i.test(e.name)).id")
+            page.evaluate('id => { PeakFitting.open(id); }', chart_id)
+            page.locator('[data-testid="peak-fit-template"]').select_option('xps-c1s-carbon')
+            expression = page.locator('[data-testid="peak-fit-position-1"]')
+            expression.fill('A+1.5#0.2')
+            original = page.locator('[data-testid="peak-fit-rules"]').inner_text()
+            count = page.locator('.peak-fit-component-row').count()
+            page.get_by_role('button', name='保存为我的模板', exact=True).click()
+            page.locator('[data-testid="xps-template-name"]').fill('UI v19 model')
+            page.locator('[data-testid="xps-template-default"]').check()
+            page.locator('.ui-modal-overlay').last.get_by_role('button', name='保存', exact=True).click()
+            page.wait_for_selector('[data-testid="xps-template-name"]', state='detached')
+            option = page.locator('[data-testid="peak-fit-template"] optgroup[label="我的模板"] option').last
+            template_id = option.get_attribute('value')[5:]
+            page.locator('.ui-modal-overlay').last.locator('.ui-modal-close').click()
+            other = page.evaluate('''id => {
+              const copy=JSON.parse(JSON.stringify(App.doc.elements.find(e=>e.id===id)));
+              copy.id += '-template-copy'; copy.name += ' other'; App.doc.elements.push(copy); return copy.id;
+            }''', chart_id)
+            page.evaluate('id => { PeakFitting.open(id); }', other)
+            user = page.locator('[data-testid="peak-fit-template"] optgroup[label="我的模板"] option')
+            user.first.wait_for(state='attached')
+            page.locator('[data-testid="peak-fit-template"]').select_option('user:' + template_id)
+            self.assertEqual(page.locator('.peak-fit-component-row').count(), count)
+            self.assertEqual(page.locator('[data-testid="peak-fit-position-1"]').input_value(), 'A+1.5#0.2')
+            self.assertEqual(page.locator('[data-testid="peak-fit-rules"]').inner_text(), original)
+            page.locator('.ui-modal-overlay').last.locator('.ui-modal-close').click()
+            page.evaluate('id => { PeakFitting.report(id); }', chart_id)
+            page.wait_for_selector('[data-testid="xps-report-summary"][data-complete="true"]', timeout=90000)
+            spec = page.evaluate('id => App.doc.elements.find(e=>e.id===id).chart.fit.spec', chart_id)
+            self.assertEqual(spec['user_template'], template_id)
+            self.assertIn('我的模板 ' + template_id, page.locator('[data-testid="xps-report-summary"]').inner_text())
+            self.assertEqual(page.evaluate('id => App.doc.elements.find(e=>e.id===id).chart.data.source_info.user_template', chart_id), template_id)
+        finally:
+            if template_id:
+                page.request.delete(self.server.base + '/api/xps/user-templates', data={'id': template_id})
+            page.context.close()
+
     def test_28_legacy_spectra_and_battery_csvs_use_instrument_flow(self):
         fixtures = ROOT / "docs" / "optimization" / "instruments" / "fixtures"
         cases = [
