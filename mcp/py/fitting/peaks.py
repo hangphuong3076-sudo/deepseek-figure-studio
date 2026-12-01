@@ -614,6 +614,7 @@ def _fit_problem(x, y, spec):
             "x": xs.tolist(), "data": ys.tolist(), "background": background.tolist(),
             "components": results, "envelope": envelope.tolist(),
             "residual": residuals.tolist(), "r_squared": r_squared,
+            **_information_criteria(ss_res, len(ys), len(q)),
             "reduced_chi2": reduced_chi2, "iterations": iterations, "nfev": nfev,
             "converged": success, "message": message, "background_info": bg_info,
             "charge_correction": {"shift": shift, "target_eV": charge.get("target_eV")}
@@ -698,6 +699,11 @@ def _add_mc(results, samples, requested, seed, elapsed):
             values = [sample[id_]["components"][index] for sample in samples]
             for key, target in (("center", "center_sd"), ("fwhm", "fwhm_sd"), ("area_percent", "area_pct_sd")):
                 component[target] = float(np.std([v[key] for v in values], ddof=1)) if len(values) > 1 else None
+
+
+def _information_criteria(rss, n, k):
+    likelihood = n * math.log(max(float(rss) / n, np.finfo(float).tiny))
+    return {"aic": likelihood + 2 * k, "bic": likelihood + k * math.log(n), "n_free": k}
 
 
 def fit_peaks(x, y, spec):
@@ -852,4 +858,5 @@ def fit_peaks_global(datasets, spec, shared=None):
             "variables": shared_values}, "quality": {
         "r_squared": 1 - float(residuals @ residuals) / ss_total if ss_total else 1.0,
         "reduced_chi2": float(residuals @ residuals) / max(1, len(all_y) - len(q)),
+        **_information_criteria(float(residuals @ residuals), len(all_y), len(q)),
         "converged": converged}}

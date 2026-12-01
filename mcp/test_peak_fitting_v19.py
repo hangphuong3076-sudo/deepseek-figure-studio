@@ -9,6 +9,28 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_peak_fitting import _component
+import numpy as np
+from fitting import fit_peaks, fit_peaks_global
+
+
+class InformationTests(unittest.TestCase):
+    def test_aic_bic_use_residual_and_actual_free_count(self):
+        x = np.linspace(-3, 3, 121)
+        y = 20 * np.exp(-4 * np.log(2) * x**2) + .1 * np.sin(x * 37)
+        c = _component('a', .01, 1, 19, 0, .2)
+        c['shape'] = 'gaussian'
+        spec = {'background': 'none', 'components': [c]}
+        result = fit_peaks(x, y, spec)
+        self.assertEqual(result['n_free'], 3)
+        def check(result, residual, n, k):
+            log = n * np.log(np.sum(np.asarray(residual)**2) / n)
+            self.assertAlmostEqual(result['aic'], log + 2*k)
+            self.assertAlmostEqual(result['bic'], log + k*np.log(n))
+        check(result, result['residual'], len(x), 3)
+        global_result = fit_peaks_global([{'id': str(i), 'x': x, 'y': y+i*.01} for i in range(2)], spec)
+        residual = sum((r['residual'] for r in global_result['results'].values()), [])
+        self.assertEqual(global_result['quality']['n_free'], 5)
+        check(global_result['quality'], residual, len(x)*2, 5)
 
 
 class TemplateTests(unittest.TestCase):

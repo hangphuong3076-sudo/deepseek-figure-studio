@@ -166,6 +166,7 @@
     // the modal. stopPropagation only — no preventDefault, so radio arrow
     // keys, scrolling and other native behavior are unaffected.
     if (isEditableTarget(evt.target)) return;
+    if (evt.target.closest && evt.target.closest('[data-modal-shortcuts="own"]')) return;
     if (isCanvasShortcut(evt)) evt.stopPropagation();
   }
 

@@ -319,7 +319,8 @@
         }) ? "xps-c1s-carbon-metal" : "xps-c1s-carbon"));
       suggested = templates.find(function (item) { return item.id === preferredId; }) || suggested;
     }
-    var body = node("div", { className: "peak-fit-layout", "data-testid": "peak-fit-dialog" });
+    var body = node("div", { className: "peak-fit-layout", "data-testid": "peak-fit-dialog",
+      "data-modal-shortcuts": "own", tabindex: "0" });
     var controls = node("div", { className: "peak-fit-controls" });
     var right = node("div", { className: "peak-fit-right" });
     var preview = node("div", { className: "peak-fit-preview" });
@@ -656,6 +657,165 @@
     body.appendChild(preview);
     body.appendChild(right);
     body.appendChild(componentSection);
+    var history = [], historyIndex = -1, historyReady = false, restoring = false;
+    var selectedComponent = 0, lastKeyTime = 0, lastKey = "", schemes = {};
+    var undoModel = node("button", { type: "button", className: "ui-btn", text: "撤销", "data-testid": "peak-fit-undo" });
+    var redoModel = node("button", { type: "button", className: "ui-btn", text: "重做", "data-testid": "peak-fit-redo" });
+    var comparePanel = node("div", { "data-testid": "peak-fit-model-comparison" });
+    function modelSnapshot() {
+      return JSON.parse(JSON.stringify({ components: components, ruleCards: ruleCards,
+        constraintRules: constraintRules, elementRuleOverrides: elementRuleOverrides, result: result,
+        window: windowInputs.map(function (input) { return input.value; }), background: bg.value,
+        endpoint_points: nPoints.value, template: templateSelect.value, activeDelta: activeDelta,
+        manualWindow: manualWindow, activeTemplateWindow: activeTemplateWindow,
+        charge: { on: chargeOn.checked, measured: chargeMeasured.value, target: chargeTarget.value,
+          source: chargeSource.value, manual: manualDelta.value, reference: chargeSelect.value,
+          siblings: chargeSiblings.checked }, uncertainty: uncertaintySpec }));
+    }
+    function historyButtons() {
+      undoModel.disabled = historyIndex <= 0;
+      redoModel.disabled = historyIndex >= history.length - 1;
+    }
+    function recordModel(merge) {
+      if (!historyReady || restoring) return;
+      var snapshot = modelSnapshot();
+      if (historyIndex >= 0 && JSON.stringify(history[historyIndex]) === JSON.stringify(snapshot)) return;
+      history = history.slice(0, historyIndex + 1);
+      if (merge && historyIndex > 0) history[historyIndex] = snapshot;
+      else { history.push(snapshot); if (history.length > 50) history.shift(); }
+      historyIndex = history.length - 1;
+      historyButtons();
+    }
+    function restoreModel(saved) {
+      restoring = true;
+      var state = JSON.parse(JSON.stringify(saved));
+      components = state.components; ruleCards = state.ruleCards; constraintRules = state.constraintRules;
+      elementRuleOverrides = state.elementRuleOverrides; result = state.result;
+      bg.value = state.background; nPoints.value = state.endpoint_points; templateSelect.value = state.template;
+      activeDelta = state.activeDelta; manualWindow = state.manualWindow; activeTemplateWindow = state.activeTemplateWindow;
+      uncertaintySpec = state.uncertainty;
+      windowInputs.forEach(function (input, i) { input.value = state.window[i]; });
+      chargeOn.checked = state.charge.on; chargeMeasured.value = state.charge.measured;
+      chargeTarget.value = state.charge.target; chargeSource.value = state.charge.source;
+      manualDelta.value = state.charge.manual; chargeSiblings.checked = state.charge.siblings;
+      chargeSelect.replaceChildren();
+      components.forEach(function (c) { chargeSelect.appendChild(node("option", { value: c.id, text: c.label })); });
+      chargeSelect.value = state.charge.reference;
+      draw(); updateChargeLabel();
+      if (result) renderFitStats(result); else stats.replaceChildren();
+      batchButton.disabled = !result;
+      removeLowSnrButton.hidden = !lowSnrComponents(result).length;
+      removeLowSnrButton.disabled = removeLowSnrButton.hidden;
+      restoring = false; historyButtons();
+    }
+    function travelModel(direction) {
+      var next = historyIndex + direction;
+      if (next < 0 || next >= history.length) return;
+      historyIndex = next; restoreModel(history[next]); lastKeyTime = 0;
+    }
+    undoModel.addEventListener("click", function () { travelModel(-1); });
+    redoModel.addEventListener("click", function () { travelModel(1); });
+    controls.prepend(node("div", { className: "peak-fit-actions" }, [undoModel, redoModel]));
+    ["input", "change", "click", "pointerup"].forEach(function (eventName) {
+      body.addEventListener(eventName, function () { queueMicrotask(function () { recordModel(false); }); });
+    });
+    function moveParameter(index, parameter, value) {
+      var c = components[index], ids = components.map(function (item) { return item.id; });
+      var parsed = parseConstraintExpression((c.expressions || {})[parameter], parameter, ids, c.id);
+      if (c[parameter + "_fixed"] || parsed.kind === "fixed" || parsed.kind === "relation") {
+        status.textContent = "该参数已锁定或受关系约束，请调整参考峰"; return false;
+      }
+      var old = components.map(function (item) { return item[parameter]; });
+      var bounds = c[parameter + "_bounds"] || (parameter === "center" ?
+        [Number(windowInputs[0].value), Number(windowInputs[1].value)] : [0.05, Infinity]);
+      c[parameter] = Math.max(bounds[0], Math.min(bounds[1], value));
+      syncDependentValues(index, parameter);
+      var invalid = components.some(function (item, i) {
+        var limits = item[parameter + "_bounds"];
+        return item[parameter + "_fixed"] && item[parameter] !== old[i] ||
+          limits && (item[parameter] < limits[0] - 1e-9 || item[parameter] > limits[1] + 1e-9);
+      });
+      if (invalid) {
+        components.forEach(function (item, i) { item[parameter] = old[i]; });
+        status.textContent = "移动会使从峰超出 bounds 或改变锁定参数"; return false;
+      }
+      result = null; return true;
+    }
+    body.addEventListener("keydown", function (event) {
+      if (event.target.matches("input,textarea,select,[contenteditable=true]")) return;
+      event.stopPropagation();
+      if (event.ctrlKey && /^(z|y)$/i.test(event.key)) {
+        event.preventDefault(); event.stopPropagation(); travelModel(event.key.toLowerCase() === "z" ? -1 : 1); return;
+      }
+      if (!/^Arrow(Left|Right|Up|Down)$/.test(event.key) || !components[selectedComponent]) return;
+      event.preventDefault(); event.stopPropagation();
+      var parameter = /Left|Right/.test(event.key) ? "center" : "fwhm";
+      var step = (event.shiftKey ? 0.2 : 0.05) * (/Left|Down/.test(event.key) ? -1 : 1);
+      if (!moveParameter(selectedComponent, parameter, components[selectedComponent][parameter] + step)) return;
+      var now = Date.now(), merge = now - lastKeyTime <= 500 && lastKey === event.key;
+      draw(); recordModel(merge); lastKeyTime = now; lastKey = event.key;
+      body.focus();
+    });
+    function renderSchemes() {
+      comparePanel.replaceChildren();
+      var columns = node("div", { style: "display:flex;gap:12px" });
+      ["A", "B"].forEach(function (name) {
+        var saved = schemes[name];
+        if (!saved) return;
+        var section = node("div", { style: "flex:1;min-width:0" });
+        section.appendChild(node("strong", { text: "方案 " + name }));
+        if (saved.result) {
+          var r = saved.result, lo = Math.min.apply(null, r.x), hi = Math.max.apply(null, r.x);
+          var ys = r.data.concat(r.envelope), ymin = Math.min.apply(null, ys), ymax = Math.max.apply(null, ys);
+          var svg = node("svg", { viewBox: "0 0 300 140", width: "100%", role: "img", "aria-label": "方案 " + name });
+          [r.data, r.envelope].forEach(function (curve, i) {
+            svg.appendChild(node("path", { d: svgPath(r.x.map(function (x, j) { return [x, curve[j]]; }),
+              function (x) { return 8 + 284 * (x - lo) / (hi - lo); },
+              function (y) { return 132 - 124 * (y - ymin) / Math.max(1e-12, ymax - ymin); }),
+              fill: "none", stroke: i ? "#d46a28" : "#2878b5" }));
+          });
+          section.appendChild(svg);
+        }
+        var adopt = node("button", { type: "button", className: "ui-btn", text: "采用此方案 " + name });
+        adopt.addEventListener("click", function () { restoreModel(saved); recordModel(false); });
+        section.appendChild(adopt); columns.appendChild(section);
+      });
+      comparePanel.appendChild(columns);
+      var table = node("table", { className: "peak-fit-results" });
+      var head = node("tr");
+      ["指标", "方案 A", "方案 B"].forEach(function (label) { head.appendChild(node("th", { text: label })); });
+      table.appendChild(head);
+      var metrics = [["R²", "r_squared"], ["reduced χ²", "reduced_chi2"], ["BIC", "bic"], ["AIC", "aic"], ["自由参数数", "n_free"]];
+      var labels = [];
+      Object.values(schemes).forEach(function (s) { ((s.result || {}).components || []).forEach(function (c) {
+        if (labels.indexOf(c.label) < 0) labels.push(c.label);
+      }); });
+      metrics.concat(labels.map(function (label) { return [label + " 面积 %", label, true]; })).forEach(function (metric) {
+        var row = node("tr", {}, [node("th", { text: metric[0] })]);
+        ["A", "B"].forEach(function (name) {
+          var r = schemes[name] && schemes[name].result, text = "—";
+          if (r && metric[2]) {
+            var c = r.components.find(function (item) { return item.label === metric[1]; });
+            if (c) text = c.area_percent.toFixed(3) + (c.area_pct_sd == null ? "" : " ± " + c.area_pct_sd.toFixed(3));
+          } else if (r && r[metric[1]] != null) text = Number(r[metric[1]]).toPrecision(6);
+          row.appendChild(node("td", { text: text }));
+        });
+        table.appendChild(row);
+      });
+      comparePanel.appendChild(table);
+      if (schemes.A && schemes.B && schemes.A.result && schemes.B.result) {
+        var delta = Math.abs(schemes.A.result.bic - schemes.B.result.bic);
+        comparePanel.appendChild(node("div", { text: "ΔBIC=" + delta.toFixed(3) + "：" +
+          (delta < 2 ? "无差别" : delta <= 6 ? "弱" : delta <= 10 ? "较强" : "强") +
+          "（经验分级；较小 BIC 较优，仅适用于同一数据与窗口）" }));
+      }
+    }
+    ["A", "B"].forEach(function (name) {
+      var button = node("button", { type: "button", className: "ui-btn", text: "存为方案 " + name });
+      button.addEventListener("click", function () { schemes[name] = modelSnapshot(); renderSchemes(); });
+      resultSection.appendChild(button);
+    });
+    resultSection.appendChild(comparePanel);
 
     function setTemplateWindow(window) {
       var dataLo = rawWindowMin + activeDelta, dataHi = rawWindowMax + activeDelta;
@@ -1271,7 +1431,23 @@
       tableEl.appendChild(head);
       var tbody = node("tbody");
       components.forEach(function (component, index) {
-        var row = node("tr", { className: "peak-fit-component-row" });
+        var row = node("tr", { className: "peak-fit-component-row", "data-component-index": index });
+        row.addEventListener("pointerdown", function () { selectedComponent = index; });
+        row.addEventListener("focusin", function () { selectedComponent = index; });
+        function parameterControl(input, parameter) {
+          var lock = node("button", { type: "button", className: "ui-btn",
+            text: component[parameter + "_fixed"] ? "🔒" : "🔓",
+            "aria-label": parameter + " 锁定", "aria-pressed": String(component[parameter + "_fixed"] === true),
+            "data-testid": "peak-fit-lock-" + parameter + "-" + index });
+          lock.addEventListener("click", function () {
+            component[parameter + "_fixed"] = !component[parameter + "_fixed"];
+            if (["center", "fwhm", "alpha", "beta", "gauss_fwhm"].indexOf(parameter) >= 0) {
+              component.expressions[parameter] = component[parameter + "_fixed"] ? "fix" : "";
+            }
+            result = null; draw(); body.focus();
+          });
+          return node("span", {}, [input, lock]);
+        }
         var color = ["#2878b5", "#e07b39", "#439b64", "#9b62a8", "#d0a52e", "#43a4a0"]
           [index % 6];
         var label = node("input", { type: "text", value: component.label,
@@ -1346,12 +1522,12 @@
           title: color, style: "background:" + color })));
         row.appendChild(cell(label));
         if (component.calibration) label.parentNode.appendChild(node("span", { text: "已标定" }));
-        row.appendChild(cell(center));
+        row.appendChild(cell(parameterControl(center, "center")));
         row.appendChild(cell(node("span", { className: "peak-fit-range" }, [cLo, cHi])));
-        row.appendChild(cell(width));
+        row.appendChild(cell(parameterControl(width, "fwhm")));
         row.appendChild(cell(node("span", { className: "peak-fit-range" }, [wLo, wHi])));
         row.appendChild(cell(shape));
-        row.appendChild(cell(eta));
+        row.appendChild(cell(parameterControl(eta, "eta")));
         row.appendChild(cell(fixedCenter));
         row.appendChild(cell(centerExpr));
         row.appendChild(cell(widthExpr));
@@ -1361,7 +1537,7 @@
         var advanced = node("details", { className: "peak-fit-advanced" });
         advanced.appendChild(node("summary", { text: "高级参数" }));
         advanced.append(node("div", { className: "peak-fit-advanced-grid" }, [
-          field("高度", height), field("高度范围", node("span", { className: "peak-fit-range" }, [hLo, hHi])),
+          field("高度", parameterControl(height, "height")), field("高度范围", node("span", { className: "peak-fit-range" }, [hLo, hHi])),
           field("FWHM 固定", fixedWidth), field("高度固定", fixedHeight),
           field("η 固定", fixedEta),
           field("低侧 FWHM", splitLow), field("高侧 FWHM", splitHigh)
@@ -1380,7 +1556,7 @@
               placeholder: "fix / A*1", "data-testid": "peak-fit-" + key + "-" + index, "aria-label": key + " 约束" });
             input.addEventListener("change", function () { component[key] = Number(input.value); result = null; });
             expr.addEventListener("input", function () { component.expressions[key] = expr.value; result = null; syncExpressionValidity(); });
-            advanced.appendChild(field(key, node("span", {}, [input, expr])));
+            advanced.appendChild(field(key, node("span", {}, [parameterControl(input, key), expr])));
           });
         }
         var advancedRow = node("tr", { className: "peak-fit-advanced-row" });
@@ -1474,6 +1650,7 @@
       renderRuleCards();
       drawPreview();
       syncExpressionValidity();
+      if (historyReady && !restoring) queueMicrotask(function () { recordModel(false); });
     }
     function drawPreview() {
       var lo = Number(windowInputs[0].value), hi = Number(windowInputs[1].value);
@@ -1619,15 +1796,15 @@
           style: "stroke:" + markerColor, "data-testid": "peak-fit-width-hi-" + index });
         var start = null;
         marker.addEventListener("pointerdown", function (evt) {
+          selectedComponent = index;
           if (component.center_fixed) return;
           start = { x: evt.clientX, center: centerValue };
           marker.setPointerCapture(evt.pointerId);
         });
         marker.addEventListener("pointermove", function (evt) {
           if (!start) return;
-          component.center = Math.max(lo, Math.min(hi, start.center +
-            (xReverse ? -1 : 1) * (evt.clientX - start.x) / (W - left - right) * (hi - lo)));
-          syncDependentValues(index, "center");
+          if (!moveParameter(index, "center", start.center +
+            (xReverse ? -1 : 1) * (evt.clientX - start.x) / (W - left - right) * (hi - lo))) return;
           components.forEach(function (item, itemIndex) {
             var itemMarker = svg.querySelector('[data-testid="peak-fit-center-' + itemIndex + '"]');
             var itemLo = svg.querySelector('[data-testid="peak-fit-width-lo-' + itemIndex + '"]');
@@ -1639,20 +1816,20 @@
           });
           result = null;
         });
-        marker.addEventListener("pointerup", function () { start = null; draw(); });
+        marker.addEventListener("pointerup", function () { start = null; draw(); body.focus(); });
         function dragWidth(handle) {
           var origin = null;
           handle.addEventListener("pointerdown", function (evt) {
+            selectedComponent = index;
             if (component.fwhm_fixed) return;
             origin = { x: evt.clientX, width: component.fwhm };
             handle.setPointerCapture(evt.pointerId);
           });
           handle.addEventListener("pointermove", function (evt) {
             if (!origin) return;
-            component.fwhm = Math.max(0.02, origin.width +
+            if (!moveParameter(index, "fwhm", origin.width +
               2 * (handle === widthLo ? -1 : 1) * (xReverse ? -1 : 1) *
-              (evt.clientX - origin.x) / (W - left - right) * (hi - lo));
-            syncDependentValues(index, "fwhm");
+              (evt.clientX - origin.x) / (W - left - right) * (hi - lo))) return;
             components.forEach(function (item, itemIndex) {
               var itemLo = svg.querySelector('[data-testid="peak-fit-width-lo-' + itemIndex + '"]');
               var itemHi = svg.querySelector('[data-testid="peak-fit-width-hi-' + itemIndex + '"]');
@@ -1661,7 +1838,7 @@
             });
             result = null;
           });
-          handle.addEventListener("pointerup", function () { origin = null; draw(); });
+          handle.addEventListener("pointerup", function () { origin = null; draw(); body.focus(); });
         }
         dragWidth(widthLo); dragWidth(widthHi);
         svg.appendChild(widthLo);
@@ -2439,6 +2616,7 @@
       if (sourceInfo && spec.user_template) sourceInfo.user_template = spec.user_template;
       var fit = { schema: "peak-fit/1", engine_version: result.engine_version,
         spec: spec, result: { r_squared: result.r_squared,
+          aic: result.aic, bic: result.bic, n_free: result.n_free,
           reduced_chi2: result.reduced_chi2, converged: result.converged,
           iterations: result.iterations, nfev: result.nfev || result.iterations,
           quality: result.quality, correlations: result.correlations, uncertainty: result.uncertainty,
@@ -2885,6 +3063,7 @@
       ]
     });
     setTimeout(syncExpressionValidity, 0);
+    historyReady = true; recordModel(false);
     return modalResult;
   }
 
