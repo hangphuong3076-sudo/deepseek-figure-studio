@@ -97,6 +97,29 @@ class XpsElementDetectionTests(unittest.TestCase):
         self.assertFalse(any(item["category"] == "metal" and item["auto_checked"]
                              for item in without_k["elements"]))
 
+    def test_measured_region_without_signal_is_not_auto_checked(self):
+        rng = np.random.default_rng(11)
+        x = np.arange(288.0, 302.0, 0.1)
+        for with_signal in (False, True):
+            dataset = _survey_dataset(False)
+            y = 300 + (900 * np.exp(-4 * np.log(2) * ((x - 293.0) / 1.4) ** 2)
+                       if with_signal else np.zeros_like(x))
+            dataset["blocks"].append(dict(dataset["blocks"][0], id="k", label="K 2p",
+                rows=np.column_stack((x, rng.poisson(y).astype(float))).tolist()))
+            k = next(item for item in instruments.detect_elements(dataset)["elements"]
+                     if item["symbol"] == "K")
+            self.assertEqual(k["auto_checked"], with_signal)
+            if not with_signal:
+                self.assertIn("未见明显信号", k["notes"][0])
+
+    def test_charge_reference_ignores_stronger_k2p_above_c1s(self):
+        dataset = _survey_dataset(True)
+        rows = np.asarray(dataset["blocks"][0]["rows"])
+        rows[:, 1] += 1200 * np.exp(-4 * np.log(2) * ((rows[:, 0] - 293.0) / 1.4) ** 2)
+        dataset["blocks"][0]["rows"] = rows.tolist()
+        result = instruments.detect_elements(dataset, use_regions=False)
+        self.assertAlmostEqual(result["charge_shift_eV"], 0.0, delta=0.6)
+
     def test_kinetic_survey_without_source_energy_is_skipped_with_warning(self):
         dataset = _survey_dataset(False)
         dataset["acquisition"] = {}

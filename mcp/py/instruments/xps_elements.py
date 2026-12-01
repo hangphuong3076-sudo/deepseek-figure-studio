@@ -157,7 +157,10 @@ def _survey_matches(dataset, blocks, table, warnings):
         warnings.append("全谱未在 280–296 eV 找到 C 1s 荷电校正峰；位移设为 0 eV")
         shift = 0.0
     else:
-        charge_peak = max(in_c1s, key=lambda peak: peak["prominence"])
+        # 取窗口内强度不低于最强峰一半的最低结合能峰：K 2p、碳酸盐等都位于 C–C 高能侧
+        strongest = max(peak["prominence"] for peak in in_c1s)
+        charge_peak = min((peak for peak in in_c1s if peak["prominence"] >= 0.5 * strongest),
+                          key=lambda peak: peak["be_eV"])
         shift = 284.8 - charge_peak["be_eV"]
         if abs(shift) > 15:
             warnings.append("C 1s 荷电校正位移超过 ±15 eV；位移设为 0 eV")
@@ -233,6 +236,34 @@ def _survey_hypotheses(elements_table, peaks, step, survey_range, claimed, table
     hypotheses.sort(key=lambda item: (
         -(item["confirmations"] if not item["missing"] else -1), -item["rel"]))
     return hypotheses
+
+
+def _narrow_signal(dataset, block, element, shift):
+    """窄谱主线位置的信噪比：最显著峰的突出度 / 平滑后噪声。需要已知荷电位移。"""
+    spectrum = _survey_spectrum(dataset, block, [])
+    if not spectrum:
+        return None
+    main = next((line for line in element["lines"] if line.get("role") == "main"), None)
+    if main is None:
+        return None
+    x, y = spectrum["x"] + shift, spectrum["y"]
+    window = max(5, int(round(1.0 / spectrum["step"])))
+    if window % 2 == 0:
+        window += 1
+    if len(y) <= window:
+        return None
+    smooth = savgol_filter(y, window, 2)
+    second = np.diff(y, 2)
+    sigma = 1.4826 * float(np.median(np.abs(second - np.median(second)))) / np.sqrt(6)
+    sigma = max(sigma / np.sqrt(window), 1e-12)
+    peaks, properties = find_peaks(smooth, prominence=0)
+    best = max(((float(prominence), float(x[index]))
+                for index, prominence in zip(peaks, properties["prominences"])
+                if -3 <= x[index] - main["be_eV"] <= 6), default=None)
+    if best is None:
+        return {"line": main["line"], "snr": 0.0, "observed_eV": None}
+    return {"line": main["line"], "snr": float(round(best[0] / sigma, 1)),
+            "observed_eV": round(best[1], 2)}
 
 
 def detect_elements(dataset, use_regions=True):
@@ -315,6 +346,28 @@ def detect_elements(dataset, use_regions=True):
         shortlisted.append((symbol, hypothesis["evidence"], note))
     for symbol, evidence, note in shortlisted[:8]:
         record(symbol, "candidate", evidence, [note])
+
+    # 已采集窄谱不等于存在该元素：有全谱荷电位移时，检查窄谱主线位置有无信号
+    if survey_block is not None and use_regions:
+        for block in blocks:
+            symbol = _symbol(block.get("label"), table)
+            found = by_symbol.get(symbol)
+            if not found or found["confidence"] != "region" or \
+                    any(item["kind"] == "survey" for item in found["evidence"]):
+                continue
+            signal = _narrow_signal(dataset, block, elements_table[symbol], charge_shift)
+            if signal is None:
+                continue
+            for item in found["evidence"]:
+                if item["kind"] == "region" and item["block"] == str(block.get("label") or ""):
+                    item["snr"] = signal["snr"]
+            if signal["snr"] < 10 and not any(
+                    item.get("snr", 0) >= 10 for item in found["evidence"]):
+                found["auto_checked"] = False
+                note = ("已采集 %s 窄谱，但 %s %s 位置未见明显信号（信噪比 %.1f），可能只是测了该区域"
+                        % (block.get("label"), symbol, signal["line"], signal["snr"]))
+                if note not in found["notes"]:
+                    found["notes"].append(note)
 
     unassigned = []
     for index, peak in enumerate(peaks):
