@@ -2223,6 +2223,13 @@ class WizardUITest(unittest.TestCase):
             if global_fit:
                 page.locator('[data-testid="peak-fit-mc"]').click()
                 page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('Monte Carlo 完成 50/50')", timeout=35000)
+                self.assertIn('50 份中', page.locator('.peak-fit-stats').inner_text())
+                self.assertIn('份收敛', page.locator('.peak-fit-stats').inner_text())
+                with page.expect_download() as download:
+                    page.get_by_test_id('peak-fit-download-methods').click()
+                methods = Path(download.value.path()).read_text(encoding='utf-8')
+                self.assertIn('50 份中', methods)
+                self.assertIn('converged; SD uses converged refits only', methods)
                 self.assertIn("面积 ±", page.locator('.peak-fit-results').inner_text())
             batch = page.locator('[data-testid="peak-fit-batch"]')
             self.assertFalse(batch.is_disabled())

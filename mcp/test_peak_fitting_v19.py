@@ -45,6 +45,39 @@ assert.throws(()=>f([a,b],{normalization:'intensity',energy:99}));
 
 
 class InformationTests(unittest.TestCase):
+    def test_mc_counts_unconverged_refits_and_excludes_them_from_sd(self):
+        from fitting.peaks import _solve
+        x = np.linspace(-3, 3, 61)
+        y = 20*np.exp(-4*np.log(2)*x*x) + .05*np.sin(37*x)
+        component = _component('a', 0, 1, 19, 0, .2)
+        component['shape'] = 'gaussian'
+        spec = {'background': 'none', 'components': [component],
+                'uncertainty': {'monte_carlo': 3, 'seed': 19}}
+        for global_mode in (False, True):
+            calls = []
+            def solve(problem, initial=None, deadline=None, residual=None, max_nfev=None):
+                if initial is None:
+                    solved = _solve(problem)
+                    calls.append(solved)
+                    return solved
+                self.assertIsNotNone(max_nfev)
+                q, jac, nfev, _, message = calls[0]
+                q = q.copy()
+                q[0] += (-.01, .1, .01)[len(calls)-1]
+                solved = (q, jac, nfev, len(calls) != 2, message)
+                calls.append(solved)
+                return solved
+            with patch('fitting.peaks._solve', side_effect=solve):
+                if global_mode:
+                    fitted = fit_peaks_global([{'id': 'a', 'x': x, 'y': y}], spec)['results']['a']
+                else:
+                    fitted = fit_peaks(x, y, spec)
+            self.assertEqual(fitted['uncertainty']['completed'], 3)
+            self.assertEqual(fitted['uncertainty']['converged'], 2)
+            self.assertEqual(fitted['uncertainty']['unconverged'], 1)
+            self.assertFalse(fitted['uncertainty']['timed_out'])
+            self.assertAlmostEqual(fitted['components'][0]['center_sd'], np.sqrt(2)*.01)
+
     def test_tolerant_relation_preserves_supplied_initial_offset(self):
         from fitting.peaks import _fit_problem
         spec = {'background':'none','components':[_component('a',0,1,30,0,.2),_component('b',1.8,1,8,0,.2)],

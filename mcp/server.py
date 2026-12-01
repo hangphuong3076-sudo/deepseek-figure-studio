@@ -25,6 +25,8 @@ import hashlib
 import json
 import math
 import os
+for _thread_env in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    os.environ.setdefault(_thread_env, "1")
 import queue
 import re
 import shutil

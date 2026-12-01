@@ -11,6 +11,7 @@ from scipy.signal import fftconvolve
 
 
 ENGINE_VERSION = "1.0.0"
+MC_MAX_NFEV = 200  # Empirical work limit per resample; solver tolerances stay unchanged.
 _PARAMS = ("center", "fwhm", "height", "eta", "alpha", "beta", "gauss_fwhm", "fwhm_low", "fwhm_high")
 _LA_DEFAULTS = {"alpha": (1.0, (0.5, 3.0)), "beta": (1.0, (0.3, 3.0)),
                 "gauss_fwhm": (0.5, (0.05, 3.0))}
@@ -81,15 +82,26 @@ def _curve(component, values, x):
     if component["shape"] == "la":
         # Fixed uniform grid keeps finite differences smooth as widths change.
         step = min(0.01, (float(x[-1]) - float(x[0])) / 2048)
-        grid = np.arange(float(x[0]) - 15, float(x[-1]) + 15 + step, step)
-        dx = grid - values["center"]
-        lorentz = 1 / (1 + 4 * (dx / values["fwhm"]) ** 2)
-        profile = lorentz ** np.where(dx <= 0, values["alpha"], values["beta"])
-        kernel_x = np.arange(-int(15 / step), int(15 / step) + 1) * step
-        kernel = np.exp(-4 * math.log(2) * (kernel_x / values["gauss_fwhm"]) ** 2)
-        kernel /= kernel.sum()
-        broadened = fftconvolve(profile, kernel, mode="same")
-        return values["height"] * np.interp(x, grid, broadened / broadened.max())
+        grid_key = (float(x[0]), float(x[-1]), step)
+        cache = component.get("_la_cache")
+        if cache is None or cache["grid_key"] != grid_key:
+            cache = component["_la_cache"] = {"grid_key": grid_key,
+                "grid": np.arange(float(x[0]) - 15, float(x[-1]) + 15 + step, step),
+                "kernel_x": np.arange(-int(15 / step), int(15 / step) + 1) * step}
+        grid = cache["grid"]
+        shape_key = tuple(values[k] for k in ("center", "fwhm", "alpha", "beta", "gauss_fwhm"))
+        if cache.get("shape_key") != shape_key:
+            dx = grid - values["center"]
+            lorentz = 1 / (1 + 4 * (dx / values["fwhm"]) ** 2)
+            profile = lorentz ** np.where(dx <= 0, values["alpha"], values["beta"])
+            if cache.get("kernel_width") != values["gauss_fwhm"]:
+                kernel = np.exp(-4 * math.log(2) * (cache["kernel_x"] / values["gauss_fwhm"]) ** 2)
+                cache["kernel"] = kernel / kernel.sum()
+                cache["kernel_width"] = values["gauss_fwhm"]
+            broadened = fftconvolve(profile, cache["kernel"], mode="same")
+            cache["profile"] = broadened / broadened.max()
+            cache["shape_key"] = shape_key
+        return values["height"] * np.interp(x, grid, cache["profile"])
     if component["shape"] != "split_pseudo_voigt":
         return values["height"] * _profile(
             component["shape"], x - values["center"], values["fwhm"], values["eta"])
@@ -442,6 +454,8 @@ def _fit_problem(x, y, spec):
         component_by_id[key]["shape"] == "split_pseudo_voigt"
         for first, second, _, _ in area_rules for key in (first, second)
     )
+    mc_vectorizable = not any(component_by_id[key]["shape"] in ("la", "split_pseudo_voigt")
+                             for first, second, _, _ in area_rules for key in (first, second))
     last_eval_x, last_eval_residual = None, None
 
     def residual(q):
@@ -501,6 +515,9 @@ def _fit_problem(x, y, spec):
 
     def curve_batch(component, values, x):
         shape = component["shape"]
+        if shape == "la":
+            return np.asarray([_curve(component, {key: value[i] for key, value in values.items()}, x)
+                               for i in range(len(values["center"]))])
         center = values["center"][:, None]
         height = values["height"][:, None]
         dx = x[None, :] - center
@@ -626,11 +643,12 @@ def _fit_problem(x, y, spec):
 
     return {"initial": initial, "lower": lower, "upper": upper,
             "residual": residual, "jacobian": vectorized_jacobian if vectorizable else "2-point",
+            "mc_jacobian": vectorized_jacobian if mc_vectorizable else "2-point",
             "finish": finish, "expand": expand, "components": components,
             "free": free, "xs": xs, "ys": ys}
 
 
-def _solve(problem, initial=None, deadline=None, residual=None):
+def _solve(problem, initial=None, deadline=None, residual=None, max_nfev=None):
     base_residual = residual or problem["residual"]
     def objective(q):
         if deadline is not None and time.monotonic() >= deadline:
@@ -640,8 +658,9 @@ def _solve(problem, initial=None, deadline=None, residual=None):
     if not len(q0):
         return q0, np.empty((len(objective(q0)), 0)), 0, True, "所有参数固定"
     fit = least_squares(objective, q0, bounds=(problem["lower"], problem["upper"]),
-                        jac=problem["jacobian"], x_scale="jac",
-                        max_nfev=max(20000, 200 * len(q0)))
+                        jac=problem.get("mc_jacobian", problem["jacobian"]) if max_nfev is not None else problem["jacobian"],
+                        x_scale="jac",
+                        max_nfev=max_nfev if max_nfev is not None else max(20000, 200 * len(q0)))
     return fit.x, fit.jac, int(fit.nfev), bool(fit.success), str(fit.message)
 
 
@@ -697,13 +716,16 @@ def _mc_settings(spec):
 
 
 def _add_mc(results, samples, requested, seed, elapsed, time_limit=30):
+    converged_samples = [sample for sample in samples if all(r["converged"] for r in sample.values())]
     for id_, result in results.items():
         result["uncertainty"] = {"method": "monte_carlo", "requested": requested,
             "completed": len(samples), "seed": seed, "elapsed_seconds": elapsed,
+            "converged": len(converged_samples), "unconverged": len(samples) - len(converged_samples),
+            "max_nfev": MC_MAX_NFEV,
             "time_limit_seconds": time_limit,
             "timed_out": len(samples) < requested}
         for index, component in enumerate(result["components"]):
-            values = [sample[id_]["components"][index] for sample in samples]
+            values = [sample[id_]["components"][index] for sample in converged_samples]
             for key, target in (("center", "center_sd"), ("fwhm", "fwhm_sd"), ("area_percent", "area_pct_sd")):
                 component[target] = float(np.std([v[key] for v in values], ddof=1)) if len(values) > 1 else None
 
@@ -730,7 +752,7 @@ def fit_peaks(x, y, spec):
             def residual(q):
                 return problem["residual"](q) + perturbation
             try:
-                sample = problem["finish"](*_solve(problem, solved[0], deadline, residual))
+                sample = problem["finish"](*_solve(problem, solved[0], deadline, residual, MC_MAX_NFEV))
             except TimeoutError:
                 break
             samples.append({"single": sample})
@@ -807,13 +829,13 @@ def fit_peaks_global(datasets, spec, shared=None):
     solved = _solve(joint)
     q, jac, nfev, converged, message = solved
     covariance = _covariance(jac, residual(q))
-    def finish(vector, joint_covariance=covariance):
+    def finish(vector, joint_covariance=covariance, status=None):
         results = {}
         for id_, problem, matrix in zip(ids, problems, matrices):
             local_q = matrix @ vector
             local_cov = matrix @ joint_covariance @ matrix.T if joint_covariance is not None else None
             results[id_] = problem["finish"](local_q, np.empty((len(problem["xs"]), 0)),
-                                             nfev, converged, message, local_cov)
+                                             *(status or (nfev, converged, message)), local_cov)
         return results
     results = finish(q)
     shared_values = {}
@@ -852,10 +874,10 @@ def fit_peaks_global(datasets, spec, shared=None):
         for _ in range(count):
             perturbation = offsets + rng.normal(0, sigmas)
             try:
-                sample_q = _solve(joint, q, deadline, lambda v: residual(v) + perturbation)[0]
+                sample_solved = _solve(joint, q, deadline, lambda v: residual(v) + perturbation, MC_MAX_NFEV)
             except TimeoutError:
                 break
-            samples.append(finish(sample_q, None))
+            samples.append(finish(sample_solved[0], None, sample_solved[2:]))
         _add_mc(results, samples, count, seed, time.monotonic() - start, time_limit)
     residuals = residual(q)
     all_y = np.concatenate([p["ys"] for p in problems])

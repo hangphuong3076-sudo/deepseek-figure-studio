@@ -176,6 +176,8 @@
       var constraints = result.components.map(function (c) { return c.label + " " + constraintDescription(spec, c); }).join("; ");
       var uncertainty = result.uncertainty;
       var errorMethod = uncertainty ? "Monte Carlo " + uncertainty.completed + "/" + uncertainty.requested +
+        (uncertainty.converged == null ? "" : "; " + uncertainty.requested + " 份中 " + uncertainty.converged +
+          " 份收敛 / " + uncertainty.converged + " of " + uncertainty.requested + " converged; SD uses converged refits only") +
         " (Gaussian noise with residual SD; seed=" + (uncertainty.seed == null ? "unspecified" : uncertainty.seed) +
         "; time limit=" + (uncertainty.time_limit_seconds || 30) + " s)" :
         "covariance approximation / 协方差近似标准误";
@@ -2133,6 +2135,8 @@
       });
       if (fitResult.uncertainty) stats.appendChild(node("div", { text: "Monte Carlo 完成 " +
         fitResult.uncertainty.completed + "/" + fitResult.uncertainty.requested +
+        (fitResult.uncertainty.converged == null ? "" : "；" + fitResult.uncertainty.requested + " 份中 " +
+          fitResult.uncertainty.converged + " 份收敛；标准差仅用收敛份数") +
         (fitResult.uncertainty.timed_out ? "（" + (fitResult.uncertainty.time_limit_seconds || 30) + " s 时间上限）" : "") }));
       fitResult.quality = quality;
     }

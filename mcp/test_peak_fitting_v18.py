@@ -79,6 +79,21 @@ class LATests(unittest.TestCase):
             self.assertEqual(result["components"][0][k], self.params[k])
             self.assertEqual(result["components"][1][k], self.params[k])
 
+    def test_la_mc_batch_jacobian_matches_residual_derivatives(self):
+        from fitting.peaks import _fit_problem
+        spec = self.spec()
+        y = _curve(self.metal, self.params, self.x) + _pv(self.x, 1.3, .9, 30, .35)
+        problem = _fit_problem(self.x, y, spec)
+        q = problem['initial']
+        actual = problem['mc_jacobian'](q)
+        expected = []
+        for i, value in enumerate(q):
+            step = 1e-6 * max(1, abs(value))
+            lo, hi = q.copy(), q.copy()
+            lo[i] -= step; hi[i] += step
+            expected.append((problem['residual'](hi) - problem['residual'](lo)) / (2*step))
+        np.testing.assert_allclose(actual, np.asarray(expected).T, rtol=2e-4, atol=2e-4)
+
     def test_calibration_http_roundtrip(self):
         import viewer
         with tempfile.TemporaryDirectory() as tmp, patch.object(viewer.FIGPATHS, "data_dir", return_value=Path(tmp)):
