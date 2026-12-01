@@ -10,10 +10,14 @@ from .xps_elements import _REGION_SUFFIX, _survey_spectrum, detect_elements, _li
 DRIFT_BE_EV = 0.2
 DRIFT_AREA_PCT = 10
 DRIFT_OVERLAP = 0.8
+DRIFT_SMOOTH_POINTS = 9
 
 
 def normalize_region(value):
     value = re.sub(r"\s+", "", _REGION_SUFFIX.sub("", str(value or "")).lower())
+    subshell = re.fullmatch(r"([a-z]{1,2}\d[spdf])(?:\d(?:/\d)?)?", value)
+    if subshell:
+        return subshell[1]
     element = next((item for symbol, item in _lines()["elements"].items() if symbol.lower() == value), None)
     if element:
         line = next((line for line in element["lines"] if line.get("role") == "main"), None)
@@ -35,7 +39,7 @@ def check_drift(dataset):
         if spectrum is None:
             continue
         x, y = spectrum["x"] + shift, spectrum["y"]
-        smooth = savgol_filter(y, min(9, len(y) if len(y) % 2 else len(y) - 1), 2)
+        smooth = savgol_filter(y, min(DRIFT_SMOOTH_POINTS, len(y) if len(y) % 2 else len(y) - 1), 2)
         background = np.interp(x, [x[0], x[-1]], [y[0], y[-1]])
         item = {"index": index, "peak_be": float(x[np.argmax(smooth)]),
                 "area": float(trapezoid(y - background, x))}

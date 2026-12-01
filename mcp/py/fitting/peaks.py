@@ -386,7 +386,10 @@ def _fit_problem(x, y, spec):
     for first, second, delta, tol in delta_rules:
         if tol:
             delta_indices.append(len(free))
-            free.append(("__delta_%d" % len(delta_indices), "center", delta,
+            initial_delta = (component_by_id[second]["params"]["center"]["value"] -
+                             component_by_id[first]["params"]["center"]["value"])
+            initial_delta = min(delta + tol, max(delta - tol, initial_delta))
+            free.append(("__delta_%d" % len(delta_indices), "center", initial_delta,
                          (delta - tol, delta + tol)))
         else:
             delta_indices.append(None)
@@ -687,13 +690,17 @@ def _mc_settings(spec):
     count = cfg.get("monte_carlo", 0)
     if isinstance(count, bool) or not isinstance(count, int) or count < 0:
         raise ValueError("monte_carlo 必须是非负整数")
-    return count, cfg.get("seed")
+    seconds = cfg.get("time_limit_seconds", 30)
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("Monte Carlo time_limit_seconds 必须是正有限秒数")
+    return count, cfg.get("seed"), float(seconds)
 
 
-def _add_mc(results, samples, requested, seed, elapsed):
+def _add_mc(results, samples, requested, seed, elapsed, time_limit=30):
     for id_, result in results.items():
         result["uncertainty"] = {"method": "monte_carlo", "requested": requested,
             "completed": len(samples), "seed": seed, "elapsed_seconds": elapsed,
+            "time_limit_seconds": time_limit,
             "timed_out": len(samples) < requested}
         for index, component in enumerate(result["components"]):
             values = [sample[id_]["components"][index] for sample in samples]
@@ -707,13 +714,13 @@ def _information_criteria(rss, n, k):
 
 
 def fit_peaks(x, y, spec):
-    """Fit a spectrum; optional uncertainty={monte_carlo:N, seed:s}."""
-    count, seed = _mc_settings(spec)
+    """Fit a spectrum; uncertainty accepts monte_carlo, seed, time_limit_seconds (default 30)."""
+    count, seed, time_limit = _mc_settings(spec)
     problem = _fit_problem(x, y, spec)
     solved = _solve(problem)
     result = problem["finish"](*solved)
     if count:
-        start = time.monotonic(); deadline = start + 30
+        start = time.monotonic(); deadline = start + time_limit
         rng = np.random.default_rng(seed)
         samples = []
         base = np.asarray(result["residual"])
@@ -727,12 +734,12 @@ def fit_peaks(x, y, spec):
             except TimeoutError:
                 break
             samples.append({"single": sample})
-        _add_mc({"single": result}, samples, count, seed, time.monotonic() - start)
+        _add_mc({"single": result}, samples, count, seed, time.monotonic() - start, time_limit)
     return result
 
 
 def fit_peaks_global(datasets, spec, shared=None):
-    """Joint least squares using the same compiled local models and constraints."""
+    """Joint least squares; each dataset may override spec for optional components."""
     if not isinstance(datasets, list) or not datasets:
         raise ValueError("datasets 必须是非空数组")
     settings = {"share_fwhm": True, "share_shape": True, "share_offsets": True}
@@ -741,7 +748,7 @@ def fit_peaks_global(datasets, spec, shared=None):
                 any(not isinstance(v, bool) for v in shared.values())):
             raise ValueError("shared 仅支持 share_fwhm/share_shape/share_offsets 布尔值")
         settings.update(shared)
-    count, seed = _mc_settings(spec)
+    count, seed, time_limit = _mc_settings(spec)
     ids, problems = [], []
     for data in datasets:
         if not isinstance(data, dict) or not isinstance(data.get("id"), str) or not data["id"]:
@@ -749,7 +756,10 @@ def fit_peaks_global(datasets, spec, shared=None):
         if data["id"] in ids:
             raise ValueError("dataset id 重复")
         ids.append(data["id"])
-        problems.append(_fit_problem(data.get("x"), data.get("y"), spec))
+        local_spec = data.get("spec", spec)
+        if not isinstance(local_spec, dict):
+            raise ValueError("dataset spec 必须是对象")
+        problems.append(_fit_problem(data.get("x"), data.get("y"), local_spec))
     initial, lower, upper, mappings, owners = [], [], [], [], {}
     anchor = problems[0]["components"][0]["id"]
     first_free = {(key, param): i for i, (key, param, *_rest) in enumerate(problems[0]["free"])}
@@ -761,10 +771,10 @@ def fit_peaks_global(datasets, spec, shared=None):
             share = ((settings["share_fwhm"] and param in ("fwhm", "fwhm_low", "fwhm_high")) or
                      (settings["share_shape"] and param in ("eta", *_LA_DEFAULTS)) or
                      (settings["share_offsets"] and key.startswith("__delta_")))
-            if dataset_index and share:
+            if dataset_index and share and (key, param) in first_free:
                 mapping.append(dict(mappings[0][first_free[(key, param)]]))
             elif (dataset_index and settings["share_offsets"] and can_shift and
-                  param == "center" and not key.startswith("__")):
+                  param == "center" and not key.startswith("__") and (key, param) in first_free):
                 # Local center = shared center + this spectrum's anchor shift.
                 if local_anchor is None:
                     local_anchor = len(initial)
@@ -833,7 +843,7 @@ def fit_peaks_global(datasets, spec, shared=None):
             parameter_errors[key][name] = (float(np.sqrt(max(0, gradient @ covariance @ gradient)))
                                             if covariance is not None else None)
     if count:
-        start = time.monotonic(); deadline = start + 30
+        start = time.monotonic(); deadline = start + time_limit
         rng = np.random.default_rng(seed)
         samples = []
         offsets = np.concatenate([np.asarray(r["residual"]) for r in results.values()])
@@ -846,7 +856,7 @@ def fit_peaks_global(datasets, spec, shared=None):
             except TimeoutError:
                 break
             samples.append(finish(sample_q, None))
-        _add_mc(results, samples, count, seed, time.monotonic() - start)
+        _add_mc(results, samples, count, seed, time.monotonic() - start, time_limit)
     residuals = residual(q)
     all_y = np.concatenate([p["ys"] for p in problems])
     ss_total = float(np.sum((all_y - all_y.mean()) ** 2))

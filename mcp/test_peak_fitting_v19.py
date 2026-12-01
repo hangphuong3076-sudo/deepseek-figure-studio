@@ -45,6 +45,51 @@ assert.throws(()=>f([a,b],{normalization:'intensity',energy:99}));
 
 
 class InformationTests(unittest.TestCase):
+    def test_tolerant_relation_preserves_supplied_initial_offset(self):
+        from fitting.peaks import _fit_problem
+        spec = {'background':'none','components':[_component('a',0,1,30,0,.2),_component('b',1.8,1,8,0,.2)],
+                'constraints':[{'type':'relation','component':'b','reference':'a','parameter':'center',
+                                'op':'+','value':2,'tolerance':.5}]}
+        problem = _fit_problem(np.linspace(-3,5,81),np.ones(81),spec)
+        self.assertAlmostEqual(problem['expand'](problem['initial'])['b']['center'],1.8)
+
+    def test_mc_time_limit_is_explicit_and_default_remains_30(self):
+        from fitting.peaks import _mc_settings
+        self.assertEqual(_mc_settings({'uncertainty': {'monte_carlo': 50}}), (50,None,30))
+        self.assertEqual(_mc_settings({'uncertainty': {'monte_carlo': 50,'time_limit_seconds':1800}}), (50,None,1800))
+        for invalid in (0,-1,True,float('inf'),'1800'):
+            with self.assertRaises(ValueError):
+                _mc_settings({'uncertainty': {'time_limit_seconds': invalid}})
+        x = np.linspace(-3,3,61)
+        y = 20*np.exp(-4*np.log(2)*x*x)+.05*np.sin(37*x)
+        component = _component('a',0,1,19,0,.2)
+        component['shape']='gaussian'
+        spec={'background':'none','components':[component],
+              'uncertainty':{'monte_carlo':2,'seed':19,'time_limit_seconds':5}}
+        result=fit_peaks(x,y,spec)
+        self.assertEqual(result['uncertainty']['time_limit_seconds'],5)
+        self.assertEqual(result['uncertainty']['completed'],2)
+        joint=fit_peaks_global([{'id':'a','x':x,'y':y},{'id':'b','x':x,'y':y}],spec)
+        self.assertTrue(all(r['uncertainty']['completed']==2 and r['uncertainty']['time_limit_seconds']==5
+                            for r in joint['results'].values()))
+
+    def test_global_respects_per_sample_optional_components(self):
+        import copy
+        x = np.linspace(-3, 6, 181)
+        a = _component('a', 0, 1, 30, 0, .2)
+        b = _component('optional', 3, 1, 8, 0, .2)
+        a['shape'] = b['shape'] = 'gaussian'
+        full = {'background': 'none', 'components': [a,b]}
+        small = copy.deepcopy(full); small['components'] = small['components'][:1]
+        y1 = 30*np.exp(-4*np.log(2)*x**2)
+        y2 = y1 + 8*np.exp(-4*np.log(2)*(x-3)**2)
+        result = fit_peaks_global([{'id':'full','x':x,'y':y2,'spec':full},
+                                  {'id':'small','x':x,'y':y1,'spec':small}], full)
+        self.assertEqual([c['id'] for c in result['results']['small']['components']], ['a'])
+        self.assertEqual(len(result['results']['full']['components']), 2)
+        self.assertGreater(result['results']['small']['r_squared'], .9999)
+        self.assertGreater(result['results']['full']['r_squared'], .9999)
+
     def test_aic_bic_use_residual_and_actual_free_count(self):
         x = np.linspace(-3, 3, 121)
         y = 20 * np.exp(-4 * np.log(2) * x**2) + .1 * np.sin(x * 37)
@@ -86,6 +131,11 @@ class TemplateTests(unittest.TestCase):
                 first = request('POST', body)['template']
                 self.assertEqual(first['region'], 'c1s')
                 self.assertEqual(request('GET')['templates'], [first])
+                invalid=dict(body,spec={'components':'not a component list'})
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    request('POST',invalid)
+                self.assertEqual(error.exception.code,400)
+                self.assertEqual(request('GET')['templates'],[first])
                 second = request('POST', body)['template']
                 records = request('GET')['templates']
                 self.assertFalse(records[0]['default'])

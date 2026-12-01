@@ -57,6 +57,7 @@ class DriftTests(unittest.TestCase):
     def test_nonoverlapping_and_kinetic_axes(self):
         self.assertEqual(normalize_region('K'), normalize_region('K 2p Scan 2'))
         self.assertEqual(normalize_region('O'), 'o1s')
+        self.assertEqual(normalize_region('Pt 4f7/2'), 'pt4f')
         x = np.linspace(280, 290, 51)
         ds = _dataset(['C', 'C1s'], np.column_stack((x, 2 + np.exp(-(x - 285)**2))).tolist())
         ds['blocks'][1]['rows'] = [[x + 10, y] for x, y in ds['blocks'][1]['rows']]

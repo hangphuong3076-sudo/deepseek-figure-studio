@@ -36,6 +36,7 @@ _OPEN_INSTRUMENT_DESCRIPTION = (
     "读取仪器导出文件并转成可供 figure_create_chart 使用的表格；返回数据集摘要和 "
     "{columns:[字符串],rows,source_info}。文件仅在本机读取，不执行宏/脚本；上限 300 MiB。"
     "XPS 文件会额外返回元素检出建议，须由用户在导入向导核验后才会用于后续分峰推荐。"
+    "XPS 另附 drift 重复扫描漂移检查（经验阈值提示），不自动修改数据。"
     "已实现 reader 的 format_id：" + ("、".join(_implemented_instrument_formats()) or "（仪器模块不可用）")
     + "；其它检测候选会明确提示尚无 reader，不会猜测读取。"
 )
@@ -132,7 +133,7 @@ TOOLS = [
     {
         "name": "figure_open_instrument",
         "description": _OPEN_INSTRUMENT_DESCRIPTION,
-        "output": "{detection, dataset:{format_id, technique, source, instrument, acquisition, blocks, warnings}, table:{columns, rows, source_info}, elements?:XPS 检出建议}",
+        "output": "{detection, dataset:{format_id, technique, source, instrument, acquisition, blocks, warnings}, table:{columns, rows, source_info}, elements?:XPS 检出建议, drift?:重复扫描漂移检查}",
         "input_schema": {
             "type": "object",
             "properties": {

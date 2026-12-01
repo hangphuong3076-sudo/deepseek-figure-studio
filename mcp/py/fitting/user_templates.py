@@ -24,7 +24,9 @@ def user_templates(path, method="GET", body=None):
         spec, model = body.get("spec"), body.get("model")
         if not name or not region or not isinstance(spec, dict) or not isinstance(model, dict):
             raise ValueError("模板需要名称、区域、spec 和 model")
-        if not spec.get("components") or not model.get("components"):
+        if any(not isinstance(value, list) or not value or
+               any(not isinstance(component, dict) for component in value)
+               for value in (spec.get("components"), model.get("components"))):
             raise ValueError("模板至少需要一个组分")
         def finite(value):
             if isinstance(value, float) and not math.isfinite(value):

@@ -1,5 +1,6 @@
 (function (global) {
   "use strict";
+  var BIC_EVIDENCE_LIMITS = [2, 6, 10]; // 经验分级。
 
   function node(tag, attrs, children) {
     var svgTags = /^(svg|path|circle|line|text)$/i;
@@ -175,7 +176,8 @@
       var constraints = result.components.map(function (c) { return c.label + " " + constraintDescription(spec, c); }).join("; ");
       var uncertainty = result.uncertainty;
       var errorMethod = uncertainty ? "Monte Carlo " + uncertainty.completed + "/" + uncertainty.requested +
-        " (Gaussian noise with residual SD; seed=" + (uncertainty.seed == null ? "unspecified" : uncertainty.seed) + ")" :
+        " (Gaussian noise with residual SD; seed=" + (uncertainty.seed == null ? "unspecified" : uncertainty.seed) +
+        "; time limit=" + (uncertainty.time_limit_seconds || 30) + " s)" :
         "covariance approximation / 协方差近似标准误";
       var reference = correction.reference_component || (correction.shift ? "manual / 手动" : "none / 未校正");
       var delta = Number(correction.shift || 0).toFixed(4);
@@ -211,6 +213,8 @@
   function normalizeXpsRegion(value) {
     var normalized = String(value || "").replace(/\s+(?:scan|region)\b.*$/i, "")
       .toLowerCase().replace(/\s+/g, "").replace(/[‐‑‒–—−]/g, "-");
+    var subshell = normalized.match(/^([a-z]{1,2}\d[spdf])(?:\d(?:\/\d)?)?$/);
+    if (subshell) return subshell[1];
     var table = global.FigPresets && global.FigPresets.xpsElementLines && global.FigPresets.xpsElementLines();
     var symbol = table && Object.keys(table.elements).find(function (key) { return key.toLowerCase() === normalized; });
     var main = symbol && table.elements[symbol].lines.find(function (line) { return line.role === "main"; });
@@ -666,7 +670,7 @@
     body.appendChild(right);
     body.appendChild(componentSection);
     var history = [], historyIndex = -1, historyReady = false, restoring = false;
-    var selectedComponent = 0, lastKeyTime = 0, lastKey = "", schemes = {};
+    var selectedComponent = 0, lastKeyTime = 0, schemes = {};
     var undoModel = node("button", { type: "button", className: "ui-btn", text: "撤销", "data-testid": "peak-fit-undo" });
     var redoModel = node("button", { type: "button", className: "ui-btn", text: "重做", "data-testid": "peak-fit-redo" });
     var comparePanel = node("div", { "data-testid": "peak-fit-model-comparison" });
@@ -675,7 +679,7 @@
         constraintRules: constraintRules, elementRuleOverrides: elementRuleOverrides, result: result,
         window: windowInputs.map(function (input) { return input.value; }), background: bg.value,
         endpoint_points: nPoints.value, template: templateSelect.value, activeDelta: activeDelta,
-        manualWindow: manualWindow, activeTemplateWindow: activeTemplateWindow,
+        manualWindow: manualWindow, activeTemplateWindow: activeTemplateWindow, manualChargeMeasured: manualChargeMeasured,
         charge: { on: chargeOn.checked, measured: chargeMeasured.value, target: chargeTarget.value,
           source: chargeSource.value, manual: manualDelta.value, reference: chargeSelect.value,
           siblings: chargeSiblings.checked }, uncertainty: uncertaintySpec }));
@@ -701,6 +705,7 @@
       elementRuleOverrides = state.elementRuleOverrides; result = state.result;
       bg.value = state.background; nPoints.value = state.endpoint_points; templateSelect.value = state.template;
       activeDelta = state.activeDelta; manualWindow = state.manualWindow; activeTemplateWindow = state.activeTemplateWindow;
+      manualChargeMeasured = state.manualChargeMeasured;
       uncertaintySpec = state.uncertainty;
       windowInputs.forEach(function (input, i) { input.value = state.window[i]; });
       chargeOn.checked = state.charge.on; chargeMeasured.value = state.charge.measured;
@@ -725,7 +730,7 @@
     redoModel.addEventListener("click", function () { travelModel(1); });
     controls.prepend(node("div", { className: "peak-fit-actions" }, [undoModel, redoModel]));
     ["input", "change", "click", "pointerup"].forEach(function (eventName) {
-      body.addEventListener(eventName, function () { queueMicrotask(function () { recordModel(false); }); });
+      body.addEventListener(eventName, function () { lastKeyTime = 0; queueMicrotask(function () { recordModel(false); }); });
     });
     function moveParameter(index, parameter, value) {
       var c = components[index], ids = components.map(function (item) { return item.id; });
@@ -760,8 +765,8 @@
       var parameter = /Left|Right/.test(event.key) ? "center" : "fwhm";
       var step = (event.shiftKey ? 0.2 : 0.05) * (/Left|Down/.test(event.key) ? -1 : 1);
       if (!moveParameter(selectedComponent, parameter, components[selectedComponent][parameter] + step)) return;
-      var now = Date.now(), merge = now - lastKeyTime <= 500 && lastKey === event.key;
-      draw(); recordModel(merge); lastKeyTime = now; lastKey = event.key;
+      var now = Date.now(), merge = now - lastKeyTime <= 500;
+      draw(); recordModel(merge); lastKeyTime = now;
       body.focus();
     });
     function renderSchemes() {
@@ -814,7 +819,8 @@
       if (schemes.A && schemes.B && schemes.A.result && schemes.B.result) {
         var delta = Math.abs(schemes.A.result.bic - schemes.B.result.bic);
         comparePanel.appendChild(node("div", { text: "ΔBIC=" + delta.toFixed(3) + "：" +
-          (delta < 2 ? "无差别" : delta <= 6 ? "弱" : delta <= 10 ? "较强" : "强") +
+          (delta < BIC_EVIDENCE_LIMITS[0] ? "无差别" : delta <= BIC_EVIDENCE_LIMITS[1] ? "弱" :
+            delta <= BIC_EVIDENCE_LIMITS[2] ? "较强" : "强") +
           "（经验分级；较小 BIC 较优，仅适用于同一数据与窗口）" }));
       }
     }
@@ -1212,6 +1218,7 @@
     }
     function updateChargeLabel() {
       var delta = requestedChargeDelta();
+      if (isC1s && correctionAlreadyApplied && currentCorrection) delta = Number(currentCorrection.shift);
       chargeDelta.textContent = "Δ = " + (isFinite(delta) ? delta.toFixed(2) : "—") + " eV";
       manualDeltaField.hidden = isC1s || chargeSource.value !== "manual";
       updateChargeNote();
@@ -1448,6 +1455,7 @@
             "aria-label": parameter + " 锁定", "aria-pressed": String(component[parameter + "_fixed"] === true),
             "data-testid": "peak-fit-lock-" + parameter + "-" + index });
           lock.addEventListener("click", function () {
+            selectedComponent = index;
             component[parameter + "_fixed"] = !component[parameter + "_fixed"];
             if (["center", "fwhm", "alpha", "beta", "gauss_fwhm"].indexOf(parameter) >= 0) {
               component.expressions[parameter] = component[parameter + "_fixed"] ? "fix" : "";
@@ -1881,6 +1889,8 @@
     function chargeCorrectionSpec() {
       if (isC1s) {
         if (!chargeOn.checked) return null;
+        if (correctionAlreadyApplied && currentCorrection) return Object.assign({}, currentCorrection,
+          { already_applied: true, apply_to_siblings: chargeSiblings.checked });
         var c1sCorrection = {
           component_id: chargeSelect.value,
           reference_component: (components.find(function (c) {
@@ -2123,7 +2133,7 @@
       });
       if (fitResult.uncertainty) stats.appendChild(node("div", { text: "Monte Carlo 完成 " +
         fitResult.uncertainty.completed + "/" + fitResult.uncertainty.requested +
-        (fitResult.uncertainty.timed_out ? "（30 s 时间上限）" : "") }));
+        (fitResult.uncertainty.timed_out ? "（" + (fitResult.uncertainty.time_limit_seconds || 30) + " s 时间上限）" : "") }));
       fitResult.quality = quality;
     }
     removeLowSnrButton.addEventListener("click", removeLowSnrAndRefit);
@@ -2423,7 +2433,9 @@
           var correction = item.spec.charge_correction;
           var delta = correction && !correction.already_applied ? Number(correction.shift) || 0 : 0;
           item.delta = correction ? Number(correction.shift) || 0 : 0;
-          return { id: item.chartEl.id, x: item.table.x.map(function (x) { return x + delta; }), y: item.table.y };
+          var localSpec = JSON.parse(JSON.stringify(item.spec));
+          localSpec.charge_correction = null;
+          return { id: item.chartEl.id, x: item.table.x.map(function (x) { return x + delta; }), y: item.table.y, spec: localSpec };
         }), spec: engineSpec, shared: shared })
       }).then(function (r) { return r.json(); }).then(function (payload) {
         if (!payload.ok) throw new Error(payload.error || "联合拟合失败");
@@ -2560,6 +2572,14 @@
       if (!result) return false;
       var current = chart.data.inline, names = ["Background", "Envelope"].concat(
         result.components.map(function (c) { return "Component: " + c.label; }), ["Residual"]);
+      if (chart.fit) {
+        var keep = current.columns.map(function (_, i) { return i; }).filter(function (i) {
+          return current.columns[i] !== "Background" && current.columns[i] !== "Envelope" &&
+            current.columns[i] !== "Residual" && current.columns[i].indexOf("Component: ") !== 0;
+        });
+        current = { columns: keep.map(function (i) { return current.columns[i]; }),
+          rows: current.rows.map(function (row) { return keep.map(function (i) { return row[i]; }); }) };
+      }
       if (names.some(function (name) { return current.columns.indexOf(name) >= 0; })) {
         status.textContent = "图表已有同名拟合列"; return false;
       }
@@ -2621,7 +2641,10 @@
           sourceInfo.id || sourceInfo.file_name);
       sourceRef = sourceRef || chart.data.source_ref || chart.data.ref || ("peak-fit:" + chartId);
       var spec = fitSpec();
-      if (sourceInfo && spec.user_template) sourceInfo.user_template = spec.user_template;
+      if (sourceInfo) {
+        if (spec.user_template) sourceInfo.user_template = spec.user_template;
+        else delete sourceInfo.user_template;
+      }
       var fit = { schema: "peak-fit/1", engine_version: result.engine_version,
         spec: spec, result: { r_squared: result.r_squared,
           aic: result.aic, bic: result.bic, n_free: result.n_free,
