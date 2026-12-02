@@ -1,0 +1,1202 @@
+{
+  "schema": "ms-isotopes/1",
+  "version": "NIST-2015-CODATA-2022",
+  "source": {
+    "title": "NIST Atomic Weights and Isotopic Compositions",
+    "url": "https://physics.nist.gov/cgi-bin/Compositions/stand_alone.pl?all=all&ascii=ascii2&ele=&isotype=some",
+    "version": "January 2015; AME2012 masses; IUPAC 2009 abundances",
+    "retrieved": "2026-12-02",
+    "sha256": "2420821f1b72be0cf000d32352edd3f377eb171d2d140e15d784bbddd873dd52",
+    "license": "NIST public-domain factual data"
+  },
+  "constants": {
+    "electron_mass_u": {
+      "value": 0.0005485799090441,
+      "uncertainty": 9.7e-15,
+      "source": "https://physics.nist.gov/cuu/Constants/Table/allascii.txt",
+      "version": "CODATA 2022"
+    }
+  },
+  "elements": {
+    "H": {
+      "atomic_number": 1,
+      "isotopes": [
+        {
+          "mass_number": 1,
+          "mass": 1.00782503223,
+          "abundance": 0.999885
+        },
+        {
+          "mass_number": 2,
+          "mass": 2.01410177812,
+          "abundance": 0.000115
+        },
+        {
+          "mass_number": 3,
+          "mass": 3.0160492779,
+          "abundance": 0.0
+        }
+      ]
+    },
+    "Li": {
+      "atomic_number": 3,
+      "isotopes": [
+        {
+          "mass_number": 6,
+          "mass": 6.0151228874,
+          "abundance": 0.0759
+        },
+        {
+          "mass_number": 7,
+          "mass": 7.0160034366,
+          "abundance": 0.9241
+        }
+      ]
+    },
+    "B": {
+      "atomic_number": 5,
+      "isotopes": [
+        {
+          "mass_number": 10,
+          "mass": 10.01293695,
+          "abundance": 0.199
+        },
+        {
+          "mass_number": 11,
+          "mass": 11.00930536,
+          "abundance": 0.801
+        }
+      ]
+    },
+    "C": {
+      "atomic_number": 6,
+      "isotopes": [
+        {
+          "mass_number": 12,
+          "mass": 12.0,
+          "abundance": 0.9893
+        },
+        {
+          "mass_number": 13,
+          "mass": 13.00335483507,
+          "abundance": 0.0107
+        },
+        {
+          "mass_number": 14,
+          "mass": 14.0032419884,
+          "abundance": 0.0
+        }
+      ]
+    },
+    "N": {
+      "atomic_number": 7,
+      "isotopes": [
+        {
+          "mass_number": 14,
+          "mass": 14.00307400443,
+          "abundance": 0.99636
+        },
+        {
+          "mass_number": 15,
+          "mass": 15.00010889888,
+          "abundance": 0.00364
+        }
+      ]
+    },
+    "O": {
+      "atomic_number": 8,
+      "isotopes": [
+        {
+          "mass_number": 16,
+          "mass": 15.99491461957,
+          "abundance": 0.99757
+        },
+        {
+          "mass_number": 17,
+          "mass": 16.9991317565,
+          "abundance": 0.00038
+        },
+        {
+          "mass_number": 18,
+          "mass": 17.99915961286,
+          "abundance": 0.00205
+        }
+      ]
+    },
+    "F": {
+      "atomic_number": 9,
+      "isotopes": [
+        {
+          "mass_number": 19,
+          "mass": 18.99840316273,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "Na": {
+      "atomic_number": 11,
+      "isotopes": [
+        {
+          "mass_number": 23,
+          "mass": 22.989769282,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "Mg": {
+      "atomic_number": 12,
+      "isotopes": [
+        {
+          "mass_number": 24,
+          "mass": 23.985041697,
+          "abundance": 0.7899
+        },
+        {
+          "mass_number": 25,
+          "mass": 24.985836976,
+          "abundance": 0.1
+        },
+        {
+          "mass_number": 26,
+          "mass": 25.982592968,
+          "abundance": 0.1101
+        }
+      ]
+    },
+    "Al": {
+      "atomic_number": 13,
+      "isotopes": [
+        {
+          "mass_number": 27,
+          "mass": 26.98153853,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "Si": {
+      "atomic_number": 14,
+      "isotopes": [
+        {
+          "mass_number": 28,
+          "mass": 27.97692653465,
+          "abundance": 0.92223
+        },
+        {
+          "mass_number": 29,
+          "mass": 28.9764946649,
+          "abundance": 0.04685
+        },
+        {
+          "mass_number": 30,
+          "mass": 29.973770136,
+          "abundance": 0.03092
+        }
+      ]
+    },
+    "P": {
+      "atomic_number": 15,
+      "isotopes": [
+        {
+          "mass_number": 31,
+          "mass": 30.97376199842,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "S": {
+      "atomic_number": 16,
+      "isotopes": [
+        {
+          "mass_number": 32,
+          "mass": 31.9720711744,
+          "abundance": 0.9499
+        },
+        {
+          "mass_number": 33,
+          "mass": 32.9714589098,
+          "abundance": 0.0075
+        },
+        {
+          "mass_number": 34,
+          "mass": 33.967867004,
+          "abundance": 0.0425
+        },
+        {
+          "mass_number": 36,
+          "mass": 35.96708071,
+          "abundance": 0.0001
+        }
+      ]
+    },
+    "Cl": {
+      "atomic_number": 17,
+      "isotopes": [
+        {
+          "mass_number": 35,
+          "mass": 34.968852682,
+          "abundance": 0.7576
+        },
+        {
+          "mass_number": 37,
+          "mass": 36.965902602,
+          "abundance": 0.2424
+        }
+      ]
+    },
+    "K": {
+      "atomic_number": 19,
+      "isotopes": [
+        {
+          "mass_number": 39,
+          "mass": 38.9637064864,
+          "abundance": 0.932581
+        },
+        {
+          "mass_number": 40,
+          "mass": 39.963998166,
+          "abundance": 0.000117
+        },
+        {
+          "mass_number": 41,
+          "mass": 40.9618252579,
+          "abundance": 0.067302
+        }
+      ]
+    },
+    "Ca": {
+      "atomic_number": 20,
+      "isotopes": [
+        {
+          "mass_number": 40,
+          "mass": 39.962590863,
+          "abundance": 0.96941
+        },
+        {
+          "mass_number": 42,
+          "mass": 41.95861783,
+          "abundance": 0.00647
+        },
+        {
+          "mass_number": 43,
+          "mass": 42.95876644,
+          "abundance": 0.00135
+        },
+        {
+          "mass_number": 44,
+          "mass": 43.95548156,
+          "abundance": 0.02086
+        },
+        {
+          "mass_number": 46,
+          "mass": 45.953689,
+          "abundance": 4e-05
+        },
+        {
+          "mass_number": 48,
+          "mass": 47.95252276,
+          "abundance": 0.00187
+        }
+      ]
+    },
+    "Ti": {
+      "atomic_number": 22,
+      "isotopes": [
+        {
+          "mass_number": 46,
+          "mass": 45.95262772,
+          "abundance": 0.0825
+        },
+        {
+          "mass_number": 47,
+          "mass": 46.95175879,
+          "abundance": 0.0744
+        },
+        {
+          "mass_number": 48,
+          "mass": 47.94794198,
+          "abundance": 0.7372
+        },
+        {
+          "mass_number": 49,
+          "mass": 48.94786568,
+          "abundance": 0.0541
+        },
+        {
+          "mass_number": 50,
+          "mass": 49.94478689,
+          "abundance": 0.0518
+        }
+      ]
+    },
+    "V": {
+      "atomic_number": 23,
+      "isotopes": [
+        {
+          "mass_number": 50,
+          "mass": 49.94715601,
+          "abundance": 0.0025
+        },
+        {
+          "mass_number": 51,
+          "mass": 50.94395704,
+          "abundance": 0.9975
+        }
+      ]
+    },
+    "Cr": {
+      "atomic_number": 24,
+      "isotopes": [
+        {
+          "mass_number": 50,
+          "mass": 49.94604183,
+          "abundance": 0.04345
+        },
+        {
+          "mass_number": 52,
+          "mass": 51.94050623,
+          "abundance": 0.83789
+        },
+        {
+          "mass_number": 53,
+          "mass": 52.94064815,
+          "abundance": 0.09501
+        },
+        {
+          "mass_number": 54,
+          "mass": 53.93887916,
+          "abundance": 0.02365
+        }
+      ]
+    },
+    "Mn": {
+      "atomic_number": 25,
+      "isotopes": [
+        {
+          "mass_number": 55,
+          "mass": 54.93804391,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "Fe": {
+      "atomic_number": 26,
+      "isotopes": [
+        {
+          "mass_number": 54,
+          "mass": 53.93960899,
+          "abundance": 0.05845
+        },
+        {
+          "mass_number": 56,
+          "mass": 55.93493633,
+          "abundance": 0.91754
+        },
+        {
+          "mass_number": 57,
+          "mass": 56.93539284,
+          "abundance": 0.02119
+        },
+        {
+          "mass_number": 58,
+          "mass": 57.93327443,
+          "abundance": 0.00282
+        }
+      ]
+    },
+    "Co": {
+      "atomic_number": 27,
+      "isotopes": [
+        {
+          "mass_number": 59,
+          "mass": 58.93319429,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "Ni": {
+      "atomic_number": 28,
+      "isotopes": [
+        {
+          "mass_number": 58,
+          "mass": 57.93534241,
+          "abundance": 0.68077
+        },
+        {
+          "mass_number": 60,
+          "mass": 59.93078588,
+          "abundance": 0.26223
+        },
+        {
+          "mass_number": 61,
+          "mass": 60.93105557,
+          "abundance": 0.011399
+        },
+        {
+          "mass_number": 62,
+          "mass": 61.92834537,
+          "abundance": 0.036346
+        },
+        {
+          "mass_number": 64,
+          "mass": 63.92796682,
+          "abundance": 0.009255
+        }
+      ]
+    },
+    "Cu": {
+      "atomic_number": 29,
+      "isotopes": [
+        {
+          "mass_number": 63,
+          "mass": 62.92959772,
+          "abundance": 0.6915
+        },
+        {
+          "mass_number": 65,
+          "mass": 64.9277897,
+          "abundance": 0.3085
+        }
+      ]
+    },
+    "Zn": {
+      "atomic_number": 30,
+      "isotopes": [
+        {
+          "mass_number": 64,
+          "mass": 63.92914201,
+          "abundance": 0.4917
+        },
+        {
+          "mass_number": 66,
+          "mass": 65.92603381,
+          "abundance": 0.2773
+        },
+        {
+          "mass_number": 67,
+          "mass": 66.92712775,
+          "abundance": 0.0404
+        },
+        {
+          "mass_number": 68,
+          "mass": 67.92484455,
+          "abundance": 0.1845
+        },
+        {
+          "mass_number": 70,
+          "mass": 69.9253192,
+          "abundance": 0.0061
+        }
+      ]
+    },
+    "Ga": {
+      "atomic_number": 31,
+      "isotopes": [
+        {
+          "mass_number": 69,
+          "mass": 68.9255735,
+          "abundance": 0.60108
+        },
+        {
+          "mass_number": 71,
+          "mass": 70.92470258,
+          "abundance": 0.39892
+        }
+      ]
+    },
+    "Ge": {
+      "atomic_number": 32,
+      "isotopes": [
+        {
+          "mass_number": 70,
+          "mass": 69.92424875,
+          "abundance": 0.2057
+        },
+        {
+          "mass_number": 72,
+          "mass": 71.922075826,
+          "abundance": 0.2745
+        },
+        {
+          "mass_number": 73,
+          "mass": 72.923458956,
+          "abundance": 0.0775
+        },
+        {
+          "mass_number": 74,
+          "mass": 73.921177761,
+          "abundance": 0.365
+        },
+        {
+          "mass_number": 76,
+          "mass": 75.921402726,
+          "abundance": 0.0773
+        }
+      ]
+    },
+    "As": {
+      "atomic_number": 33,
+      "isotopes": [
+        {
+          "mass_number": 75,
+          "mass": 74.92159457,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "Se": {
+      "atomic_number": 34,
+      "isotopes": [
+        {
+          "mass_number": 74,
+          "mass": 73.922475934,
+          "abundance": 0.0089
+        },
+        {
+          "mass_number": 76,
+          "mass": 75.919213704,
+          "abundance": 0.0937
+        },
+        {
+          "mass_number": 77,
+          "mass": 76.919914154,
+          "abundance": 0.0763
+        },
+        {
+          "mass_number": 78,
+          "mass": 77.91730928,
+          "abundance": 0.2377
+        },
+        {
+          "mass_number": 80,
+          "mass": 79.9165218,
+          "abundance": 0.4961
+        },
+        {
+          "mass_number": 82,
+          "mass": 81.9166995,
+          "abundance": 0.0873
+        }
+      ]
+    },
+    "Br": {
+      "atomic_number": 35,
+      "isotopes": [
+        {
+          "mass_number": 79,
+          "mass": 78.9183376,
+          "abundance": 0.5069
+        },
+        {
+          "mass_number": 81,
+          "mass": 80.9162897,
+          "abundance": 0.4931
+        }
+      ]
+    },
+    "Rb": {
+      "atomic_number": 37,
+      "isotopes": [
+        {
+          "mass_number": 85,
+          "mass": 84.9117897379,
+          "abundance": 0.7217
+        },
+        {
+          "mass_number": 87,
+          "mass": 86.909180531,
+          "abundance": 0.2783
+        }
+      ]
+    },
+    "Sr": {
+      "atomic_number": 38,
+      "isotopes": [
+        {
+          "mass_number": 84,
+          "mass": 83.9134191,
+          "abundance": 0.0056
+        },
+        {
+          "mass_number": 86,
+          "mass": 85.9092606,
+          "abundance": 0.0986
+        },
+        {
+          "mass_number": 87,
+          "mass": 86.9088775,
+          "abundance": 0.07
+        },
+        {
+          "mass_number": 88,
+          "mass": 87.9056125,
+          "abundance": 0.8258
+        }
+      ]
+    },
+    "Zr": {
+      "atomic_number": 40,
+      "isotopes": [
+        {
+          "mass_number": 90,
+          "mass": 89.9046977,
+          "abundance": 0.5145
+        },
+        {
+          "mass_number": 91,
+          "mass": 90.9056396,
+          "abundance": 0.1122
+        },
+        {
+          "mass_number": 92,
+          "mass": 91.9050347,
+          "abundance": 0.1715
+        },
+        {
+          "mass_number": 94,
+          "mass": 93.9063108,
+          "abundance": 0.1738
+        },
+        {
+          "mass_number": 96,
+          "mass": 95.9082714,
+          "abundance": 0.028
+        }
+      ]
+    },
+    "Mo": {
+      "atomic_number": 42,
+      "isotopes": [
+        {
+          "mass_number": 92,
+          "mass": 91.90680796,
+          "abundance": 0.1453
+        },
+        {
+          "mass_number": 94,
+          "mass": 93.9050849,
+          "abundance": 0.0915
+        },
+        {
+          "mass_number": 95,
+          "mass": 94.90583877,
+          "abundance": 0.1584
+        },
+        {
+          "mass_number": 96,
+          "mass": 95.90467612,
+          "abundance": 0.1667
+        },
+        {
+          "mass_number": 97,
+          "mass": 96.90601812,
+          "abundance": 0.096
+        },
+        {
+          "mass_number": 98,
+          "mass": 97.90540482,
+          "abundance": 0.2439
+        },
+        {
+          "mass_number": 100,
+          "mass": 99.9074718,
+          "abundance": 0.0982
+        }
+      ]
+    },
+    "Ru": {
+      "atomic_number": 44,
+      "isotopes": [
+        {
+          "mass_number": 96,
+          "mass": 95.90759025,
+          "abundance": 0.0554
+        },
+        {
+          "mass_number": 98,
+          "mass": 97.9052868,
+          "abundance": 0.0187
+        },
+        {
+          "mass_number": 99,
+          "mass": 98.9059341,
+          "abundance": 0.1276
+        },
+        {
+          "mass_number": 100,
+          "mass": 99.9042143,
+          "abundance": 0.126
+        },
+        {
+          "mass_number": 101,
+          "mass": 100.9055769,
+          "abundance": 0.1706
+        },
+        {
+          "mass_number": 102,
+          "mass": 101.9043441,
+          "abundance": 0.3155
+        },
+        {
+          "mass_number": 104,
+          "mass": 103.9054275,
+          "abundance": 0.1862
+        }
+      ]
+    },
+    "Rh": {
+      "atomic_number": 45,
+      "isotopes": [
+        {
+          "mass_number": 103,
+          "mass": 102.905498,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "Pd": {
+      "atomic_number": 46,
+      "isotopes": [
+        {
+          "mass_number": 102,
+          "mass": 101.9056022,
+          "abundance": 0.0102
+        },
+        {
+          "mass_number": 104,
+          "mass": 103.9040305,
+          "abundance": 0.1114
+        },
+        {
+          "mass_number": 105,
+          "mass": 104.9050796,
+          "abundance": 0.2233
+        },
+        {
+          "mass_number": 106,
+          "mass": 105.9034804,
+          "abundance": 0.2733
+        },
+        {
+          "mass_number": 108,
+          "mass": 107.9038916,
+          "abundance": 0.2646
+        },
+        {
+          "mass_number": 110,
+          "mass": 109.9051722,
+          "abundance": 0.1172
+        }
+      ]
+    },
+    "Ag": {
+      "atomic_number": 47,
+      "isotopes": [
+        {
+          "mass_number": 107,
+          "mass": 106.9050916,
+          "abundance": 0.51839
+        },
+        {
+          "mass_number": 109,
+          "mass": 108.9047553,
+          "abundance": 0.48161
+        }
+      ]
+    },
+    "Cd": {
+      "atomic_number": 48,
+      "isotopes": [
+        {
+          "mass_number": 106,
+          "mass": 105.9064599,
+          "abundance": 0.0125
+        },
+        {
+          "mass_number": 108,
+          "mass": 107.9041834,
+          "abundance": 0.0089
+        },
+        {
+          "mass_number": 110,
+          "mass": 109.90300661,
+          "abundance": 0.1249
+        },
+        {
+          "mass_number": 111,
+          "mass": 110.90418287,
+          "abundance": 0.128
+        },
+        {
+          "mass_number": 112,
+          "mass": 111.90276287,
+          "abundance": 0.2413
+        },
+        {
+          "mass_number": 113,
+          "mass": 112.90440813,
+          "abundance": 0.1222
+        },
+        {
+          "mass_number": 114,
+          "mass": 113.90336509,
+          "abundance": 0.2873
+        },
+        {
+          "mass_number": 116,
+          "mass": 115.90476315,
+          "abundance": 0.0749
+        }
+      ]
+    },
+    "In": {
+      "atomic_number": 49,
+      "isotopes": [
+        {
+          "mass_number": 113,
+          "mass": 112.90406184,
+          "abundance": 0.0429
+        },
+        {
+          "mass_number": 115,
+          "mass": 114.903878776,
+          "abundance": 0.9571
+        }
+      ]
+    },
+    "Sn": {
+      "atomic_number": 50,
+      "isotopes": [
+        {
+          "mass_number": 112,
+          "mass": 111.90482387,
+          "abundance": 0.0097
+        },
+        {
+          "mass_number": 114,
+          "mass": 113.9027827,
+          "abundance": 0.0066
+        },
+        {
+          "mass_number": 115,
+          "mass": 114.903344699,
+          "abundance": 0.0034
+        },
+        {
+          "mass_number": 116,
+          "mass": 115.9017428,
+          "abundance": 0.1454
+        },
+        {
+          "mass_number": 117,
+          "mass": 116.90295398,
+          "abundance": 0.0768
+        },
+        {
+          "mass_number": 118,
+          "mass": 117.90160657,
+          "abundance": 0.2422
+        },
+        {
+          "mass_number": 119,
+          "mass": 118.90331117,
+          "abundance": 0.0859
+        },
+        {
+          "mass_number": 120,
+          "mass": 119.90220163,
+          "abundance": 0.3258
+        },
+        {
+          "mass_number": 122,
+          "mass": 121.9034438,
+          "abundance": 0.0463
+        },
+        {
+          "mass_number": 124,
+          "mass": 123.9052766,
+          "abundance": 0.0579
+        }
+      ]
+    },
+    "Sb": {
+      "atomic_number": 51,
+      "isotopes": [
+        {
+          "mass_number": 121,
+          "mass": 120.903812,
+          "abundance": 0.5721
+        },
+        {
+          "mass_number": 123,
+          "mass": 122.9042132,
+          "abundance": 0.4279
+        }
+      ]
+    },
+    "Te": {
+      "atomic_number": 52,
+      "isotopes": [
+        {
+          "mass_number": 120,
+          "mass": 119.9040593,
+          "abundance": 0.0009
+        },
+        {
+          "mass_number": 122,
+          "mass": 121.9030435,
+          "abundance": 0.0255
+        },
+        {
+          "mass_number": 123,
+          "mass": 122.9042698,
+          "abundance": 0.0089
+        },
+        {
+          "mass_number": 124,
+          "mass": 123.9028171,
+          "abundance": 0.0474
+        },
+        {
+          "mass_number": 125,
+          "mass": 124.9044299,
+          "abundance": 0.0707
+        },
+        {
+          "mass_number": 126,
+          "mass": 125.9033109,
+          "abundance": 0.1884
+        },
+        {
+          "mass_number": 128,
+          "mass": 127.90446128,
+          "abundance": 0.3174
+        },
+        {
+          "mass_number": 130,
+          "mass": 129.906222748,
+          "abundance": 0.3408
+        }
+      ]
+    },
+    "I": {
+      "atomic_number": 53,
+      "isotopes": [
+        {
+          "mass_number": 127,
+          "mass": 126.9044719,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "Cs": {
+      "atomic_number": 55,
+      "isotopes": [
+        {
+          "mass_number": 133,
+          "mass": 132.905451961,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "Ba": {
+      "atomic_number": 56,
+      "isotopes": [
+        {
+          "mass_number": 130,
+          "mass": 129.9063207,
+          "abundance": 0.00106
+        },
+        {
+          "mass_number": 132,
+          "mass": 131.9050611,
+          "abundance": 0.00101
+        },
+        {
+          "mass_number": 134,
+          "mass": 133.90450818,
+          "abundance": 0.02417
+        },
+        {
+          "mass_number": 135,
+          "mass": 134.90568838,
+          "abundance": 0.06592
+        },
+        {
+          "mass_number": 136,
+          "mass": 135.90457573,
+          "abundance": 0.07854
+        },
+        {
+          "mass_number": 137,
+          "mass": 136.90582714,
+          "abundance": 0.11232
+        },
+        {
+          "mass_number": 138,
+          "mass": 137.905247,
+          "abundance": 0.71698
+        }
+      ]
+    },
+    "La": {
+      "atomic_number": 57,
+      "isotopes": [
+        {
+          "mass_number": 138,
+          "mass": 137.9071149,
+          "abundance": 0.0008881
+        },
+        {
+          "mass_number": 139,
+          "mass": 138.9063563,
+          "abundance": 0.9991119
+        }
+      ]
+    },
+    "Ce": {
+      "atomic_number": 58,
+      "isotopes": [
+        {
+          "mass_number": 136,
+          "mass": 135.90712921,
+          "abundance": 0.00185
+        },
+        {
+          "mass_number": 138,
+          "mass": 137.905991,
+          "abundance": 0.00251
+        },
+        {
+          "mass_number": 140,
+          "mass": 139.9054431,
+          "abundance": 0.8845
+        },
+        {
+          "mass_number": 142,
+          "mass": 141.9092504,
+          "abundance": 0.11114
+        }
+      ]
+    },
+    "Pt": {
+      "atomic_number": 78,
+      "isotopes": [
+        {
+          "mass_number": 190,
+          "mass": 189.9599297,
+          "abundance": 0.00012
+        },
+        {
+          "mass_number": 192,
+          "mass": 191.9610387,
+          "abundance": 0.00782
+        },
+        {
+          "mass_number": 194,
+          "mass": 193.9626809,
+          "abundance": 0.3286
+        },
+        {
+          "mass_number": 195,
+          "mass": 194.9647917,
+          "abundance": 0.3378
+        },
+        {
+          "mass_number": 196,
+          "mass": 195.96495209,
+          "abundance": 0.2521
+        },
+        {
+          "mass_number": 198,
+          "mass": 197.9678949,
+          "abundance": 0.07356
+        }
+      ]
+    },
+    "Au": {
+      "atomic_number": 79,
+      "isotopes": [
+        {
+          "mass_number": 197,
+          "mass": 196.96656879,
+          "abundance": 1.0
+        }
+      ]
+    },
+    "Hg": {
+      "atomic_number": 80,
+      "isotopes": [
+        {
+          "mass_number": 196,
+          "mass": 195.9658326,
+          "abundance": 0.0015
+        },
+        {
+          "mass_number": 198,
+          "mass": 197.9667686,
+          "abundance": 0.0997
+        },
+        {
+          "mass_number": 199,
+          "mass": 198.96828064,
+          "abundance": 0.1687
+        },
+        {
+          "mass_number": 200,
+          "mass": 199.96832659,
+          "abundance": 0.231
+        },
+        {
+          "mass_number": 201,
+          "mass": 200.97030284,
+          "abundance": 0.1318
+        },
+        {
+          "mass_number": 202,
+          "mass": 201.9706434,
+          "abundance": 0.2986
+        },
+        {
+          "mass_number": 204,
+          "mass": 203.97349398,
+          "abundance": 0.0687
+        }
+      ]
+    },
+    "Pb": {
+      "atomic_number": 82,
+      "isotopes": [
+        {
+          "mass_number": 204,
+          "mass": 203.973044,
+          "abundance": 0.014
+        },
+        {
+          "mass_number": 206,
+          "mass": 205.9744657,
+          "abundance": 0.241
+        },
+        {
+          "mass_number": 207,
+          "mass": 206.9758973,
+          "abundance": 0.221
+        },
+        {
+          "mass_number": 208,
+          "mass": 207.9766525,
+          "abundance": 0.524
+        }
+      ]
+    },
+    "Bi": {
+      "atomic_number": 83,
+      "isotopes": [
+        {
+          "mass_number": 209,
+          "mass": 208.9803991,
+          "abundance": 1.0
+        }
+      ]
+    }
+  }
+}

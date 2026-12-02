@@ -1,0 +1,399 @@
+# Mass chemistry, formula candidates, libraries and isotope labelling
+
+Phase-1 pure computation in `mcp/py/ms/`; no UI, MCP tool exposure or new
+dependencies. Import with `mcp/py` on `sys.path`:
+
+```python
+from ms import chem, formula, library, labeling
+counts = chem.parse_formula("C6H12O6")
+mz = chem.ion_mz(counts, "[M+H]+")  # 181.0706645565...
+result = formula.search(mz, 2, 1, ["[M+H]+"])
+```
+
+Provenance, source excerpts, exact rules and algorithm conventions:
+[references/ms/chem.md](../references/ms/chem.md).
+Every analysis result dictionary has
+`summary={template,parameters,engine_version,counts,warnings,timings}`.
+Parameters are **effective values**, not inferred instrument metadata.
+`engine_version="ms-chem/1.0"`; timings are elapsed seconds.
+Scalar mass/parser/tolerance helpers return their documented scalar/dict types;
+HTTP wrappers supply their summaries.
+
+## Python API
+
+### Neutral formulas and masses (`chem`)
+
+`parse_formula(text) -> dict[str,int]`: element symbols, nested parentheses,
+integer hydrate coefficients with `·` or `.`, `[13C]`, `[18O]`, and `D`
+(canonical `[2H]`). Example `CuSO4.5H2O -> {Cu:1,S:1,O:9,H:10}`.
+Dots always mean hydrates, never fractional atom counts. Leading coefficients
+multiply the following hydrate component. Charge suffixes, radicals, unknown
+isotopes, zero/negative counts and internal spaces raise Chinese `ValueError`.
+Use a **neutral** composition and separate adduct/charge. Explicit isotopes are
+fixed labels; unbracketed elements have natural abundance.
+
+`composition(formula)` also accepts nonnegative integer count dictionaries,
+ignoring zero entries. `format_formula(formula)` returns Hill ordering.
+`monoisotopic_mass(formula)` and `average_mass(formula)` return floats in Da.
+The former uses each element's most abundant isotope, not necessarily the
+lowest mass isotope. The latter uses the table's representative natural
+abundances, not an interval atomic weight.
+
+`ADDUCTS` maps names to `{charge,multiplier,delta,mode,source}`. `delta`
+is signed neutral-atom counts; `multiplier` scales the analyte formula.
+
+| Mode | Accepted names |
+| --- | --- |
+| ESI+ | `[M+H]+`, `[M+Na]+`, `[M+K]+`, `[M+NH4]+`, `[M+2H]2+`, `[M+3H]3+`, `[M+H-H2O]+`, `[2M+H]+`, `[2M+Na]+`, `[M+H2O+H]+`, `[M+CH3CN+H]+` |
+| ESI− | `[M-H]-`, `[M-2H]2-`, `[M+Cl]-`, `[M+Br]-`, `[M+HCOO]-`, `[M+CH3COO]-`, `[2M-H]-` |
+| EI | `M+•` (aliases `M+.`, `[M]+`, `[M]+•`) |
+
+`ion_mz(formula, adduct) -> float`:
+`(neutral atom mass sum − signed_charge*electron_mass)/abs(charge)`.
+Binding/electronic excitation mass contributions are neglected.
+Electron mass is CODATA 2022: 0.0005485799090441 u. Neutral loss must have
+enough atoms; explicitly labelled atoms are not automatically exchanged.
+
+`ppm_error(observed,theoretical) = 1e6*(observed-theoretical)/theoretical`.
+`tolerance_da(mz,tolerance_ppm)`, `mass_window(mz,tolerance_ppm)` and
+`within_tolerance(observed,theoretical,tolerance_ppm)` use that convention.
+`rdbe(formula)` / `dbe(formula)` implements standard-valence
+`1+C+Si+(N+P-H-F-Cl-Br-I)/2`; unsupported metal valences fail explicitly.
+RDBE is a heuristic for a neutral formula, not a graph/structure proof.
+
+### Isotope patterns and profiles (`chem`)
+
+```python
+isotope_pattern(formula, charge=1, adduct=None, resolution=None, min_rel=1e-4)
+gaussian_profile(peaks, resolution, x=None, points=4000)
+```
+
+Pattern returns `{peaks:[{mz,probability,relative_intensity}],charge,method,
+retained_probability,displayed_probability,summary}`.
+`relative_intensity` is base-peak normalized to 1; `probability` is not
+renormalized after dropping small displayed peaks.
+
+`resolution=None`: nominal mass-number polynomial convolution with exact-mass
+first moments. Each nominal cluster is a probability-weighted centroid,
+so M+1 can differ slightly from the pure 13C substitution mass.
+Finite `resolution`: **resolving power R=m/z/FWHM at every peak**, not an
+absolute Da width and not an inferred instrument setting. Multinomial isotope
+compositions are convolved, probabilities below 1e-14 are pruned, and sorted
+states with total group span ≤ one local FWHM are merged. At high R fine
+structure separates; at low R it merges. State caps: 2,000,000 combinations
+per element, 5,000,000 convolution pairs per step; exceeding either returns
+an error recommending nominal aggregation. The retained probability exposes
+fine pruning; displayed probability additionally reflects min_rel.
+
+`adduct` determines charge when provided. At Python level `charge=1` is the
+default sentinel and allows a negative/multiply charged adduct to set z;
+nondefault incompatible charges fail. At HTTP level an **explicit** charge
+must match the adduct, including explicit charge=1. Without adduct, `formula`
+describes the ion's atoms and the electron term is still applied. For neutral
+molecular mass use `monoisotopic_mass`.
+
+Gaussian profiles sum area-normalized Gaussians with `σ=mz/R/(2√(2ln2))`.
+Input can be a pattern result, peak dictionaries or `[mz,intensity]` pairs.
+Return `{mz:[...],intensity:[...],summary}`. With no x grid, 4000 points span
+the peaks plus four maximum FWHMs of padding. For separated very narrow
+peaks, provide a sufficiently dense **explicit x** or a restricted mass range:
+4000 default samples are a display convenience, not a sampling guarantee.
+
+### Formula candidates (`formula`)
+
+```python
+search(mz, tolerance_ppm, charge, adducts,
+       elements=None, rules=None, isotopes_observed=None, top=20)
+```
+
+Charge is signed and nonzero; every adduct must match it. `elements` maps
+symbols (including explicit isotopes) to inclusive `[min,max]` integer bounds.
+Default **empirical** domain: C0–60, H0–120, N0–10, O0–20, P0–3, S0–3.
+Use explicit metal bounds and `rules="none"` for complexes.
+
+Enumeration balances the products of range sizes into two vectorized grids,
+sorts their masses and binary-searches the opposite grid within the exact
+inverted ppm interval. Negative neutral losses and insufficient formulas are
+discarded. Each half is capped at 2,000,000 states, matches at 200,000 per
+adduct; excessive ranges fail instead of returning silently incomplete results.
+
+Rules: `"organic"` / None (default), `"none"`, or an object containing
+`{profile:"organic"|"none",filter:false,nitrogen:true,h_c:true,
+heteroatom:true,element_probability:true,rdbe:true}`. Only supplied keys
+override profile defaults. Each check returns `passed:true|false|null`,
+`value`, `threshold`, `source`, `enabled`. Null means disabled/not applicable.
+H/C, heteroatom and joint NOPS count thresholds are exactly tabulated in the
+reference document; no full seven-rule completeness claim. **Default filter
+is false**: unusual chemistry remains visible with failed checks. No carbon
+means carbon ratios are not applicable; unsupported metals skip organic
+parity/valence checks. Explicit isotopes skip nitrogen parity.
+
+Scores (all **empirical**, not probabilities):
+
+* mass component `max(0,1−abs(ppm_error)/tolerance_ppm)`;
+* rules component = fraction of applicable enabled checks passed (1 if none);
+* absent observed isotopes: `score=.5*mass+.5*rules`;
+* given observed isotopes: `score=.3*mass+.2*rules+.5*isotope_similarity`.
+
+Observed isotope peaks must be a **centroided, isolated nominal molecular-ion
+cluster** in absolute m/z, passed as Nx2 pairs or a pattern-like dictionary.
+Similarity is ordinary intensity cosine on the union of peaks, one-to-one
+nearest matching within 0.1/|z| Da; unmatched peaks remain in norms. This is
+not a profile/fine-window isotope score, nor does it estimate the monoisotopic
+peak from a whole unsegmented scan. Cached scans used as an isotope cluster
+must already contain only the selected cluster; phase 2 should crop it.
+
+Result: `{candidates,ambiguity,summary}`. Each candidate has
+`formula,composition,adduct,mz,ppm_error,rdbe,rule_checks,isotope_similarity,
+score,status:"候选",ambiguity`.
+Candidates sort by score descending, absolute ppm error ascending, formula
+and adduct as deterministic ties. Ambiguity includes total candidate count
+within tolerance **before rule filtering/top truncation**, count after rules,
+top1–top2 gap (null if <2 candidates), and `ambiguous` (count !=1).
+Uniqueness is only relative to supplied bounds/adducts, never proof of a structure.
+
+### User libraries (`library`)
+
+`load_msp(text)`, `load_massbank(text)`, `load_jcamp(text)` return
+`{schema,format,records,summary}`; each record contains
+`id,name,formula,mw,exact_mass,cas,ri,peaks,metadata`. Original metadata retains
+licence, source conditions and derivatization notes. MassBank CH$FORMULA can
+describe a parent while peaks describe a derivative: do not silently assign it
+to a molecular ion. No licensed NIST/Wiley library is supplied.
+
+`load(source=None,data_dir=None,*,path=None,text=None,format=None)` accepts
+one explicit path or text, auto-detects msp/massbank/jcamp unless format is
+given, and caches under `<data_dir>/ms_library_cache/<sha256>.json`.
+SHA-256 hashes original source bytes. Cache reuse checks parser schema and
+format; returned data adds `sha256,cache_hit`. Byte input must be UTF-8/BOM;
+convert legacy encodings explicitly first. A positional `Path` is a file;
+a positional string is text. `load_cached(data_dir,sha256)` loads by cache ID.
+
+MSP: Name/Formula/MW/CAS/CAS#/Num Peaks/RI, multiple pairs per line,
+comments, quoted peak annotations, case-insensitive fields, count checks.
+MassBank: `//` record boundaries, PK$NUM_PEAK, PK$PEAK absolute intensity
+(third relative column optional), metadata including RETENTION_INDEX.
+JCAMP: discrete MS AFFN/PAC `(XY..XY)`, factors and LINK children; compressed
+ASDF, continuous spectra and NTUPLES are explicitly rejected. See references
+for the exact supported format subset.
+
+```python
+match(query_peaks, library, top=5, mode="identity",
+      ri=None, ri_tol=None, ion_tol_da=0.5)
+```
+
+Input must already be centroided and background/deconvolution corrected.
+One-to-one nearest mass alignment within inclusive ion_tol_da; duplicate
+exact masses are summed, zero-intensity peaks dropped, negative/nonfinite
+signals rejected. Weights `w=mz³*I^0.6`. The **explicit NIST-style variant** is:
+`D=(q·r)^2/(||q||²||r||²)`, neighbor term R = mean `min(t,1/t)` over Nc−1
+adjacent matched pairs using raw intensity ratios,
+`C=(Nq*D+Nc*R)/(Nq+Nc)`; C=D for only one matched peak, C=0 for zero.
+`reverse_match` removes sample-only peaks from the sample norm and retains
+all reference peaks. These are 0–1 squared-cosine scores; the published
+normalization convention and commercial Match Factor compatibility limits
+are detailed in references.
+
+Identity ranks composite C; similarity ranks weighted D (no neutral-loss
+structural similarity inference). If RI is provided, ri_tol is mandatory and
+the user must confirm comparable conditions. Both modes multiply by
+`exp(-.5*(ΔRI/ri_tol)^2)` when the record has RI. Identity additionally filters
+records with ΔRI>ri_tol. Missing library RI stays visible without RI support.
+
+Returns `{hits,ambiguity,summary}`. Hits expose `score,weighted_dot,
+reverse_match,neighbor_ratio,composite,matched_peaks,ri_delta,ri_penalty`,
+record identity fields, score gap and status:
+`"low confidence"` if score<.7 or <3 matched peaks;
+otherwise `"supported by RI"` if RI within tolerance, else `"tentative"`.
+`status_label` supplies Chinese display text. Status thresholds and gap<.05
+ambiguity cutoff are **empirical**; no status is “identified”.
+
+### Isotope labelling (`labeling`)
+
+```python
+correct_natural_abundance(measured, formula, tracer="13C",
+                         tracer_purity=0.99, charge=1, derivatization=None)
+correction_matrix(formula, tracer="13C", tracer_purity=0.99,
+                  derivatization=None, bins=None)
+gas_enrichment(channels, species, tracer)
+```
+
+`measured` is **contiguous nominal M+0,M+1,...** signal, including zero odd
+bins for 18O. At least `n*label_mass_shift+1` bins are required. `formula`
+is the retained analyte formula before adding derivatization atoms;
+`derivatization` is an **additional retained atom formula**, all natural,
+including any tracer-element atoms. Account explicitly for exchanged/lost
+atoms in the analyte formula; the function does not infer reaction chemistry.
+For MS/MS use the fragment's retained atom formula, not the intact metabolite.
+The bin origin is the sum of the **lightest natural isotope of each unfixed
+element** and any explicit fixed labels; this can precede the most-abundant
+isotope peak for metals such as Fe. `bin_origin_mz` and the convention are
+returned so callers can align channels explicitly. Include retained ion/adduct
+atoms in the supplied formulas where their natural isotopes contribute.
+
+Supported tracer keys: 13C, 15N, 18O, 2H, D. Formula tracer sites must be
+unbracketed; fixed tracer-element isotope labels are rejected. At column j,
+n−j tracer sites have natural abundance, j sites have per-atom purity p
+specified heavy isotope and (1−p) lightest isotope. Non-tracer and derivative
+natural distributions are convolved in. Truncated column tails are **not**
+renormalized; coverage is exposed. Charge sets m/z spacing, not correction
+probabilities. This model requires **nominal clusters**, not HR fine windows.
+
+SciPy `nnls(A,y)` fits nonnegative x to normalized y with equal channel
+weights. Normalize x to sum one after fitting. Return
+`corrected_fractions,corrected_intensities,measured_normalized,
+fitted_normalized,correction_matrix,column_coverage,residual_l2,
+residual_relative,rank,condition_number,bin_origin_mz,summary` plus
+`mean_enrichment=Σj*f_j` (atoms/molecule),
+`fractional_enrichment=Σj*f_j/n` (atom fraction),
+`labeled_molecule_fraction=1−f_0`.
+The fractional enrichment here counts ideal tracer-derived atoms after
+purity and natural-abundance correction. A large residual is a diagnostic,
+not a confidence interval. Default p=.99 must be replaced by the certificate.
+
+Gas `channels` maps integer/JSON-string nominal m/z to calibrated molar
+signals. Single gas, one tracer, **singly charged molecular-ion channels**:
+
+| Species / tracer | Required channels | Additional accepted channels |
+| --- | --- | --- |
+| CO2 / 13C | 44,45 | 46,47,48,49 |
+| CO2 / 18O | 44,46,48 | 45,47,49 |
+| CO / 13C | 28,29 | 30,31 |
+| CO / 18O | 28,30 | 29,31 |
+| N2 / 15N | 28,29,30 | — |
+| O2 / 18O | 32,34,36 | 33,35 |
+| H2 / D or 2H | 2,3,4 (H2,HD,D2) | — |
+
+Zero channels must be supplied explicitly. Missing main channels/unknown
+channels fail. No binomial scrambling is imposed: each isotopologue fraction
+is independently fitted nonnegatively. Non-tracer element natural isotopes
+are removed (e.g. natural oxygen for 13CO2, natural carbon for CO2/18O).
+Returns `label_atom_fraction,isotopologue_fractions` (composition, label atom
+count, nominal m/z, fraction), residual, fitted channels, warnings and summary.
+This gas fraction is **total heavy-isotope atom fraction**, retaining the
+tracer element's own natural abundance, unlike `fractional_enrichment` above.
+
+17O is a nuisance state for oxygen tracing. If nominal channels cannot resolve
+its combinations (always for O2/CO2 oxygen tracing), results explicitly assume
+**17O=0**, issue a warning and echo `oxygen17_assumption="zero"`. They are
+conditional, not uniquely established for an arbitrary oxygen mixture.
+CO/18O can separately fit 17O if its extra channel is present.
+NH3 is rejected: no verified NH3-specific model is supplied.
+
+**codex-4 integration:** first remove background, response-factor differences,
+CO/N2 overlap at 28/29/30, CO2→CO+ contributions there, NO at 30, N2O at
+44–46, H3+/He at 3/4, Ar36 and overlapping fragments as applicable, using
+source-backed fragmentation correction. Passing raw shared channels directly
+cannot isolate a species. Do not interpret H2O18 as atomic 18O labelling.
+No fragment coefficients or instrument response assumptions are inferred here.
+
+## HTTP routes and confirmation contract
+
+All endpoints are `POST /api/ms/chem/<suffix>`, JSON body.
+Successful HTTP envelope: `{"ok":true,"result":<object>}`; errors are
+Chinese messages through the shared MS dispatcher. Route examples below show
+the inner result and omit the common summary for brevity.
+
+1. **`formula/parse`**
+   Request `{"formula":"CuSO4·5H2O"}`.
+   Response `{"composition":{"Cu":1,"S":1,"O":9,"H":10},
+   "formula":"CuH10O9S","rdbe":null,"summary":{...}}`.
+   Unsupported valence yields null RDBE plus a warning, not a failed parse.
+2. **`mass`**
+   Request `{"formula":"C6H12O6","adduct":"[M+H]+"}`.
+   Response `{"formula":"C6H12O6","monoisotopic_mass":180.06338810418,
+   "average_mass":180.1561...,"unit":"Da","mz":181.0706645565...,
+   "adduct":"[M+H]+","charge":1,"summary":{...}}`.
+   Adduct optional; confirm neutral formula, source table and ion species.
+3. **`isotope-pattern`**
+   Request `{"formula":"C6H12O6","adduct":"[M+H]+",
+   "resolution":60000,"min_rel":0.0001,"profile":true,"profile_points":4000}`.
+   Response `{peaks:[{mz,probability,relative_intensity}],charge:1,method,
+   retained_probability,displayed_probability,profile:{mz:[],intensity:[],summary},summary}`.
+   Defaults charge=1, adduct=null, resolution=null, min_rel=1e-4, profile=false.
+   Optional `profile_mz` supplies an explicit grid. Confirm R, charge and grid.
+4. **`formula-search`**
+   Request `{"mz":181.07066456,"tolerance_ppm":2,"charge":1,
+   "adducts":["[M+H]+"],"centroided":true,"elements":{"C":[0,60],
+   "H":[0,120],"N":[0,10],"O":[0,20]},"rules":"organic","top":20}`.
+   Response `{candidates:[{formula,composition,adduct,mz,ppm_error,rdbe,
+   rule_checks,isotope_similarity,score,status,ambiguity}],ambiguity,summary}`.
+   mz/tolerance/charge/adducts required; centroid confirmation required inline.
+   Optional `isotopes_observed` is a selected cluster. Optional `polarity:±1`
+   must agree with charge; `calibration` is echoed or emits missing-record warning.
+5. **`library/load`**
+   Request `{"text":"Name: example\nNum Peaks: 1\n31 100\n","format":"msp"}`
+   or `{"path":"E:\\libraries\\user.msp"}`.
+   Response `{sha256,format,cache_hit,record_count,records:[metadata without peaks],summary}`.
+   Source licence/ionization/conditions must be reviewed. Full peaks remain in
+   the cache and are returned by the Python API. Format auto-detection default.
+6. **`library/match`**
+   Request `{"query_peaks":[[31,100],[45,40],[46,20]],"centroided":true,
+   "library_sha256":"<load result sha>","mode":"identity","ion_tol_da":0.5,
+   "ri":450,"ri_tol":20,"top":5}`.
+   Response `{hits:[{name,formula,cas,score,weighted_dot,reverse_match,
+   neighbor_ratio,composite,matched_peaks,ri,ri_delta,ri_penalty,status,status_label,
+   ambiguity}],ambiguity,summary}`. ri/ri_tol default null; other defaults as shown.
+   Optional `ionization` is echoed; it does not infer compatibility.
+7. **`labeling/correct`**
+   Request `{"measured":[0.8,0.15,0.05],"formula":"C2","tracer":"13C",
+   "tracer_purity":0.99,"charge":1,"derivatization":null}`.
+   Response `{corrected_fractions:[...],fractional_enrichment,mean_enrichment,
+   labeled_molecule_fraction,correction_matrix,residual_l2,residual_relative,
+   rank,condition_number,column_coverage,measured_normalized,fitted_normalized,
+   corrected_intensities,summary}`. measured/formula required; defaults as shown.
+8. **`labeling/gas`**
+   Request `{"channels":{"28":0.1,"29":0.4,"30":0.5},"species":"N2","tracer":"15N"}`.
+   Response `{species:"N2",tracer:"15N",label_atom_fraction:0.7,
+   isotopologue_fractions:[{nominal_mz:28,label_atoms:0,fraction:0.1,composition:{...}},...],
+   residual_l2,channels,fitted_normalized,warnings,summary}`.
+   All parameters required. Confirm upstream correction and any 17O assumption.
+9. **`validate`**
+   Request is any planned analysis body plus `"operation":"formula-search"`
+   (or another suffix above, excluding validate). Optional `mass_range:[lo,hi]`,
+   `scan_count`, `mz_unit:"m/z"|"Th"`, `polarity` and `calibration` support the
+   preflight panel. Response `{valid:true|false,errors:[],warnings:[],summary}`.
+   Checks local formula syntax, centroid declaration, charge/polarity/adduct,
+   positive ranges/resolution/counts, units, required parameters and calibration
+   presence without convolution, enumeration, reading files or fitting.
+   A valid preflight does not guarantee a cached scan/file exists or is
+   centroided: execution checks its actual data. No implicit centroiding.
+
+Cached-scan input for library matching or isotope-assisted search replaces
+inline peaks with `{"sha256":"<scan cache>","scan_index":0,...}`.
+The route calls `store.load(ctx["data_dir"],sha256)` and `store.scan(...)`;
+actual `centroided` and (if charge supplied) polarity are enforced. Inline
+`centroided:true` cannot override a cached profile flag.
+Missing library caches use `NotFound` (404); invalid data use ValueError.
+
+## Templates and phase-2 panels
+
+Templates are fixed operation names in `summary.template`, not free-form
+engine choices: formula-parse, mass, isotope-pattern, gaussian-profile,
+formula-search, library-load, library-identity, library-similarity,
+natural-abundance-nnls, gas-isotopologues, chem-validate.
+Defaults and limitations above should be displayed **before confirmation**;
+then send the explicitly confirmed body. Do not guess polarity, ionization,
+mass resolution, reagent purity or response calibration from a filename.
+
+Phase 2 should offer:
+
+* Neutral/ion mass cards with isotope-table version, signed charge and electron
+  convention; formula parse diagnostics and unsupported-RDBE explanations.
+* Stick/optional Gaussian isotope overlays with R, isotope probabilities,
+  retained/displayed probability, and sample/model uncertainty notes.
+* Formula candidate table with ppm, RDBE, each rule check, isotope similarity,
+  total candidate count and top-score gap. Keep alternatives available.
+* Query/library mirror spectra, direct/reverse/composite/neighbor scores,
+  source record conditions and RI evidence; labels always remain candidates.
+* Raw/fitted/corrected isotopologue bars, correction matrix/coverage, residual,
+  mean/fractional enrichment, and explicit derivative retained atoms/purity.
+* Gas isotopologue bars and total atom fraction with upstream fragmentation
+  provenance, channel response confirmation and conditional 17O warning.
+
+No shared-file change is required for these routes: `routes_chem.py` is
+auto-discovered. HR-MS/GC-MS should call the Python API directly for pure
+computation; centroids and selected isotope clusters come from their modules.
+Online-MS should call gas enrichment only after its own fragmentation and
+response calibration. Full-instrument integration and UI rendering remain
+phase-2 work, outside this worker's file ownership.
