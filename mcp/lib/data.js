@@ -3149,7 +3149,8 @@
       return markerShapeEl(x + r, y, r, fill, markerExtra, style.marker || it.marker || "circle");
     }
     var b = D.legendBlockPt * u;
-    return rectEl(x, y - b / 2, b, b, it.color);
+    var swatch = rectEl(x, y - b / 2, b, b, it.color);
+    return it.hatch ? swatch + hatchSvg(ctx, x, y - b / 2, b, b, it.hatch, "#333333") : swatch;
   }
 
   /* ====================================================================
@@ -6102,7 +6103,7 @@
     var legendItems = groups.map(function (g, gi) {
       var k = stableSeriesKey("group", ctx.mapping.group, g);
       var s = effSeriesStyle(ctx, k, gi);
-      return { label: g, kind: "rect", key: k, color: s.stroke };
+      return { label: g, kind: "rect", key: k, color: s.stroke, hatch: seriesHatch(ctx, k) };
     });
     var cf = catFrame(ctx, cats, dom, legendItems, 5);
     var fr = cf.fr;
@@ -6131,6 +6132,8 @@
         var sty = effSeriesStyle(ctx, k, gi);
         parts.push(rectEl(cx - bw / 2, dTop, bw, dBot - dTop, sty.stroke,
           ' data-chart-part="series" data-series-key="' + esc(k) + '" data-category="' + esc(cats[ci]) + '"'));
+        var hatch = seriesHatch(ctx, k);
+        if (hatch) parts.push(hatchSvg(ctx, cx - bw / 2, dTop, bw, dBot - dTop, hatch, "#333333"));
       }
     }
     parts.push(clipCloseTag(ctx));

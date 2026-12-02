@@ -123,9 +123,12 @@
     function textAt(t, px, py, anchor) {
       var tEl = svgNode("text", {x:px,y:py,"font-size":11,fill:"currentColor","text-anchor":anchor || "middle"}); tEl.textContent = t; svg.appendChild(tEl);
     }
-    for (var j = 0; j <= 5; j++) { var v = lo + (hi-lo)*j/5; textAt(fmt(v), x(v), 215); }
+    for (var j = 0; j <= 5; j++) { var v = lo + (hi-lo)*j/5; textAt(opts.formatX ? opts.formatX(v) : fmt(v), x(v), 215); }
     textAt(fmt(top), 53, 25, "end"); textAt("0", 53, 199, "end"); textAt(opts.label, 398, 235);
-    (opts.labels || []).forEach(function (p) { textAt(p.label || fmt(p[0]), x(p[0]), Math.max(12,y(p[1])-6)); });
+    (opts.labels || []).forEach(function (p) {
+      var px = Array.isArray(p) ? p[0] : p.x, py = Array.isArray(p) ? p[1] : p.y;
+      textAt(p.label || fmt(px), x(px), Math.max(12,y(py)-6));
+    });
     host.appendChild(svg);
     return {svg:svg, lo:lo, hi:hi, at:function (evt) {
       var p = svg.createSVGPoint(); p.x = evt.clientX; p.y = evt.clientY;
@@ -247,9 +250,11 @@
       node("div", {className:"ms-row"}, [field("RT / min",rtInput),button("查看此 RT 质谱", "spectrum-load", function () { return spectrum(null, Number(rtInput.value)); }),field("标注最强 N 个 m/z（经验默认值）",topN)]), windows);
     var peakSection = section("引擎峰表 · 面积 % ≠ 质量分数或浓度");
     var table = node("div", {className:"ms-table-scroll", "data-testid":"ms-peaks"});
+    var commonPeakWarnings = node("p", {"data-testid":"ms-common-peak-warnings"});
+    commonPeakWarnings.hidden = true;
     var more = button("加载下一页", "more-peaks", function () { return detect(state.next); }); more.hidden = true;
     var areaNote = node("p", {text:"面积单位：输入强度×min；面积 % 仅表示本次检测峰面积的相对份额，未校正响应因子。"});
-    peakSection.append(areaNote, table, more);
+    peakSection.append(areaNote, commonPeakWarnings, table, more);
     var referenceSection = section("外部参考峰表（保留引擎数值）");
     var refFile = input("reference-file", "", "file"); refFile.accept = ".xlsx,.xls,.csv,.txt"; refFile.hidden = true;
     var sheet = select([], "sheet"), refNote = node("p", {"data-testid":"ms-reference-status",text:SOURCE + "；仅按最近 RT 关联，名称与类别不构成自动鉴定。"});
@@ -365,13 +370,28 @@
     function relative(points) { var max = points.reduce(function (m,p) { return Math.max(m,p[1]); },0) || 1; return points.map(function (p) { return [p[0],p[1]/max*100]; }); }
     function topLabels(points) { return points.slice().sort(function (a,b) { return b[1]-a[1]; }).slice(0,Math.max(0,Math.min(50,Number(topN.value)||0))).map(function (p) { return {x:p[0],y:p[1],label:fmt(p[0])}; }); }
     topN.addEventListener("input", drawSpectrum);
-    function drawSpectrum() {
+  function drawSpectrum() {
       if (!state.spectrum) return;
       var pts = relative(state.spectrum.query_peaks);
-      plot(spec,[{points:pts}],{stick:true,label:"m/z · 相对丰度 (%)",labels:topLabels(pts).map(function (p) { return [p.x,p.y]; })});
+      var formatMz = mzFormatter(pts);
+      plot(spec,[{points:pts}],{stick:true,label:"m/z · 相对丰度 (%)",formatX:formatMz,
+        labels:topLabels(pts).map(function (p) { return {x:p.x,y:p.y,label:formatMz(p.x)}; })});
     }
     function selectedLabels() {
       return state.peaks.filter(function (p) { return p.msLabel; }).map(function (p) { return {x:p.rt_min,label:"RT " + fmt(p.rt_min)}; });
+    }
+    function mzFormatter(points) {
+      var values = points.map(function (p) { return p[0]; });
+      var nominal = values.length > 0 && values.every(function (v) { return Math.abs(v - Math.round(v)) <= 0.01; }) &&
+        new Set(values.map(Math.round)).size === values.length;
+      if (nominal) return function (v) { return String(Math.round(v)); };
+      var unitResolution = values.length > 0 && values.every(function (v) { return Math.abs(v - Math.round(v * 10) / 10) < 1e-7; });
+      if (unitResolution) return function (v) { return Number(v).toFixed(1); };
+      var decimals = Math.min(8, values.reduce(function (max, v) {
+        var parts = String(v).toLowerCase().split("e"), fraction = (parts[0].split(".")[1] || "").length;
+        return Math.max(max, fraction - (Number(parts[1]) || 0));
+      }, 1));
+      return function (v) { return Number(v).toFixed(decimals); };
     }
     function renderPeaks() {
       var t = node("table"), header = node("tr");
@@ -384,12 +404,21 @@
         (associates[nearest.id] || (associates[nearest.id] = [])).push(ref);
       });
       var total = state.peaks.reduce(function (s,p) { return s + p.area; },0), complete = state.next == null;
+      var common = state.peaks.length ? (state.peaks[0].warnings || []).filter(function (warning) {
+        return state.peaks.every(function (peak) { return (peak.warnings || []).indexOf(warning) >= 0; });
+      }) : [];
+      (refs && Array.isArray(refs.warnings) ? refs.warnings : []).forEach(function (warning) {
+        if (common.indexOf(warning) < 0) common.push(warning);
+      });
+      commonPeakWarnings.hidden = !common.length;
+      commonPeakWarnings.textContent = common.length ? "所有已加载峰的共同告警：" + common.join("；") : "";
       state.peaks.forEach(function (p) {
         var mark = input("label-" + p.id,"","checkbox"); mark.checked = !!p.msLabel; mark.onchange = function () { p.msLabel = mark.checked; };
         var choose = button(fmt(p.rt_min), "peak-" + p.id, function () { return spectrum(p); });
         var row = node("tr", {"data-peak-id":p.id, "aria-selected":state.selected && state.selected.id === p.id ? "true" : "false"},[node("td",{},[mark]),node("td",{},[choose])]);
         var references = associates[p.id] || [];
-        var values = [fmt(p.area),p.area_pct != null ? fmt(p.area_pct) : p.area_percent != null ? fmt(p.area_percent) : complete && total > 0 ? fmt(p.area/total*100) : "待全部分页加载",fmt(p.height),fmt(p.snr),fmt(p.fwhm_min),fmt(p.tailing_usp),(p.warnings||[]).join("；"),
+        var specificWarnings = (p.warnings || []).filter(function (warning) { return common.indexOf(warning) < 0; });
+        var values = [fmt(p.area),p.area_pct != null ? fmt(p.area_pct) : p.area_percent != null ? fmt(p.area_percent) : complete && total > 0 ? fmt(p.area/total*100) : "待全部分页加载",fmt(p.height),fmt(p.snr),fmt(p.fwhm_min),fmt(p.tailing_usp),specificWarnings.join("；"),
           references.map(function (r) { return [r.name,r.name_zh].filter(Boolean).join(" / "); }).join("；"),references.map(function (r) { return r.formula||"—"; }).join("；"),references.map(function (r) { return r.category||"—"; }).join("；"),references.map(function (r) { return fmt(r.rt_min-p.rt_min); }).join("；")];
         values.forEach(function (v) { row.appendChild(node("td",{text:v})); }); t.appendChild(row);
       });
@@ -420,7 +449,7 @@
       var selectedTemplate = state.peaks.length ? state.analysisTemplate : templateSelect.value;
       var r = await post("gcms/spectrum",req(p,Object.assign({template:selectedTemplate},selector)));
       if (token !== state.spectrumRequest) return;
-      state.selected = peak; state.spectrum = r; state.spectrumSelector = selector; state.spectrumParameters = p; state.spectrumTemplate = selectedTemplate; rtInput.value = r.rt_min;
+      state.selected = peak; state.spectrum = r; state.spectrumSelector = selector; state.spectrumParameters = p; state.spectrumTemplate = selectedTemplate; rtInput.value = Number(r.rt_min).toFixed(3);
       candidates.replaceChildren(); drawSpectrum(); drawChrom(); renderPeaks();
       windows.textContent = "RT " + fmt(r.rt_min) + " min；前景扫描 " + JSON.stringify(r.foreground_indices) + "；背景扫描 " + JSON.stringify(r.background_indices) + "（橙带按平均扫描间隔近似定位，准确位置以上述扫描下标为准）；" + (r.warnings || []).join("；") + (r.omitted_points ? "；预览省略 " + r.omitted_points + " 个离子" : "");
       status.textContent = "峰质谱已显示；" + r.query_peaks.length + " 个质量棒。";

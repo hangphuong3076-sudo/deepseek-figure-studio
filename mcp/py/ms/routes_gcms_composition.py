@@ -9,6 +9,6 @@ def composition_route(body, ctx):
     if body.get("validate") is True:
         result = composition.validate(runs, p)
         result["summary"] = {"template": "gcms-class-composition", "parameters": p,
-                             "warnings": [composition.AREA_NOTE], "operation": "validate"}
+                             "warnings": [composition.AREA_NOTE] + result["warnings"], "operation": "validate"}
         return result
     return composition.compose(runs, p)

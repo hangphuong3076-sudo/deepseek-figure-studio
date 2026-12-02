@@ -1,9 +1,10 @@
 """Per-run category sums; never aligns peaks or infers chemical identity."""
 import math
+from copy import deepcopy
 from time import perf_counter
 
 AREA_NOTE = "峰面积百分比不等于质量分数或浓度；未应用响应因子"
-DEFAULTS = {"basis": "area_pct_computed", "unassigned_label": "未归类"}
+DEFAULTS = {"basis": "area_pct_computed", "unassigned_label": "未归类", "merge_below_pct": None}
 # 经验默认值：允许导出百分比逐峰四舍五入带来的 1 个百分点偏差。
 SUM_TOLERANCE = 1.0
 
@@ -19,6 +20,13 @@ def parameters(value=None):
     if not isinstance(p["unassigned_label"], str) or not p["unassigned_label"].strip():
         raise ValueError("unassigned_label 必须是非空字符串")
     p["unassigned_label"] = p["unassigned_label"].strip()
+    threshold = p["merge_below_pct"]
+    if threshold is not None:
+        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or threshold < 0:
+            raise ValueError("merge_below_pct 必须是非负有限数值或 null")
+        if p["basis"] == "area":
+            raise ValueError("merge_below_pct 只适用于面积百分比")
+        p["merge_below_pct"] = float(threshold)
     return p
 
 
@@ -55,7 +63,8 @@ def validate(runs, p):
                 raise ValueError("category 必须是字符串或 null")
             for key in ("area", "area_pct"):
                 _number(peak.get(key), key)
-    return {"valid": True, "parameters": p, "run_count": len(runs)}
+    return {"valid": True, "parameters": p, "run_count": len(runs),
+            "warnings": _duplicate_warnings(runs)}
 
 
 def compose(runs, options=None):
@@ -106,15 +115,112 @@ def compose(runs, options=None):
                          "uncategorized_rows": uncategorized, "exogenous_categories": external,
                          "peak_count": len(peaks), "condition": run.get("condition", label),
                          "condition_unit": run.get("condition_unit")}
-    table = [{"category": c, "values": {r["run_label"]: sums[r["run_label"]].get(c, 0.0) for r in runs}} for c in categories]
-    rows = [[r.get("condition", r["run_label"]), c, sums[r["run_label"]].get(c, 0.0)] for r in runs for c in categories]
     note = ("由每个运行的峰面积 / 该运行全部有效峰面积之和 × 100 计算；不是仪器报告百分比"
             if p["basis"] == "area_pct_computed" else "使用文件报告的峰面积百分比，不再归一化"
             if p["basis"] == "area_pct_reported" else "原始峰面积按类别求和，未转为百分比")
-    return {"categories": categories, "table": table, "chart_rows": rows, "totals": totals,
-            "warnings": warnings, "summary": {"template": "gcms-class-composition", "parameters": p,
+    result = {"categories": categories, "table": [{"category": c, "values": {
+                r["run_label"]: sums[r["run_label"]].get(c, 0.0) for r in runs}} for c in categories],
+            "chart_rows": [[r.get("condition", r["run_label"]), c,
+                            sums[r["run_label"]].get(c, 0.0)] for r in runs for c in categories],
+            "totals": totals, "warnings": warnings,
+            "summary": {"template": "gcms-class-composition", "parameters": p,
                 "engine_version": "ms-composition/1.0", "basis_note": note, "area_note": AREA_NOTE,
-                "defaults_basis": "经验默认值：basis=area_pct_computed、空类别标签=未归类、百分比合计容差=1 个百分点",
+                "defaults_basis": "经验默认值：basis=area_pct_computed、空类别标签=未归类、百分比合计容差=1 个百分点、类别合并阈值=null（不合并）",
                 "percent_sum_tolerance": SUM_TOLERANCE, "cross_run_alignment": False,
                 "counts": {"runs": len(runs), "categories": len(categories), "peaks": sum(len(r["peaks"]) for r in runs)},
                 "warnings": warnings, "timings": {"total_s": perf_counter() - started}}}
+    result["warnings"].extend(_duplicate_warnings(runs))
+    result["summary"]["warnings"] = result["warnings"]
+    return present(result, p["merge_below_pct"], p["unassigned_label"])
+
+
+def _duplicate_warnings(runs):
+    return ["%s：输入峰表含 %d 组可能重复/重叠积分（经验默认值 RT 容差 0.002 min）；详见 possible_duplicates" %
+            (run["run_label"], len(run["possible_duplicates"]))
+            for run in runs if isinstance(run.get("possible_duplicates"), list) and run["possible_duplicates"]]
+
+
+def present(result, merge_below_pct=None, unassigned_label=None):
+    result = deepcopy(result)
+    result.setdefault("warnings", [])
+    summary = result.get("summary", {})
+    params = summary.get("parameters", {})
+    existing = params.get("merge_below_pct")
+    if existing is not None and merge_below_pct is not None and existing != merge_below_pct:
+        raise ValueError("峰表结果已按不同 merge_below_pct 合并，不能再次改变阈值")
+    threshold = existing if existing is not None else merge_below_pct
+    unassigned = unassigned_label or params.get("unassigned_label", "未归类")
+    categories = list(result.get("categories", []))
+    run_labels = list(result.get("totals", {}))
+    table = {row["category"]: row.get("values", {}) for row in result.get("table", [])}
+    merge = []
+    already_merged = bool(summary.get("merged_categories"))
+    if threshold is not None and run_labels and not already_merged:
+        merge = [category for category in categories if category != unassigned and
+                 all(table.get(category, {}).get(run, 0.0) < threshold for run in run_labels)]
+    merged_label = "其他（各条件均 <%s%%）" % format(threshold, "g") if merge else None
+    ordered = [category for category in categories if category not in merge and category != unassigned]
+    order_index = {category: index for index, category in enumerate(categories)}
+    ordered.sort(key=lambda category: (
+        -math.fsum(table.get(category, {}).get(run, 0.0) for run in run_labels) / max(1, len(run_labels)),
+        order_index[category]))
+    if unassigned in categories and unassigned not in merge:
+        ordered.append(unassigned)
+    if merged_label:
+        ordered.append(merged_label)
+    values = {}
+    for category in ordered:
+        if category == merged_label:
+            values[category] = {run: math.fsum(table.get(old, {}).get(run, 0.0) for old in merge)
+                                for run in run_labels}
+        else:
+            values[category] = {run: table.get(category, {}).get(run, 0.0) for run in run_labels}
+    result["categories"] = ordered
+    result["table"] = [{"category": category, "values": values[category]} for category in ordered]
+    result["chart_rows"] = [[result["totals"][run].get("condition", run), category, values[category][run]]
+                            for run in run_labels for category in ordered]
+    params["merge_below_pct"] = threshold
+    params.setdefault("unassigned_label", unassigned)
+    summary["merged_categories"] = summary.get("merged_categories", []) if already_merged else merge
+    if merge:
+        warning = "展示时将 %s 合并为「%s」（经验默认值阈值；原峰表行保留）" % (
+            "、".join(merge), merged_label)
+        if warning not in result["warnings"]:
+            result["warnings"].append(warning)
+    summary["warnings"] = result["warnings"]
+    if isinstance(summary.get("counts"), dict):
+        summary["counts"]["categories"] = len(ordered)
+    return result
+
+
+def present_rows(rows, merge_below_pct, unassigned_label="未归类"):
+    conditions, categories, groups = [], [], {}
+    for condition, value, category in rows:
+        condition_key, category = str(condition), str(category)
+        if condition_key not in groups:
+            conditions.append(condition_key)
+            groups[condition_key] = {"condition": condition, "values": {}}
+        if category not in categories:
+            categories.append(category)
+        values = groups[condition_key]["values"]
+        values[category] = values.get(category, 0.0) + float(value)
+    merged = []
+    if merge_below_pct is not None:
+        merged = [category for category in categories if category != unassigned_label and
+                  not category.startswith("其他（各条件均 <") and
+                  all(groups[condition]["values"].get(category, 0.0) < merge_below_pct for condition in conditions)]
+    merged_label = "其他（各条件均 <%s%%）" % format(merge_below_pct, "g") if merged else None
+    if merged_label:
+        for condition in conditions:
+            values = groups[condition]["values"]
+            values[merged_label] = math.fsum(values.get(category, 0.0) for category in merged)
+            for category in merged:
+                del values[category]
+        categories = [category for category in categories if category not in merged] + [merged_label]
+    order_index = {category: index for index, category in enumerate(categories)}
+    ordered = sorted(categories, key=lambda category: (
+        2 if category == unassigned_label else 3 if category.startswith("其他（各条件均 <") else 0,
+        -math.fsum(groups[condition]["values"].get(category, 0.0) for condition in conditions) /
+        max(1, len(conditions)), order_index[category]))
+    return ([[groups[condition]["condition"], groups[condition]["values"].get(category, 0.0), category]
+             for condition in conditions for category in ordered], merged)

@@ -12,18 +12,20 @@
 | EI 杆谱 | gcms/spectrum 的 `query_peaks`，hrms 的 `mz/intensity` 或 `peaks:[{mz,intensity}]`；link/gcms-library 的 `spectrum` 也可用 | 每个 m/z 从零画独立竖杆，基峰归一为 100%；`top_n=6`，0 禁用标签。可传 `mirror_query_peaks:[[mz,intensity]]`，负向参考谱独立归一；它仍是用户提供的参考/候选。 |
 | 类别组成 | `gcms/composition` 的结果 | 保留输入数值的堆叠柱，不二次百分比归一；area basis 显示原始面积。显式表格默认 y 为面积百分比，须由调用方提供有意义的单位/条件标签。图内图注提醒面积百分比不等于质量分数或浓度。 |
 
-偏移比例 0.35、标签数 6、显示上限 20、字体/间距及 4 mm 页边距均为**经验默认值**，不代表仪器或期刊硬性规则；无法容纳的标签会明确报错，需增大图高或减少 top_n。镜像不改变匹配分数。参考依据见 [科学与显示依据](../references/ms/figures.md)。
+类别组成路由参数 `merge_below_pct` 默认为 null，保持所有类别；图形工具缺省为 2%，将每个运行中均低于该阈值的类别合并为「其他（各条件均 <2%）」并在 summary/warnings 列出名称。此为**经验默认值，仅用于呈现**；未归类和合并组置于堆叠末端并用中性灰。图例按跨运行平均值降序，12 色后使用纹理区分重复颜色。
 
-类别数超过期刊配色长度时，重复色使用向白色混合 40% / 向黑色混合 25% 的明暗变体（经验显示约定）；三轮以内可区分原色与两组变体。类别更多时应显式设置系列颜色或调整版式，不擅自合并类别。
+偏移比例 0.35、类别图合并阈值 2%、标签数 6、显示上限 20、字体/间距及 4 mm 页边距均为**经验默认值**，不代表仪器或期刊硬性规则；无法容纳的标签会明确报错，需增大图高或减少 top_n。镜像不改变匹配分数。参考依据见 [科学与显示依据](../references/ms/figures.md)。
 
-渲染实现在 `app/chart-render.js`，只按显式 technique 选择 MS 分支，旧图仍走原渲染器。浏览器预览直接安装此适配器；MCP render/export 对含 MS 图的文档加载同一适配器，再调用 canonical `FigRender.toSVG` 和原 SVG/PDF/PNG 导出链路。没有 MS 图的文档保留原桥路径。此限定适配避免改动其他工人/集成人负责的 bridge。
+类别图优先使用至少 12 个颜色后再重复，并为重复颜色叠加纹理；未归类与合并组固定为中性灰。阈值合并名称会保留在结果警告中。
 
-集成负责人还需让 **HTTP viewer 服务的 render/export 路径** 加载 `chart-render.js`（推荐在 bridge.js 的固定内核加载完成后 `require('./viewer_static/app/chart-render.js')`）；否则该共享导出路径仍按旧内核将新 technique 当作普通折线。该共享文件不由本任务修改。当前 MCP 的 render/export 已具备适配，不依赖这项共享修改；UI 屏幕预览也已适配。
+渲染实现在 `app/chart-render.js`，只按显式 technique 选择 MS 分支，旧图仍走原渲染器。浏览器预览与 bridge 均加载此适配器，再调用 canonical `FigRender.toSVG` 和原 SVG/PDF/PNG 导出链路。
+
+类别合并后的峰表/route 原始结果仍保留每一输入行；面积汇总不代表物质质量、浓度或化学鉴定结论。
 
 ## gcms/composition（合同 4）
 
 ```json
-{"runs":[{"run_label":"HTL-300-oil","condition":300,"condition_unit":"°C","peaks":[{"area":30,"area_pct":null,"category":"吡嗪类"},{"area":70,"area_pct":null,"category":""}]}],"parameters":{"basis":"area_pct_computed","unassigned_label":"未归类"}}
+{"runs":[{"run_label":"HTL-300-oil","condition":300,"condition_unit":"°C","peaks":[{"area":30,"area_pct":null,"category":"吡嗪类"},{"area":70,"area_pct":null,"category":""}]}],"parameters":{"basis":"area_pct_computed","unassigned_label":"未归类","merge_below_pct":null}}
 ```
 
 输出固定包含 `categories`、`table:[{category,values:{run_label:value}}]`、`chart_rows:[[condition,category,value]]`、`totals`、`warnings`、`summary`。无 condition 时用 run_label。每个 run_label 必须唯一；不按 RT、名称或分子式跨运行对齐。类别空格会去除，null/空类别保留在可配置标签下。

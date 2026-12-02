@@ -56,6 +56,26 @@ class MSToolTests(unittest.TestCase):
         self.assertIn('data-abundance="-100"', svg)
         self.assertNotIn('data-ms-peak-label="true"', svg)
 
+    def test_composition_figure_default_merges_only_for_presentation(self):
+        result = self.mcp.call("figure_ms_analyze", {"route":"gcms/composition","body":{"runs":[
+            {"run_label":"A","condition":300,"peaks":[
+                {"area":97,"category":"主类"},{"area":1,"category":"微量甲"},{"area":2,"category":"未归类"}]},
+            {"run_label":"B","condition":320,"peaks":[
+                {"area":98,"category":"主类"},{"area":1,"category":"微量甲"},{"area":1,"category":"未归类"}]},
+        ]}})["result"]
+        self.assertIn("微量甲", result["categories"])
+        doc = self.mcp.call("figure_create", {"width_mm":160,"height_mm":110})["doc"]
+        built = self.mcp.call("figure_ms_figure", {
+            "doc":doc,"template_id":"tpl-gcms-class-composition","result":result,
+        })
+        chart = next(e["chart"] for e in built["doc"]["elements"] if e["type"] == "chart")
+        label = "其他（各条件均 <2%）"
+        rows = chart["data"]["inline"]["rows"]
+        self.assertTrue(any(row[2] == label for row in rows))
+        self.assertFalse(any(row[2] == "微量甲" for row in rows))
+        self.assertEqual(chart["data"]["source_info"]["ms_figure"]["merge_below_pct"], 2)
+        self.assertIn("微量甲", " ".join(built["warnings"]))
+
     def test_figure_rejects_invalid_input(self):
         doc = self.mcp.call("figure_create", {})["doc"]
         for patch_args in ({"template_id": "tpl-line"}, {"parameters": {"top_n": -1}}, {"result": {"query_peaks": [[43, -1]]}}):

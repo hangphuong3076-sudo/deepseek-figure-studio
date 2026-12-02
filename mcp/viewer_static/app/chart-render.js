@@ -445,28 +445,83 @@
     var meta = spec.data && spec.data.source_info && spec.data.source_info.ms_figure || {};
     var note = meta.caption || '峰面积百分比不等于质量分数或浓度；未应用响应因子';
     var prepared = JSON.parse(JSON.stringify(spec)), table = prepared.data.inline;
-    var gi = table.columns.indexOf(prepared.mapping.group), categories = [];
-    table.rows.forEach(function (row) { if (categories.indexOf(String(row[gi])) < 0) categories.push(String(row[gi])); });
-    var palette = global.FigPalette && global.FigPalette.get(prepared.paletteId || 'npg');
-    var count = palette && palette.colors ? palette.colors.length : 10;
-    // 经验显示约定：大类别集合用明暗变体区分重复的期刊配色。
-    // shortcut: three palette cycles, use explicit series colors beyond that.
-    if (categories.length > count) {
-      prepared.presentation = prepared.presentation || {};
-      prepared.presentation.series = prepared.presentation.series || {};
-      categories.forEach(function (category, i) {
-        var key = 'group|' + prepared.mapping.group + '|s:' + category;
-        if (i >= count) {
-          var base = palette && palette.colors[i % count] || '#3C5488';
-          var light = Math.floor(i / count) % 2, amount = light ? 0.4 : 0.25;
-          var color = '#' + [1, 3, 5].map(function (start) {
-            var value = parseInt(base.slice(start, start + 2), 16);
-            return Math.round(value + ((light ? 255 : 0) - value) * amount).toString(16).padStart(2, '0');
-          }).join('');
-          prepared.presentation.series[key] = Object.assign({stroke: color}, prepared.presentation.series[key] || {});
-        }
+    var xi = table.columns.indexOf(prepared.mapping.x), yi = table.columns.indexOf(prepared.mapping.y);
+    var gi = table.columns.indexOf(prepared.mapping.group), categories = [], conditions = [], rowsByCondition = Object.create(null);
+    var sourceRows = Object.create(null);
+    table.rows.forEach(function (row) {
+      var condition = String(row[xi]), category = String(row[gi]), value = Number(row[yi]);
+      if (categories.indexOf(category) < 0) categories.push(category);
+      if (conditions.indexOf(condition) < 0) {
+        conditions.push(condition);
+        rowsByCondition[condition] = {x:row[xi], values:Object.create(null)};
+        sourceRows[condition] = Object.create(null);
+      }
+      rowsByCondition[condition].values[category] = (rowsByCondition[condition].values[category] || 0) + value;
+      if (!sourceRows[condition][category]) sourceRows[condition][category] = row.slice();
+    });
+    var sourceSummary = spec.data.source_info && spec.data.source_info.ms_summary &&
+      spec.data.source_info.ms_summary.source_summary || {};
+    var sourceParams = sourceSummary.parameters || {};
+    var unassigned = meta.unassigned_label || sourceParams.unassigned_label || '未归类';
+    var threshold = meta.merge_below_pct;
+    var alreadyMerged = Array.isArray(meta.merged_categories) && meta.merged_categories.length > 0;
+    var merged = [];
+    if (!alreadyMerged && typeof threshold === 'number') {
+      merged = categories.filter(function (category) {
+        return category !== unassigned && !/^其他（各条件均 </.test(category) &&
+          conditions.every(function (condition) { return (rowsByCondition[condition].values[category] || 0) < threshold; });
       });
     }
+    var mergedLabel = merged.length ? '其他（各条件均 <' + Number(threshold).toString() + '%）' : null;
+    if (mergedLabel) {
+      conditions.forEach(function (condition) {
+        var values = rowsByCondition[condition].values;
+        values[mergedLabel] = merged.reduce(function (sum, category) { return sum + (values[category] || 0); }, 0);
+        merged.forEach(function (category) { delete values[category]; });
+      });
+      categories = categories.filter(function (category) { return merged.indexOf(category) < 0; });
+      categories.push(mergedLabel);
+    }
+    var categoryOrder = categories.slice().sort(function (a, b) {
+      var aSpecial = a === unassigned ? 2 : /^其他（各条件均 </.test(a) ? 3 : 0;
+      var bSpecial = b === unassigned ? 2 : /^其他（各条件均 </.test(b) ? 3 : 0;
+      if (aSpecial !== bSpecial) return aSpecial - bSpecial;
+      var aMean = conditions.reduce(function (sum, condition) { return sum + (rowsByCondition[condition].values[a] || 0); }, 0);
+      var bMean = conditions.reduce(function (sum, condition) { return sum + (rowsByCondition[condition].values[b] || 0); }, 0);
+      return bMean - aMean || categories.indexOf(a) - categories.indexOf(b);
+    });
+    table.rows = conditions.flatMap(function (condition) {
+      return categoryOrder.map(function (category) {
+        var source = sourceRows[condition][category] || sourceRows[condition][Object.keys(sourceRows[condition])[0]];
+        var row = source ? source.slice() : new Array(table.columns.length);
+        row[xi] = rowsByCondition[condition].x;
+        row[yi] = rowsByCondition[condition].values[category] || 0;
+        row[gi] = category;
+        return row;
+      });
+    });
+    var palette = global.FigPalette && global.FigPalette.get(prepared.paletteId || 'npg');
+    var colors = palette && palette.colors && palette.colors.length >= 12 ? palette.colors : [
+      '#4477AA','#EE6677','#228833','#CCBB44','#66CCEE','#AA3377',
+      '#332288','#88CCEE','#44AA99','#117733','#999933','#DDCC77'
+    ];
+    var hatches = ['/', '\\', 'x', '.', '-', '|'];
+    var paletteLength = palette && palette.colors ? palette.colors.length : 0;
+    prepared.presentation = prepared.presentation || {};
+    prepared.presentation.series = prepared.presentation.series || {};
+    categoryOrder.forEach(function (category, i) {
+      var key = 'group|' + prepared.mapping.group + '|s:' + category;
+      var existing = prepared.presentation.series[key] || {};
+      if (category === unassigned || /^其他（各条件均 </.test(category)) {
+        prepared.presentation.series[key] = Object.assign({}, existing, {
+          stroke: category === unassigned ? '#777777' : '#B8B8B8'
+        });
+      } else if (i >= paletteLength || categoryOrder.length > paletteLength) {
+        var generated = {stroke:colors[i % colors.length]};
+        if (i >= colors.length) generated.hatch = hatches[Math.floor(i / colors.length - 1) % hatches.length];
+        prepared.presentation.series[key] = Object.assign(generated, existing);
+      }
+    });
     var fragment = original(prepared, Object.assign({}, opts, {height_mm: opts.height_mm - 9}));
     return '<g data-render="ms-composition">' + fragment + '<text x="' + fmt(W / 2) + '" y="' + fmt(H - 3 * u) +
       '" text-anchor="middle" font-family="Arial, Microsoft YaHei, sans-serif" font-size="' + fmt(7 * u) + '">' + esc(note) + '</text></g>';

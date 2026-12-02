@@ -76,6 +76,25 @@ console.log(JSON.stringify(charts.map((s,i)=>before[i]===FigData.renderChartSVG(
         self.assertEqual(len(bars), 12)
         self.assertEqual(len({b.get("fill") for b in bars}), 12)
 
+    def test_composition_merge_greys_and_reuse_texture(self):
+        data = {"columns":["Condition","Area","Category"],"rows":[
+            ["300",96,"Main"],["300",1,"Tiny"],["300",3,"未归类"],
+            ["320",97,"Main"],["320",1,"Tiny"],["320",2,"未归类"],
+        ]}
+        merged = render("tpl-gcms-class-composition", data,
+            "s.data.source_info=s.data.source_info||{}; s.data.source_info.ms_figure={merge_below_pct:2,unassigned_label:'未归类'};")
+        root = ET.fromstring(merged["svg"])
+        self.assertIn("其他（各条件均 <2%）", "".join(root.itertext()))
+        fills = {bar.get("fill") for bar in root.findall(".//rect[@data-chart-part='series']")}
+        self.assertIn("#777777", fills)
+        self.assertIn("#B8B8B8", fills)
+
+        many = {"columns":["Condition","Area","Category"],
+                "rows":[["300",10,"C%02d" % i] for i in range(14)]}
+        reused = render("tpl-gcms-class-composition", many,
+            "s.data.source_info=s.data.source_info||{}; s.data.source_info.ms_figure={merge_below_pct:2};")
+        self.assertIn('stroke-opacity="0.55"', reused["svg"])
+
     def test_new_previews_are_actual_ms_renders(self):
         result = node_json(PRELUDE + r"""
 require('./viewer_static/app/chart-render.js'); require('./viewer_static/app/template-preview.js');

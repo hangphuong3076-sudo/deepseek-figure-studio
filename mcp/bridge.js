@@ -108,6 +108,19 @@
   }
   loadPresets();
 
+  var MS_RENDERER_PATH = path.join(BRIDGE_DIR, 'viewer_static', 'app', 'chart-render.js');
+  var msRenderer;
+  try {
+    msRenderer = fs.readFileSync(MS_RENDERER_PATH, 'utf8');
+  } catch (e) {
+    die('MS 图表渲染适配器读取失败：' + MS_RENDERER_PATH + '（' + e.message + '）');
+  }
+  try {
+    vm.runInThisContext(msRenderer, { filename: MS_RENDERER_PATH });
+  } catch (e) {
+    die('MS 图表渲染适配器加载失败：' + e.message);
+  }
+
   // ------------------------------------------------------------------
   // Serialization guard: whitelisted fns must return JSON-safe values.
   // Typed arrays / ArrayBuffer / Blob / Function / Symbol / undefined /

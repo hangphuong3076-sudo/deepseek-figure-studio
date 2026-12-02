@@ -122,6 +122,13 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
     def test_import_confirm_linked_views_library_full_data_insert_single_undo(self):
         page = self.page()
         self.import_open(page)
+        def add_warnings(route):
+            response = route.fetch()
+            payload = response.json()
+            for peak in payload["result"]["peaks"]:
+                peak["warnings"] = ["共同提示", "峰特异提示 " + str(peak["id"])]
+            route.fulfill(response=response, json=payload)
+        page.route("**/api/ms/gcms/peaks", add_warnings)
         self.detect(page, paginate=True)
         self.assertTrue(page.get_by_test_id('ms-more-peaks').is_visible())
         self.assertIn('待全部分页加载', page.get_by_test_id('ms-peaks').inner_text())
@@ -133,6 +140,12 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         self.assertAlmostEqual(float(rts[1]), 6, delta=.02)
         page.get_by_test_id('ms-peak-0').click()
         page.wait_for_selector('[data-testid="ms-spectrum"] svg path')
+        self.assertRegex(page.get_by_test_id("ms-rt").input_value(), r"^\d+\.\d{3}$")
+        spectrum_text = page.get_by_test_id("ms-spectrum").inner_text()
+        self.assertNotIn("43.000", spectrum_text)
+        self.assertIn("所有已加载峰的共同告警", page.get_by_test_id("ms-common-peak-warnings").inner_text())
+        self.assertNotIn("共同提示", page.locator('[data-peak-id="0"] td:nth-child(9)').inner_text())
+        self.assertIn("峰特异提示", page.locator('[data-peak-id="0"] td:nth-child(9)').inner_text())
         self.assertIn('背景扫描', page.get_by_test_id('ms-background').inner_text())
         page.get_by_test_id('ms-label-0').check()
         page.get_by_test_id('ms-library-file').set_input_files({

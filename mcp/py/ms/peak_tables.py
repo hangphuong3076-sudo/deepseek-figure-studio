@@ -18,6 +18,7 @@ MAX_BYTES = 50 * 1024 * 1024
 SOURCE_LABEL = "GCMSsolution NIST 检索结果（用户导出）"
 AREA_NOTE = "峰面积百分比不等于质量百分比或浓度；未使用响应因子"
 MW_TOLERANCE = 1.0  # 经验默认值：兼容整数名义质量/平均分子量，非鉴定阈值。
+DUPLICATE_RT_TOLERANCE_MIN = 0.002  # 经验默认值：提示相邻/重叠积分，不判定化学身份。
 _ALIASES = {
     "rt_min": ("保留时间", "保留时间min", "保留时间分钟", "rt", "rtime", "rettime", "retentiontime", "retentiontimemin", "rettimemin", "rtmin"),
     "area": ("峰面积", "面积", "area", "peakarea"),
@@ -82,6 +83,28 @@ def _formula_warning(peak):
     except (ValueError, TypeError, OverflowError, RecursionError) as exc:
         return "第 %d 行：分子式 %s 无法解析（%s），原文保留" % (peak["row"], peak["formula"], exc)
     return None
+
+
+def _possible_duplicates(peaks):
+    ordered = sorted(peaks, key=lambda peak: (peak["rt_min"], peak["row"]))
+    pairs = []
+    for i, first in enumerate(ordered):
+        for j in range(i + 1, len(ordered)):
+            second = ordered[j]
+            delta = second["rt_min"] - first["rt_min"]
+            if delta > DUPLICATE_RT_TOLERANCE_MIN + 1e-12:
+                break
+            a, b = sorted((first, second), key=lambda peak: peak["row"])
+            pair = {
+                "row_a": a["row"], "row_b": b["row"],
+                "rt_min_a": a["rt_min"], "rt_min_b": b["rt_min"], "delta_rt_min": abs(a["rt_min"] - b["rt_min"]),
+                "area_a": a["area"], "area_b": b["area"],
+                "area_pct_a": a["area_pct"], "area_pct_b": b["area_pct"],
+                "area_pct_computed_a": a["area_pct_computed"], "area_pct_computed_b": b["area_pct_computed"],
+                "name_a": a["name"], "name_b": b["name"],
+            }
+            pairs.append(pair)
+    return sorted(pairs, key=lambda pair: (pair["row_a"], pair["row_b"]))
 
 
 def _sheet(sheet, rows):
@@ -149,10 +172,21 @@ def _sheet(sheet, rows):
     total_area = math.fsum(p["area"] for p in peaks if p["area"] is not None)
     for peak in peaks:
         peak["area_pct_computed"] = peak["area"] / total_area * 100 if total_area > 0 and peak["area"] is not None else None
+    possible_duplicates = _possible_duplicates(peaks)
+    for pair in possible_duplicates:
+        def show_pct(reported, computed):
+            if reported is not None:
+                return "%g%%（报告）" % reported
+            return "%g%%（计算）" % computed if computed is not None else "未提供"
+        warnings.append(
+            "可能重复/重叠积分：第 %d 行（RT %.3f min，area=%g，area_pct=%s）与第 %d 行（RT %.3f min，area=%g，area_pct=%s）；"
+            "经验默认值 RT 容差≤0.002 min，均保留" %
+            (pair["row_a"], pair["rt_min_a"], pair["area_a"], show_pct(pair["area_pct_a"], pair["area_pct_computed_a"]),
+             pair["row_b"], pair["rt_min_b"], pair["area_b"], show_pct(pair["area_pct_b"], pair["area_pct_computed_b"])))
     if not peaks:
         return None, "检测到保留时间表头，但没有有效峰行"
     return {"sheet": sheet, "run_label": sheet, "columns": columns, "peaks": peaks,
-            "warnings": warnings}, None
+            "warnings": warnings, "possible_duplicates": possible_duplicates}, None
 
 
 def _text_rows(raw):
@@ -228,9 +262,10 @@ def import_table(raw, file_name):
                         "area_pct_basis": "area_pct 为文件原值；area_pct_computed = 本工作表有效峰行 area / Σ area × 100，由本系统计算，非仪器报告值",
                         "area_pct_note": AREA_NOTE,
                         "parameters": {"formula_mw_tolerance_da": MW_TOLERANCE},
-                        "defaults_basis": "经验默认值：分子式/MW 检查采用与单同位素或平均质量较近者，容差 1 Da，仅提示，不修正原文",
+                        "defaults_basis": "经验默认值：分子式/MW 检查容差 1 Da、重复 RT 提示容差 0.002 min，均只提示，不修正原文",
                         "counts": {"runs": len(runs), "peaks": sum(len(r["peaks"]) for r in runs),
-                                   "skipped_sheets": len(skipped), "run_warnings": sum(len(r["warnings"]) for r in runs)},
+                                   "skipped_sheets": len(skipped), "run_warnings": sum(len(r["warnings"]) for r in runs),
+                                   "possible_duplicate_pairs": sum(len(r.get("possible_duplicates", [])) for r in runs)},
                         "warnings": warnings, "timings": {"total_s": perf_counter() - started}}}
 
 

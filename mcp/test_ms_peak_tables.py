@@ -61,6 +61,34 @@ class PeakTableTests(unittest.TestCase):
         self.assertEqual(run["peaks"][0]["formula"],"[13C]")
         self.assertFalse(run["warnings"])
 
+    def test_near_duplicate_rt_rows_are_preserved_and_reported(self):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "重叠积分"
+        ws.append(["Ret.Time", "Area", "Area%", "Name"])
+        ws.append([22.990, 1119, 11.19, "n-Hexadecanoic acid"])
+        ws.append([22.991, 1032, 10.32, "n-Hexadecanoic acid"])
+        ws.append([23.100, 50, 0.5, None])
+        raw = io.BytesIO()
+        wb.save(raw)
+        wb.close()
+        run = tables.import_table(raw.getvalue(), "duplicates.xlsx")["runs"][0]
+        self.assertEqual(len(run["peaks"]), 3)
+        self.assertEqual([p["area_pct"] for p in run["peaks"]], [11.19, 10.32, 0.5])
+        self.assertEqual(len(run["possible_duplicates"]), 1)
+        pair = run["possible_duplicates"][0]
+        self.assertEqual((pair["row_a"], pair["row_b"]), (2, 3))
+        self.assertEqual((pair["rt_min_a"], pair["rt_min_b"]), (22.99, 22.991))
+        self.assertEqual((pair["area_a"], pair["area_b"]), (1119, 1032))
+        self.assertAlmostEqual(pair["area_pct_computed_a"], 1119 / 2201 * 100)
+        self.assertAlmostEqual(pair["area_pct_computed_b"], 1032 / 2201 * 100)
+        warning = " ".join(run["warnings"])
+        self.assertIn("第 2 行", warning)
+        self.assertIn("第 3 行", warning)
+        self.assertIn("11.19", warning)
+        self.assertIn("10.32", warning)
+        self.assertIn("经验默认值", warning)
+
     def test_xls_biff_workbook_via_xlrd(self):
         # Independent BIFF8 records: MS-XLS BOF, BoundSheet8, Label, Number.
         from test_ms_qgd import build_cfb
@@ -204,7 +232,7 @@ class RealPeakTableTests(unittest.TestCase):
             result = tables.import_request({"path":str(path)})
             with self.subTest(file=name):
                 self.assertEqual({r["sheet"]:len(r["peaks"]) for r in result["runs"]},expected)
-                self.assertEqual([len(r["warnings"]) for r in result["runs"]],counts)
+                self.assertEqual([len(r["warnings"]) - len(r["possible_duplicates"]) for r in result["runs"]],counts)
                 self.assertEqual([s["sheet"] for s in result["skipped_sheets"]],["汇总"])
                 for run in result["runs"]:
                     self.assertEqual(run["columns"]["rt_min"],"保留时间")

@@ -75,6 +75,7 @@ sys.path.insert(0, str(PY_DIR))
 import applog  # noqa: E402
 import tools_spec  # noqa: E402  (工具清单单一来源)
 import figpaths as FIGPATHS  # noqa: E402
+from ms import composition  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # 全局状态
@@ -2127,12 +2128,27 @@ def tool_figure_ms_figure(a):
     if not isinstance(p, dict):
         raise ToolError("MS 图表 parameters 必须是对象")
     allowed = ({"offset_fraction", "peak_labels"} if template_id == "tpl-gcms-tic-overlay" else
-               {"top_n", "mirror_query_peaks"} if template_id == "tpl-ms-stick" else set())
+               {"top_n", "mirror_query_peaks"} if template_id == "tpl-ms-stick" else
+               {"merge_below_pct"} if template_id == "tpl-gcms-class-composition" else set())
     if set(p) - allowed:
         raise ToolError("当前 MS 模板不支持参数：%s" % "、".join(sorted(set(p) - allowed)))
     result = a.get("result", {})
     if not isinstance(result, dict) or result.get("requires_confirmation"):
         raise ToolError("请提供已确认的 MS 分析结果")
+    if template_id == "tpl-gcms-class-composition":
+        source_params = (result.get("summary") or {}).get("parameters") or {}
+        if "merge_below_pct" not in p:
+            default_merge = source_params.get("merge_below_pct")
+            if default_merge is None and source_params.get("basis") != "area":
+                default_merge = 2
+            p = {**p, "merge_below_pct": default_merge}
+        try:
+            composition.parameters({"basis": source_params.get("basis", "area_pct_computed"),
+                                    "merge_below_pct": p["merge_below_pct"]})
+            if "categories" in result and "table" in result and "totals" in result:
+                result = composition.present(result, p["merge_below_pct"])
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
     data = a.get("data")
     if data is None:
         if template_id == "tpl-ms-stick":
@@ -2173,7 +2189,18 @@ def tool_figure_ms_figure(a):
         indices = (0, 1) if template_id != "tpl-gcms-class-composition" else (1,)
         if any(isinstance(row[i], bool) or not isinstance(row[i], (int, float)) or not math.isfinite(row[i]) or row[i] < 0 for i in indices):
             raise ToolError("MS 质量/时间与强度必须是非负有限数值")
+    explicit_merged = []
+    if template_id == "tpl-gcms-class-composition" and a.get("data") is not None:
+        source_params = (result.get("summary") or {}).get("parameters") or {}
+        try:
+            data["rows"], explicit_merged = composition.present_rows(
+                data["rows"], p["merge_below_pct"],
+                source_params.get("unassigned_label", "未归类"))
+        except (TypeError, ValueError) as exc:
+            raise ToolError(str(exc)) from exc
     meta = {"template_id": template_id, "top_n": p.get("top_n", 6)}
+    if template_id == "tpl-gcms-class-composition":
+        meta["merge_below_pct"] = p["merge_below_pct"]
     if isinstance(meta["top_n"], bool) or not isinstance(meta["top_n"], int) or not 0 <= meta["top_n"] <= 20:
         raise ToolError("top_n 必须是 0–20 的整数（经验显示上限）")
     if "mirror_query_peaks" in p:
@@ -2219,9 +2246,17 @@ def tool_figure_ms_figure(a):
         # A raw-area result must never acquire a percent label through the template.
         spec["characterization"]["y_label"] = spec["axes"]["yLabel"]
         meta["caption"] = ("峰面积不等于质量；未应用响应因子" if basis == "area" else "峰面积百分比不等于质量分数或浓度；未应用响应因子")
+        meta["merged_categories"] = explicit_merged or (result.get("summary") or {}).get("merged_categories", [])
+        meta["unassigned_label"] = (result.get("summary") or {}).get("parameters", {}).get("unassigned_label", "未归类")
+        if p["merge_below_pct"] is not None:
+            summary["defaults_basis"] = "merge_below_pct=%s%% 为经验默认值，仅用于呈现" % format(p["merge_below_pct"], "g")
+        if explicit_merged:
+            summary["warnings"].append(
+                "展示时将 %s 合并为「其他（各条件均 <%s%%）」；仅用于呈现" %
+                ("、".join(explicit_merged), format(p["merge_below_pct"], "g")))
         summary["warnings"].append(meta["caption"])
     # Render before adding: invalid geometry or label crowding cannot create a broken canvas chart.
-    _ms_render_svg({**doc, "elements": [element], "panels": []})
+    _render_svg({**doc, "elements": [element], "panels": []})
     out, _ = _apply_ops_with_history(doc, [{"op": "add_element", "element": element}], "创建 MS 发表图", "template")
     return {"ok": True, "doc": out, "template_id": template_id, "summary": summary, "warnings": summary["warnings"]}
 
@@ -2746,50 +2781,12 @@ def _svg_physical_dimensions(svg):
     return tuple(dimensions)
 
 
-def _ms_render_svg(doc, panel_id=None):
-    """MS-only adapter; shared bridge remains owned by the integration lead."""
-    charts = _charts_for_render(doc, panel_id)
-    if not any((e.get("chart", {}).get("characterization") or {}).get("technique") in
-               ("MS stick", "GC-MS TIC overlay", "GC-MS class composition") for e in charts):
-        return _render_svg(doc, panel_id=panel_id)
-    for element in charts:
-        chart = element.get("chart")
-        if _is_empty_layout_chart(chart):
-            continue
-        if not isinstance(chart, dict):
-            raise ToolError("图表元素缺少 chart 对象，已停止真实渲染")
-        _require_chart_renderable(chart.get("chartType"))
-    script = r"""
-const fs=require('fs'), path=require('path');
-const a=JSON.parse(fs.readFileSync(0,'utf8'));
-for(const f of ['figdoc','diagram','ops','science','palette','presets','data','lineage','render','tiff','export','ai','storage']) require('./lib/'+f+'.js');
-const b={}; for(const k of ['journals','templates','palettes','styles']) b[k]=JSON.parse(fs.readFileSync(path.join(a.presets,k+'.json'),'utf8'));
-FigPresets.load(b); require('./viewer_static/app/chart-render.js');
-process.stdout.write(FigRender.toSVG(a.doc,{scale:1,panel_id:a.panel_id}));
-"""
-    scope = _export_scope_element(doc, panel_id)
-    env = dict(os.environ)
-    env.pop("ELECTRON_RUN_AS_NODE", None)
-    proc = subprocess.run([_resolve_node(), "-e", script], cwd=str(PLUGIN_DIR),
-        input=json.dumps({"doc": doc, "presets": str(SHARED_PRESETS_DIR),
-                          "panel_id": panel_id if scope and scope.get("type") == "panel" else None}, ensure_ascii=False),
-        capture_output=True, text=True, encoding="utf-8", timeout=60, env=env)
-    if proc.returncode or "<svg" not in proc.stdout:
-        raise ToolError("MS 图表渲染失败：%s" % proc.stderr[-2000:])
-    svg = proc.stdout
-    if ('data-render="unsupported-preview"' in svg or 'data-render="placeholder"' in svg or "需 v2" in svg):
-        raise ToolError("MS 文档含未生成的图表，已停止 render/export")
-    if scope and scope.get("type") == "chart":
-        svg = _crop_chart_svg(svg, doc, panel_id)
-    return svg
-
-
 def tool_figure_render(a):
     doc = _require_doc(a)
     fmt = a.get("format", "svg")
     if fmt != "svg":
         raise ToolError("figure_render 目前仅支持 format=svg，位图/PDF 请用 figure_export")
-    return {"ok": True, "svg": _ms_render_svg(doc)}
+    return {"ok": True, "svg": _render_svg(doc)}
 
 
 def _export_filename(doc, ext, dpi, size_mm=None, panel_id=None):
@@ -2839,7 +2836,7 @@ def tool_figure_export(a):
         panel_id = _validate_export_panel(doc, a.get("panel_id"))
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
-    svg = _ms_render_svg(doc, panel_id=panel_id)
+    svg = _render_svg(doc, panel_id=panel_id)
     if fmt != "svg" and panel_id is not None:
         svg = _filter_scoped_svg_content(svg, doc, panel_id)
     size_mm = _svg_physical_dimensions(svg)
