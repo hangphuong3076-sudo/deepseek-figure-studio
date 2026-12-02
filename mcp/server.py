@@ -2323,6 +2323,25 @@ def tool_figure_ms_figure(a):
         meta["background_subtracted"] = bool(source.get("background_indices"))
         request = source.get("summary", {}).get("parameters", {}).get("request", {})
         sha = source.get("sha256") or request.get("sha256")
+        provenance = source.get("source", result.get("source"))
+        if isinstance(provenance, dict):
+            data.setdefault("source_info", {})["source"] = provenance
+            sha = provenance.get("sha256")
+            filename = provenance.get("file_name")
+            if filename:
+                meta["figure_notes"].append(("源文件：" if p["language"] == "zh" else "Source file: ") + filename)
+            if sha:
+                meta["figure_notes"].append("SHA-256: " + sha)
+            elif provenance.get("kind") == "inline" or provenance.get("inline"):
+                meta["figure_notes"].append("来源：内联质谱（无文件 SHA-256）" if p["language"] == "zh" else "Source: inline spectrum (no file SHA-256).")
+            if provenance.get("rt_min") is not None:
+                meta.setdefault("rt_min", provenance["rt_min"])
+            window = provenance.get("rt_window")
+            if window is not None:
+                meta["figure_notes"].append(("RT 窗口：" if p["language"] == "zh" else "RT window: ") +
+                                            "%s–%s min" % tuple(window))
+            if filename:
+                meta.setdefault("run_label", filename)
         meta.setdefault("run_label", source.get("run_label") or ("SHA-256 " + sha[:12] if sha else "未提供" if p["language"] == "zh" else "not supplied"))
         if source.get("rt_min") is not None:
             meta.setdefault("rt_min", source["rt_min"])
@@ -2472,6 +2491,15 @@ def tool_figure_create_chart(a):
     _attach_source_to_elements(elements, source_info)
     doc = _doc_with_source_metadata(doc, source_info)
     elements, replacement, binding = _chart_slot_binding(doc, elements, a)
+    try:
+        _render_svg({**doc, "elements": elements, "panels": []})
+    except (ToolError, BridgeCallError) as exc:
+        missing = sorted({"mapping." + slot for el in elements if el.get("type") == "chart"
+                          for slot in re.findall(r"mapping\.(\w+)", str(exc))
+                          if not el.get("chart", {}).get("mapping", {}).get(slot)})
+        if missing:
+            raise ToolError("缺少必需映射：%s；请提供对应数据列并确认模板映射，未创建图表" % "、".join(missing)) from exc
+        raise
     ops = []
     if replacement and replacement.get("delete_chart_id"):
         ops.append({"op": "delete", "targets": [replacement["delete_chart_id"]]})
