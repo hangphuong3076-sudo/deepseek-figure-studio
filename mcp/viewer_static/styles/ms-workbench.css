@@ -28,4 +28,18 @@
 .ms-workbench tr[aria-selected=true] { background: #dcebf8; color: #173e62; }
 .ms-workbench pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 250px; overflow: auto; }
 .ms-workbench details { margin: 6px 0; }
+.ms-workbench, .ms-section { min-width: 0; }
+.ms-workbench p, .ms-workbench [role=status] { overflow-wrap: anywhere; }
+.ms-workbench input[type=file] { max-width: 245px; }
+.ms-workbench th, .ms-workbench td { white-space: normal; min-width: 65px; vertical-align: top; }
+.ms-workbench td { white-space: pre-line; overflow-wrap: anywhere; }
+.ms-workbench th { z-index: 1; }
+.ms-workbench td button { white-space: nowrap; }
+.ms-workbench th:first-child, .ms-workbench td:first-child { min-width: 30px; }
+.ms-workbench [data-testid=ms-peaks] table { min-width: 1620px; table-layout: fixed; }
+.ms-workbench [data-testid=ms-peaks] th:nth-child(5) { width: 155px; }
+.ms-workbench [data-testid=ms-peaks] th:nth-child(6) { width: 110px; }
+.ms-workbench [data-testid=ms-peaks] th:last-child { width: 200px; }
+.ms-workbench .ms-duplicate { color: #6f4200; background: #fff0cb; }
+.ms-workbench [data-testid=ms-composition-status] { padding: 9px; background: var(--panel, #edf4fa); border: 1px solid var(--border, #b7cbdd); border-radius: 5px; }
 @media (max-width: 900px) { .ms-linked { grid-template-columns: 1fr; } }

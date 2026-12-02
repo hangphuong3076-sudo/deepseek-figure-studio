@@ -58,6 +58,11 @@
   }
   function attach(flow, dataset) {
     if (dataset.technique !== "gcms" || !dataset.ms_store) return;
+    // The generic line template expects categorical X; GC-MS needs numeric RT.
+    if (global.FigPresets.template("tpl-gcms-tic-overlay")) {
+      flow.recommendations = [{template_id:"tpl-gcms-tic-overlay",score:100,reasons:["GC-MS 数值保留时间色谱"]}];
+      flow.defaultMode = "overlay";
+    }
     flow.sourceInfo.ms_store = copy(dataset.ms_store);
     flow.sourceInfo.reader_warnings = copy(dataset.warnings || []);
     flow.sourceInfo.ms_blocks = copy(dataset.blocks || []);
@@ -125,9 +130,17 @@
     }
     for (var j = 0; j <= 5; j++) { var v = lo + (hi-lo)*j/5; textAt(opts.formatX ? opts.formatX(v) : fmt(v), x(v), 215); }
     textAt(fmt(top), 53, 25, "end"); textAt("0", 53, 199, "end"); textAt(opts.label, 398, 235);
+    var labelBoxes = [];
     (opts.labels || []).forEach(function (p) {
       var px = Array.isArray(p) ? p[0] : p.x, py = Array.isArray(p) ? p[1] : p.y;
-      textAt(p.label || fmt(px), x(px), Math.max(12,y(py)-6));
+      var text = p.label || fmt(px), width = text.length*6+4, left = Math.max(58,Math.min(738-width,x(px)-width/2));
+      var labelY = Math.max(24,y(py)-6);
+      while (labelY > 24 && labelBoxes.some(function (b) { return left < b.right && left+width > b.left && Math.abs(labelY-b.y) < 14; })) labelY -= 14;
+      if (labelBoxes.some(function (b) { return left < b.right && left+width > b.left && Math.abs(labelY-b.y) < 14; })) return;
+      if (Math.abs(labelY-(y(py)-6)) > 8) svg.appendChild(svgNode("line",{x1:x(px),x2:left+width/2,y1:y(py)-2,y2:labelY+3,stroke:"#84909b","stroke-width":0.5}));
+      textAt(text,left+width/2,labelY);
+      svg.lastChild.setAttribute("data-ms-spectrum-label","");
+      labelBoxes.push({left:left,right:left+width,y:labelY});
     });
     host.appendChild(svg);
     return {svg:svg, lo:lo, hi:hi, at:function (evt) {
@@ -144,7 +157,8 @@
     el.chart.data.source_info = copy(info);
     el.chart.data.raw_source_sha256 = info.sha256;
     el.chart.data.source_info.ms_workbench = {full_resolution:true, template:id};
-    el.chart.characterization = Object.assign({}, el.chart.characterization, characterization, {technique:"GC-MS", x_reverse:false});
+    var techniques = {"tpl-gcms-tic-overlay":"GC-MS TIC overlay","tpl-ms-stick":"MS stick","tpl-gcms-class-composition":"GC-MS class composition"};
+    el.chart.characterization = Object.assign({}, el.chart.characterization, characterization, {technique:techniques[id] || "GC-MS", x_reverse:false});
     el.chart.axes = Object.assign({}, el.chart.axes, {title:title, xLabel:characterization.x_label, yLabel:characterization.y_label});
     return el;
   }
@@ -158,7 +172,9 @@
     });
     y += 5;
     elements.forEach(function (el) {
-      el.transform = {x:5, y:y, w:170, h:100, rotation:0}; y += 105;
+      // The real 23-category composition needs room for its full reporting-rule notes.
+      var height = el.chart.characterization.technique === "GC-MS class composition" ? 160 : 100;
+      el.transform = {x:5, y:y, w:170, h:height, rotation:0}; y += height+5;
     });
     var ops = elements.map(function (el) { return {op:"add_element", element:el}; });
     ops.push({op:"set_canvas", canvas:{width_mm:Math.max(180,doc.canvas.width_mm), height_mm:y}});
@@ -242,27 +258,30 @@
     var chrom = node("div", {className:"ms-plot ms-interactive", "data-testid":"ms-chromatogram", tabindex:0, "aria-label":"色谱：点击选择 RT，拖动选择峰，滚轮缩放，Shift 拖动平移"});
     var spec = node("div", {className:"ms-plot", "data-testid":"ms-spectrum"});
     var windows = node("p", {"data-testid":"ms-background", text:"选择色谱位置或峰表中的峰查看质谱。"});
-    var topN = input("top-n", "8", "number"); topN.min = 0; topN.max = 50;
+    var topN = input("top-n", "8", "number"); topN.min = 0; topN.max = 20;
     var plots = node("div", {className:"ms-linked"}, [chrom, spec]);
     linked.append(node("div", {className:"ms-row"}, [field("色谱", kind),field("m/z 列表（逗号分隔）",ions),field("容差（经验默认值）",tolerance),field("单位",toleranceUnit),
       button("显示色谱", "chrom-load", loadChrom),button("重置缩放", "reset-zoom", function () { state.range = null; drawChrom(); })]),
       node("p", {text:"点击 / 拖动选 RT 或范围内最高峰；滚轮缩放；Shift + 拖动平移。橙色为背景窗口，虚线为 RT 光标。"}), plots,
-      node("div", {className:"ms-row"}, [field("RT / min",rtInput),button("查看此 RT 质谱", "spectrum-load", function () { return spectrum(null, Number(rtInput.value)); }),field("标注最强 N 个 m/z（经验默认值）",topN)]), windows);
+      node("div", {className:"ms-row"}, [field("RT / min",rtInput),button("查看此 RT 质谱", "spectrum-load", function () { return spectrum(null, Number(rtInput.value)); }),field("标注最强 N 个 m/z（0–20，默认 8）",topN)]), windows);
     var peakSection = section("引擎峰表 · 面积 % ≠ 质量分数或浓度");
     var table = node("div", {className:"ms-table-scroll", "data-testid":"ms-peaks"});
     var commonPeakWarnings = node("p", {"data-testid":"ms-common-peak-warnings"});
     commonPeakWarnings.hidden = true;
     var more = button("加载下一页", "more-peaks", function () { return detect(state.next); }); more.hidden = true;
     var areaNote = node("p", {text:"面积单位：输入强度×min；面积 % 仅表示本次检测峰面积的相对份额，未校正响应因子。"});
-    peakSection.append(areaNote, commonPeakWarnings, table, more);
+    peakSection.append(areaNote, commonPeakWarnings, table, more, button("导出关联峰表 CSV", "csv-export", exportLinkedCsv));
     var referenceSection = section("外部参考峰表（保留引擎数值）");
     var refFile = input("reference-file", "", "file"); refFile.accept = ".xlsx,.xls,.csv,.txt"; refFile.hidden = true;
     var sheet = select([], "sheet"), refNote = node("p", {"data-testid":"ms-reference-status",text:SOURCE + "；仅按最近 RT 关联，名称与类别不构成自动鉴定。"});
-    referenceSection.append(button("导入 GCMSsolution 峰表", "reference-import", function () { refFile.click(); }), refFile, field("匹配本次运行的工作表", sheet), refNote);
+    var refDetails = node("pre");
+    referenceSection.append(button("导入 GCMSsolution 峰表", "reference-import", function () { refFile.click(); }), refFile, field("匹配本次运行的工作表", sheet), refNote,
+      node("details",{},[node("summary",{text:"峰表导入记录与告警"}),refDetails]));
     refFile.addEventListener("change", async function () {
       try {
         var f = refFile.files[0]; if (!f) return;
         if (f.size > 50*1024*1024) throw new Error("参考峰表不能超过 50 MB");
+        refNote.textContent = "正在读取参考峰表…";
         var encoded = await new Promise(function (resolve, reject) { var r = new FileReader(); r.onload = function () { resolve(r.result.split(",")[1]); }; r.onerror = reject; r.readAsDataURL(f); });
         var r = await post("gcms/peak-table/import", {file_name:f.name, data_base64:encoded});
         state.reference = r; sheet.replaceChildren();
@@ -270,22 +289,28 @@
         var stem = info.file_name.replace(/\.[^.]+$/, "").toLowerCase();
         var suggested = (r.runs || []).findIndex(function (run) { return String(run.run_label || run.sheet).toLowerCase() === stem; });
         if (suggested >= 0) sheet.value = suggested;
-        refNote.textContent = SOURCE + "；" + (suggested >= 0 ? "已按文件名建议工作表，请核对。" : "未找到同名工作表，请选择。") + " " + JSON.stringify(r.summary || {});
-        renderPeaks();
+        refDetails.textContent = JSON.stringify({summary:r.summary,skipped_sheets:r.skipped_sheets},null,2);
+        refNote.textContent = SOURCE + "；" + (suggested >= 0 ? "已按文件名建议工作表，请核对。" : "未找到同名工作表，请选择。") + " 共 " + r.runs.length + " 张可读工作表。";
+        renderPeaks(); clearComposition();
       } catch (e) { refNote.textContent = e.status === 404 ? "当前服务尚未提供 gcms/peak-table/import；请集成峰表模块后重试。" : e.message; fail(e); }
     });
-    sheet.addEventListener("change", renderPeaks);
+    sheet.addEventListener("change", function () { renderPeaks(); clearComposition(); });
     var librarySection = section("用户谱库 · 候选匹配");
     var libPath = input("library-path", ""), libFile = input("library-file", "", "file"); libFile.accept = ".msp,.txt,.jdx,.dx,.jcamp";
     var libFormat = select([["msp","MSP"],["massbank","MassBank"],["jcamp","JCAMP"]], "library-format");
     var ri = input("ri", "", "number"), riTol = input("ri-tol", "", "number"), ionTol = input("ion-tol", "0.5", "number"); ionTol.step = "any";
+    var libraryStatus = node("p", {"data-testid":"ms-library-status",text:"尚未加载谱库；检索结果仅为候选。"});
     var candidates = node("div", {"data-testid":"ms-candidates"});
     librarySection.append(node("div", {className:"ms-row"}, [field("本地谱库路径",libPath),field("或上传谱库",libFile),field("格式",libFormat),
       button("加载谱库", "library-load", async function () {
+        libraryStatus.textContent = "正在加载谱库…";
         var body = {format:libFormat.value};
         if (libFile.files[0]) body.text = await libFile.files[0].text(); else body.path = libPath.value;
-        var r = await post("chem/library/load", body); state.library = r;
-        candidates.textContent = "已加载 " + r.record_count + " 条谱库记录；" + JSON.stringify(r.summary);
+        try {
+          var r = await post("chem/library/load", body); state.library = r;
+          libraryStatus.textContent = "已加载 " + r.record_count + " 条谱库记录；" + (libFile.files[0] ? libFile.files[0].name : libPath.value) + "。选择峰后可反复检索。";
+          candidates.replaceChildren(node("p",{text:libraryStatus.textContent}),node("details",{},[node("summary",{text:"谱库加载记录"}),node("pre",{text:JSON.stringify(r.summary,null,2)})]));
+        } catch (e) { libraryStatus.textContent = "谱库加载失败：" + e.message; throw e; }
       }),field("查询 RI（可选，须确认柱型/程序）",ri),field("RI 容差（与 RI 同时提供）",riTol),field("离子容差 Da（经验默认值）",ionTol),
       button("检索所选峰的候选", "library-match", async function () {
         if (!state.library || !state.spectrum || !state.selected) throw new Error("请先加载谱库并选择一个引擎峰");
@@ -293,11 +318,12 @@
         if (state.spectrum.omitted_points) throw new Error("质谱预览已截断，请提高预览上限并重新选择峰后再检索");
         var body = {library_sha256:state.library.sha256, query_peaks:state.spectrum.query_peaks, centroided:true, ion_tol_da:Number(ionTol.value)};
         if (ri.value) { body.ri = Number(ri.value); body.ri_tol = Number(riTol.value); }
+        candidates.textContent = "正在检索 RT " + fmt(state.spectrum.rt_min) + " min 的谱库候选…";
         var r = await post("chem/library/match", body);
         candidates.replaceChildren(node("p", {text:"歧义：" + JSON.stringify(r.ambiguity) + "；相似度不是鉴定概率。"}));
-        (r.hits || []).forEach(function (hit) { candidates.appendChild(node("p", {text:(hit.status_label || "候选") + " · " + hit.name + " · 得分 " + fmt(hit.score) + " · ΔRI " + fmt(hit.ri_delta) + " · 歧义 " + JSON.stringify(hit.ambiguity)})); });
+        (r.hits || []).forEach(function (hit) { candidates.appendChild(node("p", {text:(hit.status_label || "候选") + " · " + hit.name + " · 检索得分（非导入 SI） " + fmt(hit.score) + " · ΔRI " + fmt(hit.ri_delta)})); });
         candidates.appendChild(node("details", {}, [node("summary", {text:"候选检索记录"}),node("pre", {text:JSON.stringify(r.summary,null,2)})]));
-      })]), candidates);
+      })]), libraryStatus, candidates);
     var insertSection = section("插入画布 · 完整分辨率 · 一次撤销");
     var wantChrom = input("insert-chrom", "", "checkbox"), wantSpec = input("insert-spectrum", "", "checkbox"); wantChrom.checked = wantSpec.checked = true;
     insertSection.append(field("插入当前色谱与勾选的峰标签",wantChrom),field("插入当前所选峰质谱",wantSpec),
@@ -313,6 +339,8 @@
           }
           var el = chartElement(rows, columns, mapping, chromTemplate, info.file_name + " · " + (state.chromParameters.kind || "tic").toUpperCase(), info,
             {x_label:"Retention time (min)",y_label:"Intensity (" + intensityUnit() + ")",normalize:"none",offset_each_series:null,peak_annotations:selectedLabels()});
+          // Empirical display headroom for selected labels in the crowded 23 min region.
+          if (selectedLabels().length) el.chart.axes.yMax = rows.reduce(function (m,r) { return Math.max(m,r[1]); },0)*1.4;
           elements.push(el); summaries.push(c.summary);
         }
         if (wantSpec.checked) {
@@ -325,25 +353,106 @@
           var specEl = chartElement(sticks,["m/z","Relative abundance"],{x:"m/z",y:"Relative abundance"},template("tpl-ms-stick","tpl-line"),info.file_name + " · RT " + fmt(s.rt_min),info,
             {x_label:"m/z",y_label:"Relative abundance (%)",normalize:"none",offset_each_series:null,peak_annotations:topLabels(rows).map(function (p) { return {x:p.x,label:p.label}; })});
           specEl.chart.data.source_info.ms_workbench.spectrum = {rt_min:s.rt_min, foreground_indices:s.foreground_indices, background_indices:s.background_indices};
+          specEl.chart.data.source_info.ms_figure = {top_n:Math.min(20,Math.max(0,Number(topN.value)||0))};
           elements.push(specEl); summaries.push(s.summary);
         }
         if (!elements.length) throw new Error("请至少选择一种图表");
         await insertCharts(elements,docId,summaries); status.textContent = "已插入 " + elements.length + " 张完整分辨率图表；一次撤销可全部移除。";
       }));
     var overlayRuns = node("div", {"data-testid":"ms-overlay-runs"});
-    var compositionBasis = select([["area_pct_reported","参考表报告的面积 %"],["area_pct_computed","参考表面积归一化 %"],["area","参考表原始面积"]],"composition-basis");
+    var compositionSection = section("类别组成 · 显式报告规则");
+    var compositionBasis = select([["area_pct_computed","按参考表全部积分峰面积计算 %"],["area_pct_reported","参考表报告的面积 %"]],"composition-basis");
     var compositionCondition = input("composition-condition","","number"), compositionUnit = input("composition-unit",""); compositionCondition.step = "any";
-    insertSection.append(field("当前参考工作表的类别统计口径",compositionBasis),field("运行条件（数值，用户填写）",compositionCondition),field("条件单位（如 °C）",compositionUnit),button("插入当前运行类别组成图", "composition-insert", async function () {
-      var run = state.reference && state.reference.runs[Number(sheet.value)];
-      if (!run) throw new Error("请先导入并选择当前运行的参考峰表");
-      if (compositionCondition.value === "" || !Number.isFinite(Number(compositionCondition.value))) throw new Error("请填写当前运行的数值条件；不会从文件名猜测实验条件");
-      var label = run.run_label || run.sheet;
-      var r = await post("gcms/composition",{runs:[{run_label:label,condition:Number(compositionCondition.value),condition_unit:compositionUnit.value,peaks:run.peaks}],parameters:{basis:compositionBasis.value,unassigned_label:"未归类"}});
-      var el = chartElement(r.chart_rows,["Run","Category","Value"],{x:"Run",group:"Category",y:"Value"},template("tpl-gcms-class-composition","tpl-bar-stacked"),label + " · 类别面积组成（" + SOURCE + "）",info,
-        {x_label:"实验条件（" + compositionUnit.value + "）",y_label:compositionBasis.value === "area" ? "Peak area (reference table)" : "Area (%) ≠ mass / concentration",normalize:"none",offset_each_series:null,peak_annotations:[]});
-      el.chart.data.source_info.ms_workbench.reference = {source_label:SOURCE,workbook:state.reference.workbook,sheet:run.sheet,basis:compositionBasis.value};
-      await insertCharts([el],docId,[r.summary]); status.textContent = "已插入当前运行类别组成；面积 % ≠ 质量分数或浓度。";
-    }));
+    var rulePreset = select([["none","不过滤"],["lab","课题组惯例：SI≥75 且按面积前 50"],["custom","自定义"]],"rule-preset");
+    var ruleSI = input("rule-si","","number"), ruleTop = input("rule-top","","number"), ruleArea = input("rule-area","","number");
+    ruleSI.min = ruleArea.min = 0; ruleSI.max = ruleArea.max = 100; ruleSI.step = ruleArea.step = "any"; ruleTop.min = 1; ruleTop.step = 1;
+    var percentBasis = select([["of_total","占全部积分峰面积"],["renormalized","保留峰重新归一化为 100%"]],"rule-percent-basis");
+    var missingSI = select([["error","阻止计算，补充 SI 后重试"],["skip_rule","缺列时跳过 SI 规则"]],"rule-missing-si");
+    var compositionStatus = node("p",{role:"status","data-testid":"ms-composition-status",text:"默认不过滤；SI 阈值和前 50 为课题组惯例，不是统一标准。"});
+    var compositionResults = node("div",{"data-testid":"ms-composition-results"});
+    function clearComposition() { compositionResults.replaceChildren(); compositionStatus.textContent = "设置已变更，请重新预览报告规则。"; }
+    function presetChanged() {
+      ruleSI.value = rulePreset.value === "lab" ? "75" : "";
+      ruleTop.value = rulePreset.value === "lab" ? "50" : ""; ruleArea.value = "";
+      [ruleSI,ruleTop,ruleArea].forEach(function (c) { c.disabled = rulePreset.value !== "custom"; });
+      clearComposition();
+    }
+    rulePreset.addEventListener("change",presetChanged); presetChanged();
+    [ruleSI,ruleTop,ruleArea,percentBasis,missingSI,compositionBasis,compositionCondition,compositionUnit].forEach(function (c) { c.addEventListener("input",clearComposition); });
+    function reportRule() {
+      function optional(c, name, max, integer) {
+        if (c.value === "") return null;
+        var v = Number(c.value);
+        if (!Number.isFinite(v) || v < (integer ? 1 : 0) || (max != null && v > max) || (integer && !Number.isInteger(v))) throw new Error(name + "数值无效");
+        return v;
+      }
+      var si = optional(ruleSI,"最低 SI",100), top = optional(ruleTop,"前 N 个峰",null,true), area = optional(ruleArea,"最低面积 %",100);
+      var label = rulePreset.value === "lab" ? "课题组惯例：SI≥75 且按面积前 50" : rulePreset.value === "none" ? "不过滤" :
+        "自定义：" + [si == null ? null : "SI≥" + si,top == null ? null : "按面积前 " + top,area == null ? null : "面积≥" + area + "%"].filter(Boolean).join("；");
+      return {min_similarity:si,similarity_scale:"0-100",top_n_by_area:top,min_area_pct:area,percent_basis:percentBasis.value,rule_label:label,on_missing_similarity:missingSI.value};
+    }
+    var reasonLabels = {similarity_below:"SI 低于阈值",missing_similarity:"缺少 SI",outside_top_n:"不在面积前 N",below_min_area_pct:"面积 % 低于阈值"};
+    async function compose() {
+      compositionResults.replaceChildren();
+      try {
+        var run = currentReference();
+        if (!run) throw new Error("请先导入并选择当前运行的参考峰表");
+        if (compositionCondition.value === "" || !Number.isFinite(Number(compositionCondition.value))) throw new Error("请填写当前运行的数值条件；不会从文件名猜测实验条件");
+        var rule = reportRule(), missing = rule.min_similarity != null ? run.peaks.filter(function (p) { return p.similarity == null; }) : [];
+        if (compositionBasis.value === "area_pct_reported" && run.peaks.some(function (p) { return p.area_pct == null; })) throw new Error("参考表的报告面积 % 含空值，不能把空值当作 0 插图；请选择按全部积分峰面积计算 %，或补齐报告值。");
+        if (missing.length && missingSI.value === "error") throw new Error("所选工作表有 " + missing.length + " 个峰缺少 SI（相似度）；当前行为为阻止计算。请补充 SI，或明确选择缺列时跳过 SI 规则（不表示 SI 合格）。未应用报告规则。");
+        var label = run.run_label || run.sheet;
+        compositionStatus.textContent = "正在计算报告规则与排除明细…";
+        var r, legacyNote = "";
+        var body = {runs:[{run_label:label,condition:Number(compositionCondition.value),condition_unit:compositionUnit.value,peaks:run.peaks,similarity_column:run.similarity_column,similarity_scale:run.similarity_scale,similarity_scale_ambiguous:run.similarity_scale_ambiguous,possible_duplicates:run.possible_duplicates||[]}],parameters:{basis:compositionBasis.value,unassigned_label:"未归类",report_rule:rule}};
+        var legacyAllowed = rulePreset.value === "none" && percentBasis.value === "of_total" && compositionBasis.value === "area_pct_computed";
+        try {
+          r = await post("gcms/composition",body);
+        } catch (e) {
+          if (!legacyAllowed || e.status !== 400 || !/report_rule|组成参数只支持/.test(e.message)) throw new Error("报告规则未应用：当前服务拒绝此请求（可能尚不支持 report_rule）。" + e.message);
+          delete body.parameters.report_rule;
+          r = await post("gcms/composition",body);
+        }
+        var echo = r.report_rule;
+        // Phase-2 compatibility is limited to the explicit, mathematically unchanged no-filter case.
+        if (!echo && legacyAllowed) {
+          var totalArea = run.peaks.reduce(function (sum,p) { return sum + (p.area || 0); },0);
+          if (!(totalArea > 0)) throw new Error("全部积分峰总面积为零，不能计算组成百分比。");
+          legacyNote = "当前服务不支持 report_rule；仅按所选「不过滤」计算，未启用筛选。";
+          r.report_rule = rule; r.excluded_peaks = []; r.kept_share_of_total = {}; r.kept_share_of_total[label] = 100;
+          r.figure_notes = [legacyNote,"报告规则：不过滤；百分比口径：占全部积分峰面积",label + "：保留峰占全部积分峰面积 100%","面积 % 不等于质量分数或浓度；未应用响应因子"];
+          r.summary = Object.assign({},r.summary,{ui_compatibility:legacyNote,report_rule:rule,figure_notes:r.figure_notes});
+          echo = rule;
+        }
+        if (!echo || Object.keys(rule).some(function (k) { return echo[k] !== rule[k]; }) || !Array.isArray(r.excluded_peaks) || !r.kept_share_of_total || !Number.isFinite(r.kept_share_of_total[label]) || !Array.isArray(r.figure_notes) || !r.figure_notes.length) {
+          throw new Error("报告规则未应用：当前服务未回显 report_rule 或缺少排除明细、保留占比、图注；可能忽略了规则，请更新服务后重试。未插图。");
+        }
+        compositionStatus.textContent = legacyNote + rule.rule_label + "；" + percentBasis.selectedOptions[0].textContent + "；面积 % ≠ 质量分数或浓度。" + r.figure_notes.filter(function (note) { return /未验证|缺少|跳过/.test(note); }).join("；");
+        Object.keys(r.kept_share_of_total).forEach(function (label) { compositionResults.appendChild(node("p",{text:label + " · 保留峰占全部积分峰面积：" + fmt(r.kept_share_of_total[label]) + "%"})); });
+        var excluded = node("table"), head = node("tr");
+        ["运行","原表行","RT / min","候选名称","面积 %（全部积分峰）","排除原因"].forEach(function (v) { head.appendChild(node("th",{text:v})); }); excluded.appendChild(head);
+        r.excluded_peaks.forEach(function (p) {
+          var tr = node("tr"); [p.run_label,p.row,fmt(p.rt_min),p.name||"—",fmt(p.area_pct),(p.reasons||[]).map(function (v) { return reasonLabels[v] || v; }).join("；")].forEach(function (v) { tr.appendChild(node("td",{text:v})); }); excluded.appendChild(tr);
+        });
+        compositionResults.append(node("p",{text:"已排除 " + r.excluded_peaks.length + " 个峰"}),node("div",{className:"ms-table-scroll","data-testid":"ms-exclusions"},[excluded]),
+          node("p",{text:r.figure_notes.join("；")}),node("details",{},[node("summary",{text:"组成计算告警与记录"}),node("pre",{text:JSON.stringify({warnings:r.warnings,summary:r.summary},null,2)})]));
+        return {result:r,run:run};
+      } catch (e) { compositionStatus.textContent = e.message; throw e; }
+    }
+    compositionSection.append(node("div",{className:"ms-params"},[
+      field("报告规则预设",rulePreset),field("最低相似度 SI / 0–100（空为不限）",ruleSI),field("按面积保留前 N 个（空为不限）",ruleTop),field("最低面积 %（空为不限）",ruleArea),
+      field("筛选后的百分比分母",percentBasis),field("启用 SI 筛选但缺少 SI 时",missingSI),field("输入面积口径",compositionBasis),field("运行条件（数值，用户填写）",compositionCondition),field("条件单位（如 °C）",compositionUnit)]),
+      node("p",{text:"课题组惯例须主动选择；不会把用户导出候选或引擎检索得分当作缺失的 SI。顺序：SI → 最低面积 % → 按面积前 N（同面积按 RT）→ 百分比口径 → 类别求和 → 可选小类合并。"}),
+      button("预览报告规则与排除明细","composition-preview",compose),button("插入当前运行类别组成图", "composition-insert", async function () {
+        var data = await compose(), r = data.result, run = data.run, label = run.run_label || run.sheet;
+        var el = chartElement(r.chart_rows,["Run","Category","Value"],{x:"Run",group:"Category",y:"Value"},template("tpl-gcms-class-composition","tpl-bar-stacked"),label + " · 类别面积组成（" + SOURCE + "）",info,
+          {x_label:"实验条件（" + compositionUnit.value + "）",y_label:"Area (%) ≠ mass / concentration",normalize:"none",offset_each_series:null,peak_annotations:[],report_rule:r.report_rule,rule_label:r.report_rule.rule_label,figure_notes:r.figure_notes});
+        el.chart.data.source_info.ms_workbench.reference = {source_label:SOURCE,workbook:state.reference.workbook,sheet:run.sheet,basis:compositionBasis.value};
+        Object.assign(el.chart.data.source_info.ms_workbench,{report_rule:r.report_rule,rule_label:r.report_rule.rule_label,figure_notes:r.figure_notes,kept_share_of_total:r.kept_share_of_total,excluded_peaks:r.excluded_peaks});
+        el.chart.data.source_info.ms_figure = {report_rule:r.report_rule,rule_label:r.report_rule.rule_label,figure_notes:r.figure_notes,caption:r.report_rule.rule_label,kept_share_of_total:r.kept_share_of_total};
+        el.chart.data.source_info.ms_summary = {source_summary:r.summary};
+        await insertCharts([el],docId,[r.summary]); status.textContent = "已插入当前运行类别组成；" + r.report_rule.rule_label + "；" + percentBasis.selectedOptions[0].textContent + "；面积 % ≠ 质量分数或浓度。";
+      }),compositionStatus,compositionResults);
     insertSection.append(button("选择已打开的 GC-MS 运行", "overlay-runs-load", async function () {
       var runs = await openRuns(); overlayRuns.replaceChildren();
       runs.forEach(function (run,i) {
@@ -359,16 +468,18 @@
       for (var row of chosen) {
         var r = await post("gcms/chromatogram", {sha256:row.msRun.ms_store.sha256,confirmed:true,parameters:{kind:"tic",baseline_method:"none",smooth_window:0,max_points:10000}});
         if (r.chart.decimated) throw new Error("运行 " + row.msLabel.value + " 超过完整输出上限；未插图");
-        r.chart.rows.forEach(function (p) { rows.push([p[0],p[1],row.msLabel.value.trim()]); }); summaries.push(r.summary);
+        var max = r.chart.rows.reduce(function (m,p) { return Math.max(m,p[1]); },0) || 1;
+        r.chart.rows.forEach(function (p) { rows.push([p[0],p[1]/max,row.msLabel.value.trim()]); }); summaries.push(r.summary);
       }
       var el = chartElement(rows,["RT","Intensity","Run"],{x:"RT",y:"Intensity",group:"Run"},template("tpl-gcms-tic-overlay","tpl-xrd-stack"),"GC-MS TIC 多运行叠图",info,
         {x_label:"Retention time (min)",y_label:"Relative TIC + offset",normalize:"max_to_unity",offset_each_series:1.2,peak_annotations:[]});
       el.chart.data.source_info.ms_workbench.runs = chosen.map(function (row) { return {sha256:row.msRun.ms_store.sha256,label:row.msLabel.value.trim()}; });
+      el.chart.data.source_info.ms_workbench.data_transformation = "每运行 TIC 除以本运行最大值；完整点数，原信号保留在扫描缓存";
       await insertCharts([el],docId,summaries); status.textContent = "已插入完整 TIC 叠图；每条归一化到 1，垂直间距 1.2 为经验显示默认值。";
     }));
     function intensityUnit() { return info.acquisition && info.acquisition.intensity_unit || "输入强度单位"; }
     function relative(points) { var max = points.reduce(function (m,p) { return Math.max(m,p[1]); },0) || 1; return points.map(function (p) { return [p[0],p[1]/max*100]; }); }
-    function topLabels(points) { return points.slice().sort(function (a,b) { return b[1]-a[1]; }).slice(0,Math.max(0,Math.min(50,Number(topN.value)||0))).map(function (p) { return {x:p[0],y:p[1],label:fmt(p[0])}; }); }
+    function topLabels(points) { return points.slice().sort(function (a,b) { return b[1]-a[1]; }).slice(0,Math.max(0,Math.min(20,Number(topN.value)||0))).map(function (p) { return {x:p[0],y:p[1],label:fmt(p[0])}; }); }
     topN.addEventListener("input", drawSpectrum);
   function drawSpectrum() {
       if (!state.spectrum) return;
@@ -393,23 +504,58 @@
       }, 1));
       return function (v) { return Number(v).toFixed(decimals); };
     }
-    function renderPeaks() {
-      var t = node("table"), header = node("tr");
-      ["标注","RT / min","面积 / 强度·min","面积 %","峰高","S/N","FWHM / min","拖尾因子","告警","Name / 化学名","化学式","类别","ΔRT / min（参考−引擎）"].forEach(function (v) { header.appendChild(node("th", {text:v})); }); t.appendChild(header);
-      var refs = state.reference && state.reference.runs[Number(sheet.value)];
+    function currentReference() { return state.reference && state.reference.runs[Number(sheet.value)]; }
+    function linkedReferences() {
+      var refs = currentReference();
       var associates = {};
       if (refs && state.next == null) refs.peaks.forEach(function (ref) {
         if (ref.rt_min == null || !state.peaks.length) return;
         var nearest = state.peaks.reduce(function (a,b) { return Math.abs(b.rt_min-ref.rt_min) < Math.abs(a.rt_min-ref.rt_min) ? b : a; });
         (associates[nearest.id] || (associates[nearest.id] = [])).push(ref);
       });
-      var total = state.peaks.reduce(function (s,p) { return s + p.area; },0), complete = state.next == null;
+      return associates;
+    }
+    function duplicateNote(ref, run) {
+      var others = (run && run.possible_duplicates || []).filter(function (pair) { return pair.row_a === ref.row || pair.row_b === ref.row; })
+        .map(function (pair) { return pair.row_a === ref.row ? pair.row_b : pair.row_a; });
+      // Older imports provide only warning text; use its explicit source row numbers.
+      if (!others.length) (run && run.warnings || []).filter(function (w) { return /可能重复\/重叠积分/.test(w); }).forEach(function (w) {
+        var rows = Array.from(w.matchAll(/第\s*(\d+)\s*行/g)).map(function (m) { return Number(m[1]); });
+        if (rows.includes(ref.row)) others = others.concat(rows.filter(function (r) { return r !== ref.row; }));
+      });
+      return others.length ? "原表行 " + ref.row + " ↔ " + Array.from(new Set(others)).join("、") + "：可能重复/重叠积分（均保留）" : "";
+    }
+    function engineAreaPct(p) {
+      var total = state.peaks.reduce(function (s,p) { return s + p.area; },0);
+      return p.area_pct != null ? p.area_pct : p.area_percent != null ? p.area_percent : state.next == null && total > 0 ? p.area/total*100 : null;
+    }
+    function exportLinkedCsv() {
+      var run = currentReference();
+      if (!run || !state.peaks.length || state.next != null) throw new Error("请导入参考峰表并加载全部引擎峰后导出关联 CSV");
+      var associates = linkedReferences();
+      var rows = [["引擎来源文件","引擎峰ID","引擎RT_min","引擎面积_输入强度乘min","引擎面积_pct","引擎峰高","引擎S_N","引擎FWHM_min","引擎拖尾因子","引擎告警",
+        "参考来源","参考工作簿","参考工作表","参考原表行","参考RT_min","参考峰面积_原文件单位","参考面积_pct_文件原值","参考面积_pct_按全部峰计算","参考Name_候选","参考化学名","参考化学式","参考类别","参考SI_原文件尺度","参考SI列名","参考SI尺度","关联deltaRT_min_参考减引擎","参考重复积分提示"]];
+      state.peaks.forEach(function (p) {
+        (associates[p.id] && associates[p.id].length ? associates[p.id] : [null]).forEach(function (r) {
+          rows.push([info.file_name,p.id,p.rt_min,p.area,engineAreaPct(p),p.height,p.snr,p.fwhm_min,p.tailing_usp,(p.warnings||[]).join("；"),
+            r ? SOURCE : "",r ? state.reference.workbook.file_name : "",r ? run.sheet : "",r && r.row,r && r.rt_min,r && r.area,r && r.area_pct,r && r.area_pct_computed,
+            r && r.name,r && r.name_zh,r && r.formula,r && r.category,r && r.similarity,r ? run.similarity_column : "",r ? run.similarity_scale : "",r ? r.rt_min-p.rt_min : null,r ? duplicateNote(r,run) : ""]);
+        });
+      });
+      var csv = "\ufeff" + rows.map(function (row) { return row.map(function (v) { return '"' + String(v == null ? "" : v).replace(/"/g,'""') + '"'; }).join(","); }).join("\r\n");
+      var url = URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+      var a = node("a",{href:url,download:info.file_name.replace(/\.[^.]+$/,"") + "-linked-peaks.csv"});
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); },1000);
+      status.textContent = "已导出关联峰表 CSV；引擎与参考来源分列，多条参考匹配同一峰时重复列出引擎值，不可直接重复求和。";
+    }
+    function renderPeaks() {
+      var t = node("table"), header = node("tr");
+      ["标注","引擎 RT / min","引擎面积 / 强度·min","引擎面积 %","参考 Name（候选）","参考化学名","参考类别","参考 SI（原尺度）","ΔRT / min（参考−引擎）","参考重复积分提示","引擎峰高","引擎 S/N","参考化学式","FWHM / min","拖尾因子","引擎告警"].forEach(function (v) { header.appendChild(node("th", {text:v})); }); t.appendChild(header);
+      var refs = currentReference(), associates = linkedReferences();
+      var complete = state.next == null;
       var common = state.peaks.length ? (state.peaks[0].warnings || []).filter(function (warning) {
         return state.peaks.every(function (peak) { return (peak.warnings || []).indexOf(warning) >= 0; });
       }) : [];
-      (refs && Array.isArray(refs.warnings) ? refs.warnings : []).forEach(function (warning) {
-        if (common.indexOf(warning) < 0) common.push(warning);
-      });
       commonPeakWarnings.hidden = !common.length;
       commonPeakWarnings.textContent = common.length ? "所有已加载峰的共同告警：" + common.join("；") : "";
       state.peaks.forEach(function (p) {
@@ -418,12 +564,18 @@
         var row = node("tr", {"data-peak-id":p.id, "aria-selected":state.selected && state.selected.id === p.id ? "true" : "false"},[node("td",{},[mark]),node("td",{},[choose])]);
         var references = associates[p.id] || [];
         var specificWarnings = (p.warnings || []).filter(function (warning) { return common.indexOf(warning) < 0; });
-        var values = [fmt(p.area),p.area_pct != null ? fmt(p.area_pct) : p.area_percent != null ? fmt(p.area_percent) : complete && total > 0 ? fmt(p.area/total*100) : "待全部分页加载",fmt(p.height),fmt(p.snr),fmt(p.fwhm_min),fmt(p.tailing_usp),specificWarnings.join("；"),
-          references.map(function (r) { return [r.name,r.name_zh].filter(Boolean).join(" / "); }).join("；"),references.map(function (r) { return r.formula||"—"; }).join("；"),references.map(function (r) { return r.category||"—"; }).join("；"),references.map(function (r) { return fmt(r.rt_min-p.rt_min); }).join("；")];
-        values.forEach(function (v) { row.appendChild(node("td",{text:v})); }); t.appendChild(row);
+        function annotations(key) { return references.map(function (r) { return r[key] == null || r[key] === "" ? "—" : r[key]; }).join("\n"); }
+        var values = [fmt(p.area),engineAreaPct(p) == null ? "待全部分页加载" : fmt(engineAreaPct(p)),annotations("name"),annotations("name_zh"),annotations("category"),annotations("similarity"),
+          references.map(function (r) { return fmt(r.rt_min-p.rt_min); }).join("\n"),references.map(function (r) { return duplicateNote(r,refs); }).filter(Boolean).join("\n"),
+          fmt(p.height),fmt(p.snr),annotations("formula"),fmt(p.fwhm_min),fmt(p.tailing_usp),specificWarnings.join("；")];
+        values.forEach(function (v,i) { row.appendChild(node("td",{text:v,className:i === 7 && v ? "ms-duplicate" : ""})); }); t.appendChild(row);
       });
       table.replaceChildren(t); more.hidden = state.next == null;
       areaNote.textContent = "面积单位：输入强度×min；面积 % ≠ 质量分数或浓度（未校正响应因子）。" + (complete ? " 本次检测峰面积归一化。" : " 峰表尚有分页，加载完成后计算全局面积 % 并关联最近 RT 的参考行。") + (state.noiseDefinition || "");
+      if (refs) {
+        refNote.textContent = SOURCE + "；当前工作表 " + refs.sheet + "，" + refs.peaks.length + " 行。SI 列：" + (refs.similarity_column || "未提供（缺失不等于 0）") + "。仅最近 RT 关联，无隐含容差，不代表同一化合物。";
+        refDetails.textContent = JSON.stringify({summary:state.reference.summary,skipped_sheets:state.reference.skipped_sheets,warnings:refs.warnings,possible_duplicates:refs.possible_duplicates},null,2);
+      }
     }
     async function detect(offset) {
       if (offset === 0) {
