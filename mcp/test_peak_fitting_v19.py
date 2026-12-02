@@ -91,6 +91,71 @@ process.stdout.write(JSON.stringify(FigAI.templatePeakProposal(t,t.window_eV,
 
 
 class InformationTests(unittest.TestCase):
+    def test_fixed_anchor_shares_free_centers_with_component_exceptions(self):
+        from test_peak_fitting import _pv
+        x = np.linspace(-2, 8, 201)
+        components = [_component('anchor', 0, .7, 50, 0),
+                      _component('carbonate', 3, .7, 25, 0, .8),
+                      _component('k', 6, .7, 15, 0, .8)]
+        components[1]['label'] = 'carbonate label'
+        components[0]['center'] = {'value': 0, 'bounds': [0, 0], 'fixed': True}
+        for c in components:
+            c['shape'] = 'gaussian'
+            c['fwhm']['fixed'] = True
+        spec = {'background': 'none', 'components': components}
+        datasets = [{'id': str(i), 'x': x,
+                     'y': _pv(x, 0, .7, 50, 0) + _pv(x, 3 + .5*i, .7, 25, 0) +
+                          _pv(x, 6 - .3*i, .7, 15, 0)} for i in range(2)]
+        for exception in ([], ['carbonate'], ['carbonate label'], ['carbonate', 'k']):
+            with self.subTest(exception=exception):
+                result = fit_peaks_global(datasets, spec, {'offset_exceptions': exception})
+                a, b = [r['components'] for r in result['results'].values()]
+                expected = ['carbonate', 'k'] if len(exception) == 2 else ['carbonate'] if exception else []
+                self.assertEqual(result['shared']['offset_exceptions'], expected)
+                self.assertEqual(result['shared']['settings']['offset_exceptions'], expected)
+                self.assertEqual(result['quality']['n_free'], 8 + len(expected))
+                for index, key in ((1, 'carbonate'), (2, 'k')):
+                    if key in expected:
+                        self.assertGreater(abs(a[index]['center'] - b[index]['center']), .2)
+                        self.assertNotIn('offset', result['shared']['parameters'][key])
+                        self.assertIn(key, result['shared']['independent_offsets'])
+                    else:
+                        self.assertAlmostEqual(a[index]['center'], b[index]['center'], places=10)
+                        self.assertIn(key, result['shared']['shared_offsets'])
+
+    def test_offset_exception_applies_to_relation_tolerance_and_doublet_reference(self):
+        from test_peak_fitting import _pv
+        x = np.linspace(-2, 8, 201)
+        components = [_component('a', 0, .6, 50, 0), _component('b', 3, .6, 25, 0, .8),
+                      _component('satellite', 6, .6, 15, 0, .8)]
+        components[0]['center'] = {'value': 0, 'bounds': [0, 0], 'fixed': True}
+        for c in components:
+            c['shape'] = 'gaussian'
+            c['fwhm']['fixed'] = True
+        spec = {'background': 'none', 'components': components, 'constraints': [
+            {'type': 'relation', 'component': 'b', 'reference': 'a', 'parameter': 'center',
+             'op': '+', 'value': 3, 'tolerance': .8},
+            {'type': 'center_offset', 'component': 'satellite', 'reference': 'b', 'offset_eV': 3}]}
+        datasets = [{'id': str(i), 'x': x, 'y': _pv(x, 0, .6, 50, 0) +
+                     _pv(x, 3+.5*i, .6, 25, 0) + _pv(x, 6+.5*i, .6, 15, 0)} for i in range(2)]
+        shared = fit_peaks_global(datasets, spec)
+        independent = fit_peaks_global(datasets, spec, {'offset_exceptions': ['b']})
+        self.assertEqual(shared['shared']['shared_offsets'], ['b', 'satellite'])
+        self.assertEqual(independent['shared']['independent_offsets'], ['b', 'satellite'])
+        self.assertEqual(independent['quality']['n_free'], shared['quality']['n_free'] + 1)
+        a, b = independent['results'].values()
+        self.assertAlmostEqual(b['components'][1]['center'] - a['components'][1]['center'], .5, places=5)
+        for result in independent['results'].values():
+            self.assertAlmostEqual(result['components'][2]['center'] - result['components'][1]['center'], 3)
+
+    def test_offset_exceptions_validate_component_names(self):
+        x = np.linspace(-2, 2, 41)
+        spec = {'background': 'none', 'components': [_component('a', 0, 1, 10, 0)]}
+        for invalid in ('a', None, [True], ['unknown']):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'offset_exceptions'):
+                fit_peaks_global([{'id': 's', 'x': x, 'y': np.ones(len(x))}], spec,
+                                 {'offset_exceptions': invalid})
+
     def test_mc_adapts_budget_to_point_work_and_converges_above_200(self):
         from fitting.peaks import _solve, _mc_budget
         x = np.linspace(-3, 3, 61)

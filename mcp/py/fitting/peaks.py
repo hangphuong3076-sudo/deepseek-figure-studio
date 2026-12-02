@@ -416,6 +416,7 @@ def _fit_problem(x, y, spec, *, joint=False):
             first, second, _, _ = area_rules[area_index]
             area_rules[area_index] = (first, second, value, ratio_index)
     delta_indices = []
+    offset_components = {}
     for first, second, delta, tol in delta_rules:
         if tol:
             delta_indices.append(len(free))
@@ -424,6 +425,7 @@ def _fit_problem(x, y, spec, *, joint=False):
             initial_delta = min(delta + tol, max(delta - tol, initial_delta))
             free.append(("__delta_%d" % len(delta_indices), "center", initial_delta,
                          (delta - tol, delta + tol)))
+            offset_components[free[-1][0]] = second
         else:
             delta_indices.append(None)
     initial = np.array([item[2] for item in free], dtype=float)
@@ -707,6 +709,7 @@ def _fit_problem(x, y, spec, *, joint=False):
             "mc_jacobian": vectorized_jacobian if mc_vectorizable else "2-point",
             "residual_batch": residual_batch if mc_vectorizable else None,
             "finish": finish, "expand": expand, "components": components,
+            "offset_components": offset_components, "center_rules": delta_rules,
             "free": free, "xs": xs, "ys": ys}
 
 
@@ -828,15 +831,23 @@ def fit_peaks(x, y, spec):
 
 
 def fit_peaks_global(datasets, spec, shared=None):
-    """Joint least squares; each dataset may override spec for optional components."""
+    """Joint least squares; each dataset may override spec for optional components.
+
+    shared.offset_exceptions accepts component ids or labels and only releases
+    cross-dataset center sharing; local constraints and bounds remain in force.
+    """
     if not isinstance(datasets, list) or not datasets:
         raise ValueError("datasets 必须是非空数组")
-    settings = {"share_fwhm": True, "share_shape": True, "share_offsets": True}
+    settings = {"share_fwhm": True, "share_shape": True, "share_offsets": True,
+                "offset_exceptions": []}
     if shared is not None:
         if (not isinstance(shared, dict) or set(shared) - set(settings) or
-                any(not isinstance(v, bool) for v in shared.values())):
-            raise ValueError("shared 仅支持 share_fwhm/share_shape/share_offsets 布尔值")
+                any(not isinstance(v, bool) for k, v in shared.items() if k != "offset_exceptions")):
+            raise ValueError("shared 仅支持 share_fwhm/share_shape/share_offsets 布尔值及 offset_exceptions 数组")
         settings.update(shared)
+    if (not isinstance(settings["offset_exceptions"], list) or
+            any(not isinstance(v, str) or not v for v in settings["offset_exceptions"])):
+        raise ValueError("offset_exceptions 必须是组分 id 或标签的字符串数组")
     count, seed, time_limit = _mc_settings(spec)
     ids, problems = [], []
     for data in datasets:
@@ -849,23 +860,35 @@ def fit_peaks_global(datasets, spec, shared=None):
         if not isinstance(local_spec, dict):
             raise ValueError("dataset spec 必须是对象")
         problems.append(_fit_problem(data.get("x"), data.get("y"), local_spec, joint=True))
+    labels = {c["id"]: c["label"] for p in problems for c in p["components"]}
+    exceptions = set()
+    for name in settings["offset_exceptions"]:
+        matches = [key for key, label in labels.items() if name in (key, label)]
+        if not matches:
+            raise ValueError("offset_exceptions 指向无效组分: " + name)
+        exceptions.update(matches)
+    settings["offset_exceptions"] = [key for key in labels if key in exceptions]
     initial, lower, upper, mappings, owners = [], [], [], [], {}
     anchor = problems[0]["components"][0]["id"]
     first_free = {(key, param): i for i, (key, param, *_rest) in enumerate(problems[0]["free"])}
     can_shift = (anchor, "center") in first_free
+    offset_mappings = {}
     for dataset_index, problem in enumerate(problems):
         mapping = []
         local_anchor = None
         for key, param, value, bounds in problem["free"]:
+            offset_key = problem["offset_components"].get(key, key)
+            share_offset = settings["share_offsets"] and offset_key not in exceptions
             share = ((settings["share_fwhm"] and param in ("fwhm", "fwhm_low", "fwhm_high")) or
-                     (settings["share_shape"] and param in ("eta", *_LA_DEFAULTS)) or
-                     (settings["share_offsets"] and key.startswith("__delta_")))
-            if dataset_index and share and (key, param) in first_free:
+                     (settings["share_shape"] and param in ("eta", *_LA_DEFAULTS)))
+            if share_offset and key.startswith("__delta_") and offset_key in offset_mappings:
+                mapping.append(dict(offset_mappings[offset_key]))
+            elif dataset_index and share and (key, param) in first_free:
                 mapping.append(dict(mappings[0][first_free[(key, param)]]))
-            elif (dataset_index and settings["share_offsets"] and can_shift and
+            elif (dataset_index and share_offset and
                   param == "center" and not key.startswith("__") and (key, param) in first_free):
                 # Local center = shared center + this spectrum's anchor shift.
-                if local_anchor is None:
+                if can_shift and local_anchor is None:
                     local_anchor = len(initial)
                     initial.append(0.0)
                     anchor_cfg = problem["components"][0]["params"]["center"]
@@ -874,13 +897,16 @@ def fit_peaks_global(datasets, spec, shared=None):
                     upper.append(anchor_cfg["bounds"][1] - anchor_value)
                     owners[local_anchor] = ids[dataset_index] + ".shift"
                 coefficients = dict(mappings[0][first_free[(key, param)]])
-                coefficients[local_anchor] = 1.0
+                if can_shift:
+                    coefficients[local_anchor] = 1.0
                 mapping.append(coefficients)
             else:
                 index = len(initial)
                 mapping.append({index: 1.0})
                 initial.append(value); lower.append(bounds[0]); upper.append(bounds[1])
                 owners[index] = ids[dataset_index] + "." + key + "." + param
+            if share_offset and key.startswith("__delta_"):
+                offset_mappings.setdefault(offset_key, mapping[-1])
         mappings.append(mapping)
     matrices = []
     for mapping in mappings:
@@ -926,6 +952,26 @@ def fit_peaks_global(datasets, spec, shared=None):
                                              *(status or (nfev, converged, message)), local_cov)
         return results
     results = finish(q)
+    # Classify derived centers too: a fixed doublet splitting follows its reference.
+    shared_offsets, independent_offsets = [], []
+    for key in labels:
+        if key == anchor:
+            continue
+        present = [p for p in problems if key in {c["id"] for c in p["components"]}]
+        def offset_is_shared(component, problem):
+            if not settings["share_offsets"] or component in exceptions:
+                return False
+            if component == anchor:
+                return True
+            for first, second, delta, tolerance in problem["center_rules"]:
+                if second == component:
+                    return offset_is_shared(first, problem)
+            return (component, "center") in first_free or (
+                not can_shift and next(c for c in problem["components"]
+                                       if c["id"] == component)["params"]["center"]["fixed"])
+        target = shared_offsets if len(present) > 1 and all(
+            offset_is_shared(key, p) for p in present) else independent_offsets
+        target.append(key)
     shared_values = {}
     for index, owner in owners.items():
         shared_values[owner] = {"value": float(q[index]), "error":
@@ -937,7 +983,7 @@ def fit_peaks_global(datasets, spec, shared=None):
         parameters[key] = {name: value for name, value in params.items()
             if (settings["share_fwhm"] and name in ("fwhm", "fwhm_low", "fwhm_high")) or
                (settings["share_shape"] and name in ("eta", *_LA_DEFAULTS))}
-        if settings["share_offsets"]:
+        if settings["share_offsets"] and (key == anchor or key in shared_offsets):
             parameters[key]["offset"] = params["center"] - values[anchor]["center"]
     parameter_errors = {}
     for key in parameters:
@@ -975,6 +1021,9 @@ def fit_peaks_global(datasets, spec, shared=None):
             "correlations": [dict(pair, dataset=id_) for id_, result in results.items()
                              for pair in result["correlations"]],
             "shared": {"settings": settings, "parameters": parameters,
+            "anchor": anchor, "component_labels": labels,
+            "shared_offsets": shared_offsets, "independent_offsets": independent_offsets,
+            "offset_exceptions": settings["offset_exceptions"],
             "errors": parameter_errors,
             "variables": shared_values}, "quality": {
         "r_squared": 1 - float(residuals @ residuals) / ss_total if ss_total else 1.0,

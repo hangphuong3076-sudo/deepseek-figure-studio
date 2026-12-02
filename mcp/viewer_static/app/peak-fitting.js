@@ -210,12 +210,20 @@
       var delta = Number(correction.shift || 0).toFixed(4);
       var target = correction.target_eV == null ? "—" : Number(correction.target_eV).toFixed(4) + " eV";
       var shared = spec.fit_mode === "global" ? JSON.stringify(spec.shared) : "off / 关闭";
+      var positions = "";
+      if (spec.fit_mode === "global" && spec.shared_result) {
+        var sharing = spec.shared_result, labels = sharing.component_labels || {};
+        function names(keys) { return (keys || []).map(function (id) { return labels[id] || id; }).join("、") || "无"; }
+        positions = "。峰位共享：" + names(sharing.shared_offsets) +
+          "；逐样品独立：" + names(sharing.independent_offsets) +
+          "（相对首峰；保留样品内约束与绝对边界）";
+      }
       return (entry.chartEl.name || entry.chartEl.id) + " · " + entry.region + "\n" +
         "中文方法：使用 " + software.name + " " + software.version + "（peak engine " + result.engine_version +
         "）分析 XPS；荷电校正基准 " + reference + "，目标 " + target + "，Δ=" + delta +
         " eV。背景为 " + background + "（端点平均 " + (spec.endpoint_points || 5) +
         " 点）；峰形及标定：" + shapes + "。约束：" + constraints + "。联合拟合设置：" + shared +
-        "。误差方法：" + errorMethod + "。\n" +
+        positions + "。误差方法：" + errorMethod + "。\n" +
         "English methods: XPS spectra were analyzed with " + software.name + " " + software.version +
         " (peak engine " + result.engine_version + "). Charge reference: " + reference + ", target " + target +
         ", Δ=" + delta + " eV. Background: " + background + " (" + (spec.endpoint_points || 5) +
@@ -2494,7 +2502,7 @@
         ]
       });
     }
-    function requestGlobalItems(selected, currentItem) {
+    function requestGlobalItems(selected, currentItem, offsetExceptions) {
       var items = [currentItem].concat(selected.map(function (selectedItem) {
         var el = selectedItem.el, data = chartData(el.chart), spec = batchTargetSpec(el, currentItem.spec);
         spec.charge_correction = batchCorrection(el, data, spec);
@@ -2503,6 +2511,7 @@
         }), region: region };
       }));
       var shared = { share_fwhm: true, share_shape: true, share_offsets: true };
+      if (offsetExceptions.length) shared.offset_exceptions = offsetExceptions;
       var engineSpec = JSON.parse(JSON.stringify(currentItem.spec));
       engineSpec.charge_correction = null;
       return fetch("/api/fit/peaks-global", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -2556,6 +2565,16 @@
         "data-testid": "peak-fit-batch-select" }, checks.map(function (item) { return item.row; }));
       var jointOn = node("input", { type: "checkbox", "data-testid": "peak-fit-batch-global" });
       body.appendChild(field("联合拟合（共享半峰宽/峰形/峰间距）", jointOn));
+      var offsetChecks = components.map(function (component) {
+        var input = node("input", { type: "checkbox", disabled: true,
+          "data-testid": "peak-fit-offset-exception-" + component.id });
+        body.appendChild(field(component.label + "：峰位逐样品独立", input));
+        return { id: component.id, input: input };
+      });
+      body.appendChild(node("p", { text: "峰位独立仅解除跨样品共享，保留样品内约束与绝对边界。" }));
+      jointOn.addEventListener("change", function () {
+        offsetChecks.forEach(function (item) { item.input.disabled = !jointOn.checked; });
+      });
       global.Ui.modal({
         title: "套用到其他图表", className: "ui-modal-wide peak-fit-modal",
         body: body, actions: [
@@ -2576,7 +2595,8 @@
                 currentSpec.charge_correction.apply_to_siblings = false;
               }
               currentItem.result.quality = currentItem.result.quality || fitQuality(currentItem.result);
-              var pending = (jointOn.checked ? requestGlobalItems(selected, currentItem) : selected.reduce(function (chain, selectedItem) {
+              var pending = (jointOn.checked ? requestGlobalItems(selected, currentItem,
+                offsetChecks.filter(function (item) { return item.input.checked; }).map(function (item) { return item.id; })) : selected.reduce(function (chain, selectedItem) {
                 return chain.then(function (items) {
                   var targetEl = selectedItem.el, targetData = chartData(targetEl.chart);
                   var targetSpec = batchTargetSpec(targetEl, currentSpec);

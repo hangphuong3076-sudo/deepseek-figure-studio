@@ -2170,7 +2170,10 @@ class WizardUITest(unittest.TestCase):
     def test_40_peak_fit_global_batch_and_mc_are_saved_and_undoable(self):
         self._check_peak_fit_batch(True)
 
-    def _check_peak_fit_batch(self, global_fit):
+    def test_56_peak_fit_offset_exception_saved_in_metadata_and_methods(self):
+        self._check_peak_fit_batch(True, offset_exception=True)
+
+    def _check_peak_fit_batch(self, global_fit, offset_exception=False):
         page = self.open_page(1100, 800)
         try:
             self.open_wizard(page)
@@ -2236,7 +2239,18 @@ class WizardUITest(unittest.TestCase):
             batch.click()
             joint = page.locator('[data-testid="peak-fit-batch-global"]')
             self.assertFalse(joint.is_checked())
+            offset_checks = page.locator('[data-testid^="peak-fit-offset-exception-"]')
+            self.assertEqual(offset_checks.count(), page.locator('.peak-fit-component-row').count())
+            for check in offset_checks.all():
+                self.assertFalse(check.is_checked())
+                self.assertTrue(check.is_disabled())
             if global_fit: joint.check()
+            exception_id = None
+            if offset_exception:
+                check = offset_checks.nth(1)
+                self.assertIn('峰位逐样品独立', check.locator('..').inner_text())
+                check.check()
+                exception_id = check.get_attribute('data-testid').removeprefix('peak-fit-offset-exception-')
             page.locator('[data-testid="peak-fit-batch-preview"]').click()
             page.wait_for_selector('[data-testid="peak-fit-batch-comparison"]',
                                    timeout=30000)
@@ -2268,6 +2282,19 @@ class WizardUITest(unittest.TestCase):
                     self.assertTrue(all(fit["spec"]["shared"].values()))
                     self.assertEqual(fit["result"]["uncertainty"]["completed"], 50)
                     self.assertTrue(all(c["area_pct_sd"] >= 0 for c in fit["components"]))
+                    expected_exceptions = [exception_id] if offset_exception else []
+                    self.assertEqual(fit['spec']['shared_result']['offset_exceptions'], expected_exceptions)
+                    if offset_exception:
+                        self.assertEqual(fit['spec']['shared']['offset_exceptions'], expected_exceptions)
+                        self.assertIn(exception_id, fit['spec']['shared_result']['independent_offsets'])
+                methods = page.evaluate("""() => PeakFitting.methodsText(App.doc.elements
+                  .filter(e => e.chart && e.chart.fit).map(e => ({chartEl:e, region:'C 1s',
+                    spec:e.chart.fit.spec, result:{...e.chart.fit.result, components:e.chart.fit.components}})))""")
+                self.assertIn('峰位共享：', methods)
+                self.assertIn('；逐样品独立：', methods)
+                if offset_exception:
+                    label = next(c['label'] for c in stored[0]['components'] if c['id'] == exception_id)
+                    self.assertIn('逐样品独立：' + label, methods)
             self.assertEqual(page.evaluate("App.doc.history.length"), history_before + 1)
             page.locator(".peak-fit-modal .ui-modal-close").click()
             page.wait_for_selector('[data-testid="peak-fit-dialog"]',
