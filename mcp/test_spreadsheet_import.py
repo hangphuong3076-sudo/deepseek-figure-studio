@@ -403,7 +403,7 @@ const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
                 server._validate_spreadsheet_base64(base64.b64encode(b"123456789").decode())
         with self.assertRaisesRegex(server.ToolError, "MIME"):
             server._validate_spreadsheet_base64("data:image/png;base64,AAAA")
-        self.assertEqual(server.tools_spec.build_tools_json()["count"], 31)
+        self.assertEqual(server.tools_spec.build_tools_json()["count"], 33)
 
 
 if __name__ == "__main__":
