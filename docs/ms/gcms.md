@@ -1,0 +1,158 @@
+# GC-MS 液相产物与分解产物分析
+
+本模块提供导入后本地分析；HTTP 前缀为 `POST /api/ms/gcms/`。适用于催化、CO2RR 液相产物和电解液分解产物的色谱筛查、内标定量和保留指数计算；不内置谱库，不自动声称化学身份，也不由面积百分比推导摩尔分数或法拉第效率。
+
+## 数据与导入
+
+`andi_cdf` 读取 classic NetCDF CDF1/CDF2 的 ANDI-MS 扫描变量：`scan_index`、`point_count`、`mass_values`、`intensity_values`、`scan_acquisition_time`，应用各变量 `scale_factor` 后再加 `add_offset`。按 `scan_index` 切片，允许未引用间隙和空扫描，拒绝越界、重叠、缺失值、不完整扫描字段、负强度及不能确认的质量/时间单位。时间单位支持秒、分钟、毫秒及代码列出的英文单复数形式；扫描缓存统一为分钟，原 TIC 块保留文件时间单位与存储强度，新增 BPC 块。极性和 `experiment_type` 从全局属性或同名字符变量读取；缺失极性记 0，未知质心状态保守记 false 并警告。仅有原有 `total_intensity`/时间的文件仍保留 TIC，但不能得到 EIC/BPC/峰质谱。
+
+E1947 是二维色谱协议，E2077 是质谱协议；没有质量数组的二维 E1947 文件不能恢复不存在的全扫描。本轮不声称实现所有 `ordinate_values` 型二维 AIA 布局、CDF5 或 NetCDF4/HDF5。[来源与边界](../references/ms/gcms.md)
+
+`agilent_chemstation_d` 支持现有 ChemStation `GC / MS Data File` 签名的 `data.ms` 和包含它的 `.D.zip`，保留存储 TIC，新增 BPC 和完整扫描数组。m/z 保留 0.05 Da 存储精度，不自动归并整数质量；强度解码采用公开文档的二位指数和十四位尾数。`acquisition.tic_agreement` 返回解码求和相对存储 TIC 的最大/中位差。未知极性和质心状态不猜测。ZIP 路径/大小/压缩比沿用原有安全读取器。
+
+读者附加 `ms_scans` 的七个标准 NumPy 数组，由现有 `store.capture` 写入 `ms_cache/<sha256>.npz` 后以 `ms_store` 摘要替换。分析请求使用导入结果的 `dataset.ms_store.sha256`，不接受本地任意路径或每次上传整批扫描。
+
+## 模板与确认
+
+所有分析路由都接受 `template`、`parameters`、`confirmed`；默认模板 `gcms-product-screen`。不传 `confirmed:true` 时仅返回 `requires_confirmation:true` 和完整解析参数，不进行分析。应先调用 `validate`，在 UI 展示导入警告和全部参数后让用户确认，再用同一参数提交。该确认是产品参数复核，不是仪器参数推断。
+
+下表的数值选择均为 **经验默认值 (empirical defaults)**，不是药典要求或经过本仪器验证的设置；每份 `summary.defaults_basis` 都明确标注。
+
+| 参数 | gcms-product-screen | 含义 |
+| --- | --- | --- |
+| `kind`, `ions` | `tic`, `[]` | tic/bpc/eic；多个离子窗口取并集后求和，交叉窗口不重复计数 |
+| `tolerance`, `tolerance_unit` | `0.5`, `Da` | m/z ± 容差；ppm 半窗为目标 m/z × ppm × 10⁻⁶ |
+| `smooth_window`, `smooth_order` | `7`, `2` | SG，奇数扫描窗口，`mode=interp`；窗口 0 禁用 |
+| `baseline_method` | `als` | 非对称最小二乘；`none` 表示不扣基线 |
+| `baseline_lambda`, `baseline_p`, `baseline_iterations` | `10000000`, `0.001`, `10` | ALS 二阶差分惩罚、正残差权重、迭代次数 |
+| `min_snr`, `min_prominence` | `5`, `0` | 峰高与 prominence 均须达到 max(min_prominence, min_snr×σ, 浮点下限) |
+| `min_distance_min` | `0.03` | 按真实 RT 的峰顶最小间距；近峰保留较高者 |
+| `boundary_fraction` | `0.01` | 从峰顶向两侧搜索至 max(峰高×该比例, σ)，相邻峰不跨谷底 |
+| `noise_range_min` | `null` | 用户无峰噪声区间 `[起点,终点]`，至少 3 扫描；null 使用全曲线差分 |
+| `apex_scans` | `2` | 平均峰顶 ±2 扫描，限制在检测峰起止内 |
+| `background_scans`, `background_gap_scans` | `3`, `2` | 起止外两侧各取 3 扫描，与峰边界之间跳过 2 扫描；到文件边缘自动裁短 |
+| `spectrum_bin_da` | `0.1` | 明确的固定质量分箱：round(m/z/bin)×bin，非解卷积 |
+| `centroid_confirmed` | `false` | 仅在仪器记录确认已经质心化而文件头未知时设 true；不执行质心化 |
+| `alignment_axis`, `alignment_tolerance` | `rt`, `0.1` | rt 单位 min，ri 单位指数；切换 ri 必须由用户另选合适容差 |
+| `ri_method` | `programmed` | 程序升温 van den Dool–Kratz；`isothermal` 为 Kovats，须给死时间 |
+| `max_points`, `max_peaks` | `2000`, `200` | 色谱/质谱点上限与表分页大小；分别允许 4–10000、1–1000 |
+
+`gcms-istd-quant` 继承上述设置，仅将 `kind` 改为 `eic`；`ions:[]` 刻意留空，必须由用户选择定量离子、内标、浓度单位和实测响应因子。`gcms-ri-calibration` 继承筛查设置，仅将 `min_snr` 改为 `10`；烷烃碳数/RT 和温度模式不自动填写。未知参数名、非法窗口、NaN、负容差均拒绝。
+
+SG 和 ALS 按扫描序号工作；扫描间隔不均匀时警告，但宽度与积分仍用实际 RT。ALS 默认 λ 在固定种子合成测试中避开了较小 λ 导致的宽基线假峰；真实宽峰、强基线弯曲和不同采样率仍需人工复核，默认值不保证通用。
+
+## 通用响应
+
+现有 HTTP 分发器封装成功响应为 `{"ok":true,"result":{...}}`。下文示例只列 `result`；参数错误由 HTTP 返回 4xx。每份成功结果（包括确认预览和验证）均包含：
+
+```json
+{"summary":{"template":"gcms-product-screen","parameters":{"kind":"tic","request":{"sha256":"<64位小写摘要>"}},"engine_version":"gcms/1.0.0","counts":{"scans":2001},"warnings":[],"defaults_basis":"所有工作流阈值、窗口、容差与图表上限均为经验默认值 (empirical defaults)，需用户确认","timings":{"total_s":0.02}}}
+```
+
+`summary.parameters` 实际返回表中全部解析参数，并在 `request` 中保留本次路由的输入（标样、校准值、样本清单等），使一次批次只有一套参数；不是仅返回示例中的 kind。`total_s` 包括路由内加载和计算，不包括 HTTP 传输和 JSON 序列化。`warnings` 同步到 summary；每峰的局部警告保留在峰记录里。
+
+### gcms/validate
+
+```json
+{"sha256":"<sha>","template":"gcms-product-screen","operation":"peaks","parameters":{"kind":"eic","ions":[43,57],"tolerance":0.5,"tolerance_unit":"Da"}}
+```
+
+返回 `{"valid":true,"errors":[],"warnings":[],"scan_count":2001,"point_count":6003,"mass_range":[43,91],"rt_range_min":[0,10],"polarities":[1],"centroided":true,"units":{"rt":"min","mass":"m/z"},"requires_confirmation":true,"summary":{...}}`。
+
+检查时间递增、扫描数、MS1、质量范围、空扫描、极性、轮廓/质心状态、平滑窗口和 EIC 离子。`operation` 可取 chromatogram/peaks/spectrum/ri/quant/series；spectrum 要求质心状态确认；ri 需 `alkanes` 和等温时的 `dead_time_min`；quant 需下文 `quantification` 的模式与关键字段；series 的 RI 预检可用当前样本的 `alkanes`，实际执行逐样本校验。缓存缺失返回 404，结构问题明确报错，不伪造 valid。
+
+预检不做滤波、峰检测或模型拟合；只读已有缓存和数组元数据/范围（首次缓存加载仍执行共享 store 的完整数组验证与排序，非字面零 CPU）。它无法从当前缓存恢复柱相、温度程序及导入时的全部元数据警告，UI 必须同时展示原 `dataset.acquisition`/`dataset.warnings`。
+
+### gcms/chromatogram
+
+```json
+{"sha256":"<sha>","confirmed":true,"parameters":{"kind":"eic","ions":[43,57,91],"tolerance":10,"tolerance_unit":"ppm"}}
+```
+
+返回 `{"kind":"eic","chart":{"columns":["rt_min","raw","smoothed","baseline","corrected"],"rows":[[1.2,100,99,10,90]],"decimated":false,"total_scans":2001},"warnings":[],"summary":{...}}`。tic 为扫描存储强度求和（可能与导入保留的仪器 TIC 有量化差），bpc 为每扫描最大强度，空扫描为零。轮廓扫描允许求点和，但不把它称为质量轴连续积分。
+
+仅绘图预览降采样：通常保留各桶 raw/corrected 极值；上限 4–5 点只保留 raw 极值。计算始终使用全部扫描。该 chart 是预览，不应用于后续积分或声称全分辨率导出。
+
+### gcms/peaks
+
+```json
+{"sha256":"<sha>","confirmed":true,"parameters":{"noise_range_min":[0.1,1.5]},"offset":0}
+```
+
+返回 `{"peaks":[{"id":0,"apex_index":600,"start_index":551,"end_index":649,"rt_min":3.0,"start_min":2.755,"end_min":3.245,"height":999.2,"area":199.81,"fwhm_min":0.1883,"snr":1460.2,"noise_sigma":0.6843,"tailing_usp":0.9998,"resolution_next":9.3,"warnings":[]}],"next_offset":null,"chart":{...},"area_unit":"输入强度×min","noise_sigma":0.6843,"noise_definition":"...","warnings":[],"summary":{...}}`。数字为示意；不要用示例边界或 resolution 代替实际返回值。`next_offset` 非 null 时使用相同 sha/template/parameters 加该 offset 取下一页；summary.counts.peaks 为全量数量。
+
+峰高、峰顶、FWHM 与对称因子取平滑并扣基线后的色谱。面积对原始信号减基线后按实际分钟作带符号梯形积分，不裁掉噪声负值。边界碰到邻峰谷底或数据边缘仍高于阈值时标记截断/重叠；未找到两侧半高或 5% 高度交点返回 null，不用 prominence 宽度冒充绝对峰高宽度。
+
+噪声 σ = 一阶差分的 MAD / (Φ⁻¹(0.75)×√2)，以独立白高斯噪声为统计参照；这是明确的经验估计器。S/N=平滑后基线校正峰高/原始噪声 σ，**不是**药典峰峰噪声的 S/N。噪声为零返回 snr:null 并提示。它不包含共洗脱、采样或基线模型误差；不要据此直接宣称 LOD。
+
+`resolution_next = 1.18×(后峰 RT−本峰 RT)/(两峰 FWHM 之和)`；USP 形状因子 `tailing_usp=W(5%高)/(2×前半侧5%宽)`，不是另一种在 10% 高处的 b/a。定义引用 [USP 协调文本](../references/ms/gcms.md)。相同 m/z 严重共洗脱可能只检测一个峰；谷底分割不进行组分解卷积。
+
+### gcms/spectrum
+
+```json
+{"sha256":"<sha>","confirmed":true,"peak_id":0,"parameters":{"apex_scans":2,"background_scans":3,"background_gap_scans":2,"spectrum_bin_da":0.1}}
+```
+
+或给 `rt_min:3.0`，与 `peak_id` 二选一。峰模式按相同参数重新检测取得峰起止，再平均峰顶 ±n 扫描；RT 模式选最近实测扫描，并将其 ±n 范围作为前景边界。背景来自前景/峰起止外的侧翼窗口。RT 超出采集范围、没有任何背景或质心状态未确认时拒绝；一侧背景可用时允许仅用该侧，返回实际下标供复核。
+
+```json
+{"rt_min":3.0,"apex_index":600,"query_peaks":[[43.0,100.0],[57.0,50.0]],"centroided":true,"foreground_indices":[598,599,600,601,602],"background_indices":[543,544,545,655,656,657],"negative_bins_clipped":2,"omitted_points":0,"warnings":["质谱为扫描均值减侧翼背景均值，负值截为零；共洗脱组分未解卷积"],"summary":{...}}
+```
+
+`query_peaks` 的形状严格为 **`list[[m/z:number, intensity:number], ...]`**，按 m/z 升序，只含正净强度，可直接传给 codex-3 计划的 `library.match(query_peaks=result["query_peaks"], ...)`。前景和背景均按实际扫描数取平均，每扫描未出现的箱算零。超过 max_points 时仅保留最强离子并重新按 m/z 排序，`omitted_points` 报告截断；匹配调用方应检查该字段。返回质心状态来自缓存或用户 `centroid_confirmed:true` 的明确确认，不意味着本模块进行了质心化。
+
+### gcms/ri
+
+```json
+{"template":"gcms-ri-calibration","confirmed":true,"rt_min":[2,3,4,8],"alkanes":[{"carbon":8,"rt_min":2},{"carbon":9,"rt_min":4},{"carbon":10,"rt_min":7}],"parameters":{"ri_method":"programmed"}}
+```
+
+返回 `{"rt_min":[2,3,4,8],"ri":[800,850,900,null],"method":"programmed","warnings":["部分峰不在标样范围内，RI 返回 null，不外推",...],"summary":{...}}`。不要求 sha，输入小型 RT 数组。正构烷烃须为用户在可比较条件下实测，碳数连续递增，时间严格递增。程序升温使用两侧邻烷烃的线性时间内插；等温设置 `ri_method:isothermal` 并传 `dead_time_min`，对每个 RT 减死时间后作对数内插，调整后必须为正。超出烷烃包围范围返回 null，不外推。[NIST 定义与适用性](../references/ms/gcms.md)
+
+### gcms/quant
+
+面积百分比：
+
+```json
+{"confirmed":true,"quantification":{"mode":"area_percent","areas":[1,3]}}
+```
+
+返回 `{"area_percent":[25,75],"warnings":["面积百分比不是摩尔分数、质量分数或法拉第效率；不同化合物响应不同"],"summary":{...}}`。调用方先从 peaks 选择一致积分方式的面积，不默认混入溶剂、内标或未知峰。
+
+内标响应因子：
+
+```json
+{"template":"gcms-istd-quant","confirmed":true,"quantification":{"mode":"istd","areas":[20,40],"istd_area":10,"istd_concentration":5,"response_factor":2,"concentration_unit":"mmol/L"}}
+```
+
+返回 `{"concentration":[5,10],"concentration_unit":"mmol/L","response_factor_definition":"RF=(A分析物/C分析物)/(A内标/C内标)","warnings":["内标响应因子由用户标样确定；未包含稀释、回收率与系统误差"],"summary":{...}}`。计算 C=A/A内标×C内标/RF。明确用户 RF 的方向，禁止把其倒数误填；不同分析物响应不同，应分别传其对应 RF。这里一次请求的 areas 使用同一个 RF。
+
+多点校准：
+
+```json
+{"confirmed":true,"quantification":{"mode":"calibration","model":"linear","concentrations":[0,1,2,3,4,5],"responses":[3.1,4.9,7,9,10.9,13.1],"unknown_responses":[7],"response_sigma":0.2,"concentration_unit":"mmol/L"}}
+```
+
+返回 `{"model":"linear","slope":2,"intercept":3,"r_squared":0.99943,"residual_sigma":0.1,"response_sigma":0.2,"sigma_source":"user_supplied","lod":0.33,"loq":1,"fitted":[3,5,7,9,11,13],"residuals":[0.1,-0.1,0,0,-0.1,0.1],"concentration":[2],"concentration_unit":"mmol/L","warnings":[...],"summary":{...}}`，浮点值仅展示舍入。
+
+`model:origin` 为强制过原点 y=slope×C；linear 为普通最小二乘 y=slope×C+intercept，均不加权。至少三个点、至少两个不同非负浓度；少于五个浓度水平会提示 ICH 的验证建议。R² 始终用中心化的 `1−SSE/Σ(y−均值)²`，过原点可为负，恒定响应则 null。`response_sigma` 不传时采用 `sqrt(SSE/(n−参数数))`；可以明确传入空白/低浓度验证获得的响应标准差。ICH σ/S 估计 LOD=3.3σ/slope、LOQ=10σ/slope，单位与浓度一致；结果明确要求低浓度实验验证，不能把完美拟合的零残差当作实际零检出限。未知样品在校准范围外警告，不裁剪负预测值。没有稀释/萃取回收率校正，也没有仪器间可迁移的默认 RF。[ICH 与内标定义](../references/ms/gcms.md)
+
+### gcms/series
+
+```json
+{"confirmed":true,"parameters":{"alignment_axis":"rt","alignment_tolerance":0.1},"runs":[{"sample":"A","sha256":"<shaA>"},{"sample":"B","sha256":"<shaB>"}],"offset":0}
+```
+
+返回 `{"samples":["A","B"],"alignment_axis":"rt","aligned_peaks":[{"id":0,"reference":3.0,"present":[true,true],"areas":[199.8,201.1],"rt_min":[3.0,3.04],"peak_ids":[0,0]},{"id":1,"reference":6.05,"present":[true,false],"areas":[148.6,null],"rt_min":[6.05,null],"peak_ids":[1,null]}],"next_offset":null,"ambiguities":[],"sample_counts":[{"sample":"A","scans":2001,"peaks":2},{"sample":"B","scans":2001,"peaks":1}],"warnings":[...],"summary":{...}}`。
+
+一批一个请求、一个 summary、一套参数，逐样本处理后输出一张对齐表。按输入样本顺序建立固定参考：同一样本先处理大面积峰，与容差内最近可用参考配对，每组每样本至多一个峰，不允许 RT 逐样本漂移链式扩大容差。多个可用组时在 `ambiguities` 记录，避免把相近 RT 等同于同物质。absent/null 表示未检出，不表示浓度为零或物质不存在。
+
+可设 `alignment_axis:ri`，由用户明确提供指数容差（例如 5）及每个 run 的 `alkanes` 和等温时 `dead_time_min`；RI 未被标样覆盖时拒绝该批，不退回 RT。RT 不提供非线性漂移校正。`max_peaks` 与 offset 用于对齐行分页，所有样本仍使用全量检测峰计算。
+
+## 二期 UI 接入
+
+先展示导入 TIC/BPC 与采集警告、扫描数、质量范围、单位、极性、质心状态和 ChemStation TIC 一致性；将模板参数表做成确认步骤，图中显示噪声区、基线、峰顶/起止和积分面积。切换提取离子时明确 Da/ppm、多个离子求和方式。峰表附 FWHM、S/N 定义、邻峰分离度、USP 因子和局部警告，允许用户用不同参数重算。
+
+选峰打开平均/背景扣除质谱面板，标出前景与背景扫描、分箱宽度和截断数量；只将 query_peaks 发送给用户选择的谱库匹配，并显示候选/歧义而不是身份确认。RI 面板显示烷烃点、温度模式、死时间和包围范围；定量面板显示单位、内标 RF 方向、校准曲线/残差、LOD/LOQ 来源与外推提示；批次面板展示一张 present/absent/area 表以及对齐歧义。分析预览降采样不应直接成为全分辨率数据导出。
+
+本轮未更改 UI、MCP tool schema 或共享扫描存储契约。想要的新增读取器：许可清楚、含逐扫描质量和强度的 Shimadzu GCMSsolution ASCII 或通用 RT+spectrum 文本；本次检索未找到能够同时核实格式与独立样本授权的候选，未凭空添加解析器。
