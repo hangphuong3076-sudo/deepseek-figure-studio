@@ -663,11 +663,39 @@
     }).join(" ");
   }
 
-  function fmtNum(v) {
+  function fixedNum(v) {
     if (v === null || v === undefined || !isFinite(v)) return "-";
     var r = Math.round(v * 1e6) / 1e6;
     if (Math.abs(r) >= 1e7) return r.toExponential(2).replace("e+", "e");
     return String(r);
+  }
+
+  function fmtNum(v) {
+    var label = fixedNum(v);
+    return v !== 0 && label === "0" ? String(Number(v.toPrecision(3))) : label;
+  }
+
+  function fmtTicks(ticks) {
+    var labels = ticks.map(fmtNum);
+    // Preserve every unambiguous legacy label; increase precision only on collisions.
+    return labels.map(function (label, i) {
+      var collides = ticks.some(function (v, j) { return v !== ticks[i] && labels[j] === label; });
+      if (!collides) return label;
+      var separation = Math.min.apply(null, ticks.filter(function (v) { return v !== ticks[i]; })
+        .map(function (v) { return Math.abs(v - ticks[i]); }));
+      for (var precision = 3; precision <= 17; precision++) {
+        var candidate = String(Number(ticks[i].toPrecision(precision)));
+        if (Math.abs(Number(candidate) - ticks[i]) < separation / 2 && !ticks.some(function (v) {
+          return v !== ticks[i] && String(Number(v.toPrecision(precision))) === candidate;
+        })) return candidate;
+      }
+      return String(ticks[i]);
+    });
+  }
+
+  function numericTicks(ticks, scale) {
+    var labels = fmtTicks(ticks);
+    return ticks.map(function (v, i) { return { px: scale(v), label: labels[i] }; });
   }
 
   // rough text width estimate (CJK ~1em, latin ~0.62em) for layout only
@@ -696,7 +724,7 @@
     var i1 = Math.floor(max / step + 1e-9);
     var ticks = [];
     for (var i = i0; i <= i1 && ticks.length <= 20; i++) {
-      var v = Math.round(i * step * 1e10) / 1e10;
+      var v = step < 1e-10 ? i * step : Math.round(i * step * 1e10) / 1e10;
       ticks.push(v === 0 ? 0 : v); // normalize -0
     }
     return ticks;
@@ -2746,8 +2774,11 @@
     // 端值标注：colorbar.min/max 显式值 > 数值分组范围 > 两端系列名
     var minL, maxL;
     if (ctx.__gradMin != null && ctx.__gradMax != null) {
-      minL = (typeof cb.min === "number" && isFinite(cb.min)) ? fmtNum(cb.min) : fmtNum(ctx.__gradMin);
-      maxL = (typeof cb.max === "number" && isFinite(cb.max)) ? fmtNum(cb.max) : fmtNum(ctx.__gradMax);
+      var endLabels = fmtTicks([
+        (typeof cb.min === "number" && isFinite(cb.min)) ? cb.min : ctx.__gradMin,
+        (typeof cb.max === "number" && isFinite(cb.max)) ? cb.max : ctx.__gradMax
+      ]);
+      minL = endLabels[0]; maxL = endLabels[1];
     } else {
       var items = fr.legend || [];
       minL = items.length ? legendLabel(items[0]) : "";
@@ -2875,7 +2906,7 @@
       padTop += f * (cbl.label ? 2.8 : 1.6);
       var endTxts = [];
       if (ctx.__gradMin != null && ctx.__gradMax != null) {
-        endTxts = [fmtNum(ctx.__gradMin), fmtNum(ctx.__gradMax)];
+        endTxts = fmtTicks([ctx.__gradMin, ctx.__gradMax]);
       } else if (legend.length) {
         endTxts = [legendLabel(legend[0]), legendLabel(legend[legend.length - 1])];
       }
@@ -4082,7 +4113,7 @@
           ((presOf(ctx.chartSpec) || {}).series || {})[series[s].key] || {})
       });
     }
-    var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(fmtNum), legend: legendItems });
+    var fr = cartesianFrame(ctx, { yTickLabels: fmtTicks(yTicks), legend: legendItems });
     // R7：等比展示（characterization.equal_aspect 或 EIS Nyquist technique）——
     // 与 scatter 共用 equalAspectDomains；x 在变换空间展开，用户显式范围
     // 在扩域后仍优先（与 scatter 同一语义，可能破坏等比但尊重用户范围）。
@@ -4109,10 +4140,11 @@
       }
       if (xTicks.length < 2) { // less than one decade: place midpoints
         var ts2 = niceTicks(tMin, tMax, 4);
-        xTicks = ts2.map(function (t2) { return { px: sx(t2), label: fmtNum(Math.pow(10, t2)) }; });
+        var logLabels = fmtTicks(ts2.map(function (t) { return Math.pow(10, t); }));
+        xTicks = ts2.map(function (t2, i) { return { px: sx(t2), label: logLabels[i] }; });
       }
     } else {
-      xTicks = niceTicks(tMin, tMax, 5).map(function (v) { return { px: sx(v), label: fmtNum(v) }; });
+      xTicks = numericTicks(niceTicks(tMin, tMax, 5), sx);
     }
     // x_reverse puts tick px positions in descending order; sort by px so the
     // shared tick thinning (ascending-px assumption) keeps the axis labels.
@@ -4429,7 +4461,7 @@
 
     parts.push(drawFrameAxes(ctx, fr, {
       xTicks: xTicks,
-      yTicks: yTicks.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      yTicks: numericTicks(yTicks, sy),
       zeroY: null
     }));
     parts.push(drawLegend(ctx, fr));
@@ -4585,9 +4617,7 @@
     } else {
       var dom = domOverride || xDomain(prep);
       var ts = niceTicks(dom.min, dom.max, 5);
-      for (i = 0; i < ts.length; i++) {
-        ticks.push({ px: sx(ts[i]), label: fmtNum(ts[i]) });
-      }
+      ticks = numericTicks(ts, sx);
     }
     return ticks;
   }
@@ -4651,8 +4681,8 @@
     }
 
     var fr = cartesianFrame(ctx, {
-      yTickLabels: yTicks.map(fmtNum),
-      y2TickLabels: y2Ticks ? y2Ticks.map(fmtNum) : [],
+      yTickLabels: fmtTicks(yTicks),
+      y2TickLabels: y2Ticks ? fmtTicks(y2Ticks) : [],
       y2Title: y2 ? y2.label : null,
       legend: o.legendItems || []
     });
@@ -4812,8 +4842,8 @@
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
       xTicks: xTicks,
-      yTicks: yTicks.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
-      y2Ticks: y2Ticks ? y2Ticks.map(function (v) { return { px: syR(v), label: fmtNum(v) }; }) : null,
+      yTicks: numericTicks(yTicks, sy),
+      y2Ticks: y2Ticks ? numericTicks(y2Ticks, syR) : null,
       y2Label: y2 ? y2.label : null,
       zeroY: null
     }));
@@ -4866,7 +4896,7 @@
     if ((!yr || yr.max == null) && yTicks.length) dom.max = Math.max(dom.max, yTicks[yTicks.length - 1]);
     yTicks = yTicks.filter(function (v) { return v >= dom.min - 1e-9 && v <= dom.max + 1e-9; });
 
-    var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(fmtNum), legend: [] });
+    var fr = cartesianFrame(ctx, { yTickLabels: fmtTicks(yTicks), legend: [] });
     var sy = linScale(dom.min, dom.max, plotDataBottom(fr), fr.y0);
     var band = fr.pw / agg.cats.length;
     var barW = Math.max(1, band * 0.65);
@@ -4950,7 +4980,7 @@
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
       xTicks: xTicks,
-      yTicks: yTicks.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      yTicks: numericTicks(yTicks, sy),
       zeroY: zeroY
     }));
     return wrap(ctx, parts);
@@ -5042,7 +5072,7 @@
       legendItems.push({ label: groups[i], kind: "rect", key: groupKeys[i],
         color: effSeriesStyle(ctx, groupKeys[i], i).stroke });
     }
-    var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(fmtNum), legend: legendItems });
+    var fr = cartesianFrame(ctx, { yTickLabels: fmtTicks(yTicks), legend: legendItems });
     var sy = linScale(dom.min, dom.max, plotDataBottom(fr), fr.y0);
     var band = fr.pw / cats.length;
     var barW = Math.max(0.8, band * 0.8 / groups.length);
@@ -5133,7 +5163,7 @@
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
       xTicks: xTicks,
-      yTicks: yTicks.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      yTicks: numericTicks(yTicks, sy),
       zeroY: zeroY
     }));
     parts.push(drawLegend(ctx, fr));
@@ -5422,8 +5452,8 @@
     }
 
     var fr = cartesianFrame(ctx, {
-      yTickLabels: yTicks.map(fmtNum),
-      y2TickLabels: y2Ticks ? y2Ticks.map(fmtNum) : [],
+      yTickLabels: fmtTicks(yTicks),
+      y2TickLabels: y2Ticks ? fmtTicks(y2Ticks) : [],
       y2Title: y2 ? y2.label : null,
       legend: legendItems
     });
@@ -5552,9 +5582,9 @@
     if (hitBuf && hitBuf.length) ctx.__compactHits = hitBuf;
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
-      xTicks: xTicks.map(function (v) { return { px: sx(v), label: fmtNum(v) }; }),
-      yTicks: yTicks.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
-      y2Ticks: y2Ticks ? y2Ticks.map(function (v) { return { px: syR(v), label: fmtNum(v) }; }) : null,
+      xTicks: numericTicks(xTicks, sx),
+      yTicks: numericTicks(yTicks, sy),
+      y2Ticks: y2Ticks ? numericTicks(y2Ticks, syR) : null,
       y2Label: y2 ? y2.label : null,
       zeroY: null
     }));
@@ -5700,7 +5730,7 @@
       if (outN) ctx.__clipCount = (ctx.__clipCount || 0) + outN;
     }
 
-    var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(fmtNum), legend: [] });
+    var fr = cartesianFrame(ctx, { yTickLabels: fmtTicks(yTicks), legend: [] });
     var sy = linScale(dom.min, dom.max, plotDataBottom(fr), fr.y0);
     var xDom = applyAxisRange({ min: min, max: max }, xr);
     var sx = linScale(xDom.min, xDom.max, fr.x0, fr.x0 + fr.pw);
@@ -5726,17 +5756,17 @@
       parts.push(rectEl(fr.x0 + i * bw + 0.5, top, Math.max(0.5, bw - 1), bb, ctx.palette[0]));
     }
     if (clipBins) ctx.__clipCount = (ctx.__clipCount || 0) + clipBins;
-    var xTicks = [];
+    var xTickValues = [];
     for (i = 0; i <= k; i++) {
       var ev = min + i * w;
       var evpx = sx(ev);
       if (evpx < fr.x0 - 1 || evpx > fr.x0 + fr.pw + 1) continue;
-      xTicks.push({ px: evpx, label: fmtNum(ev) });
+      xTickValues.push(ev);
     }
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
-      xTicks: xTicks,
-      yTicks: yTicks.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      xTicks: numericTicks(xTickValues, sx),
+      yTicks: numericTicks(yTicks, sy),
       zeroY: null
     }));
     return wrap(ctx, parts);
@@ -5796,7 +5826,8 @@
       if (hyr && !inDataRange(i, hyr)) continue;
       yShow.push(ycats[i]);
     }
-    var cbW = 8, cbLabelW = Math.max(textW(fmtNum(vmin), f), textW(fmtNum(vmax), f));
+    var cbLabels = fmtTicks([vmin, vmax]);
+    var cbW = 8, cbLabelW = Math.max(textW(cbLabels[0], f), textW(cbLabels[1], f));
 
     var fr = cartesianFrame(ctx, { yTickLabels: yShow, legend: [], extraRight: cbW + cbLabelW + 12,
       noStickBand: true });
@@ -5849,8 +5880,8 @@
     }
     parts.push(rectEl(cbX - 0.5, cbY - 0.5, cbW + 1, cbH + 1, "none",
       ' stroke="#000000" stroke-width="' + px(STYLE_DEFAULTS.axisWidthPt * u) + '"'));
-    parts.push(text(cbX + cbW + 4, cbY + f * 0.8, fmtNum(vmax), { size: f }));
-    parts.push(text(cbX + cbW + 4, cbY + cbH, fmtNum(vmin), { size: f }));
+    parts.push(text(cbX + cbW + 4, cbY + f * 0.8, cbLabels[1], { size: f }));
+    parts.push(text(cbX + cbW + 4, cbY + cbH, cbLabels[0], { size: f }));
 
     return wrap(ctx, parts);
   };
@@ -5891,7 +5922,7 @@
     if ((!yr || yr.max == null) && yTicks.length) dom.max = Math.max(dom.max, yTicks[yTicks.length - 1]);
     yTicks = yTicks.filter(function (v) { return v >= dom.min - 1e-9 && v <= dom.max + 1e-9; });
 
-    var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(fmtNum), legend: [] });
+    var fr = cartesianFrame(ctx, { yTickLabels: fmtTicks(yTicks), legend: [] });
     var sy = linScale(dom.min, dom.max, plotDataBottom(fr), fr.y0);
     var band = fr.pw / cats.length;
     var boxW = Math.max(2, band * 0.5);
@@ -5975,7 +6006,7 @@
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
       xTicks: xTicks,
-      yTicks: yTicks.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      yTicks: numericTicks(yTicks, sy),
       zeroY: null
     }));
     return wrap(ctx, parts);
@@ -6139,7 +6170,7 @@
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
       xTicks: catTicks(cats, cf, fr.tickF),
-      yTicks: yTicksPx.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      yTicks: numericTicks(yTicksPx, sy),
       zeroY: (dom.min < 0 && dom.max > 0) ? sy(0) : null
     }));
     parts.push(drawLegend(ctx, fr));
@@ -6248,7 +6279,7 @@
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
       xTicks: catTicks(cc.cats, cf, fr.tickF),
-      yTicks: yTicksPx.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      yTicks: numericTicks(yTicksPx, sy),
       zeroY: null
     }));
     parts.push(drawLegend(ctx, fr));
@@ -6357,7 +6388,7 @@
       yTicksOut.push({ px: fr.y0 + rowH * (ci + 0.5), label: cats[ci], cat: true });
     }
     parts.push(drawFrameAxes(ctx, fr, {
-      xTicks: xTicksPx.map(function (v) { return { px: sx(v), label: fmtNum(v) }; }),
+      xTicks: numericTicks(xTicksPx, sx),
       yTicks: yTicksOut,
       zeroY: null
     }));
@@ -6472,7 +6503,7 @@
     });
     parts.push(drawFrameAxes(ctx, fr, {
       xTicks: catTicks(conds, cf, fr.tickF),
-      yTicks: yTicksPx.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      yTicks: numericTicks(yTicksPx, sy),
       zeroY: null
     }));
     parts.push(drawLegend(ctx, fr));
@@ -6498,7 +6529,7 @@
 
     // 先取整图 frame，再划出边际条带
     var frFull = cartesianFrame(ctx, {
-      yTickLabels: yTicks.map(fmtNum), legend: []
+      yTickLabels: fmtTicks(yTicks), legend: []
     });
     var topH = frFull.ph * 0.2, rightW = frFull.pw * 0.2;
     var fr = {
@@ -6574,10 +6605,8 @@
         ' data-chart-part="series" data-point-key="' + esc(mk) + '" data-row="' + p.row + '"', ms.marker));
     });
     parts.push(drawFrameAxes(ctx, fr, {
-      xTicks: xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; })
-        .map(function (v) { return { px: sx(v), label: fmtNum(v) }; }),
-      yTicks: yTicks.filter(function (v) { var p = sy(v); return p >= fr.y0 - 1 && p <= plotDataBottom(fr) + 1; })
-        .map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      xTicks: numericTicks(xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; }), sx),
+      yTicks: numericTicks(yTicks.filter(function (v) { var p = sy(v); return p >= fr.y0 - 1 && p <= plotDataBottom(fr) + 1; }), sy),
       zeroY: null
     }));
     return wrap(ctx, parts);
@@ -6620,7 +6649,7 @@
       var s = effSeriesStyle(ctx, k, gi);
       return { label: lab, kind: "marker", key: k, color: s.stroke };
     });
-    var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(fmtNum), legend: legendItems });
+    var fr = cartesianFrame(ctx, { yTickLabels: fmtTicks(yTicks), legend: legendItems });
     var sx = linScale(domX.min, domX.max, fr.x0, fr.x0 + fr.pw);
     var sy = linScale(domY.min, domY.max, plotDataBottom(fr), fr.y0);
     noteXScale(ctx, sx);
@@ -6700,8 +6729,8 @@
     var xTicksPx = xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; });
     var yTicksPx = yTicks.filter(function (v) { var p = sy(v); return p >= fr.y0 - 1 && p <= plotDataBottom(fr) + 1; });
     parts.push(drawFrameAxes(ctx, fr, {
-      xTicks: xTicksPx.map(function (v) { return { px: sx(v), label: fmtNum(v) }; }),
-      yTicks: yTicksPx.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      xTicks: numericTicks(xTicksPx, sx),
+      yTicks: numericTicks(yTicksPx, sy),
       zeroY: (domY.min < 0 && domY.max > 0) ? sy(0) : null
     }));
     parts.push(drawLegend(ctx, fr));
@@ -6803,8 +6832,7 @@
       yTicksOut.push({ px: fr.y0 + rowH * (yi + 0.5), label: cats[yi] });
     }
     parts.push(drawFrameAxes(ctx, fr, {
-      xTicks: xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; })
-        .map(function (v) { return { px: sx(v), label: fmtNum(v) }; }),
+      xTicks: numericTicks(xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; }), sx),
       yTicks: yTicksOut,
       zeroY: null
     }));
@@ -6896,7 +6924,7 @@
     if (ctx.axes.yLabel === ctx.mapping.y) {
       ctx.axes = Object.assign({}, ctx.axes, { yLabel: "Survival probability" });
     }
-    var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(function (v) { return fmtNum(v); }), legend: legendItems });
+    var fr = cartesianFrame(ctx, { yTickLabels: fmtTicks(yTicks), legend: legendItems });
     var sx = linScale(domX.min, domX.max, fr.x0, fr.x0 + fr.pw);
     var sy = linScale(domY.min, domY.max, plotDataBottom(fr), fr.y0);
     noteXScale(ctx, sx);
@@ -6933,9 +6961,8 @@
     });
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
-      xTicks: xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; })
-        .map(function (v) { return { px: sx(v), label: fmtNum(v) }; }),
-      yTicks: yTicks.map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      xTicks: numericTicks(xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; }), sx),
+      yTicks: numericTicks(yTicks, sy),
       zeroY: null
     }));
     parts.push(drawLegend(ctx, fr));
@@ -7005,7 +7032,7 @@
       legendItems = [];
       aucNote = "AUC=" + curves[0].auc.toFixed(3) + "（按给定点梯形积分）";
     }
-    var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(fmtNum), legend: legendItems });
+    var fr = cartesianFrame(ctx, { yTickLabels: fmtTicks(yTicks), legend: legendItems });
     var sx = linScale(domX.min, domX.max, fr.x0, fr.x0 + fr.pw);
     var sy = linScale(domY.min, domY.max, plotDataBottom(fr), fr.y0);
     noteXScale(ctx, sx);
@@ -7043,10 +7070,8 @@
       }));
     }
     parts.push(drawFrameAxes(ctx, fr, {
-      xTicks: xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; })
-        .map(function (v) { return { px: sx(v), label: fmtNum(v) }; }),
-      yTicks: yTicks.filter(function (v) { var p = sy(v); return p >= fr.y0 - 1 && p <= plotDataBottom(fr) + 1; })
-        .map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      xTicks: numericTicks(xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; }), sx),
+      yTicks: numericTicks(yTicks.filter(function (v) { var p = sy(v); return p >= fr.y0 - 1 && p <= plotDataBottom(fr) + 1; }), sy),
       zeroY: null
     }));
     parts.push(drawLegend(ctx, fr));
@@ -7092,7 +7117,7 @@
         legendItems.push({ label: g, kind: "marker", key: k, color: s.stroke });
       });
     }
-    var fr = cartesianFrame(ctx, { yTickLabels: yTicks.map(fmtNum), legend: legendItems });
+    var fr = cartesianFrame(ctx, { yTickLabels: fmtTicks(yTicks), legend: legendItems });
     var sx = linScale(domX.min, domX.max, fr.x0, fr.x0 + fr.pw);
     var sy = linScale(domY.min, domY.max, plotDataBottom(fr), fr.y0);
     noteXScale(ctx, sx);
@@ -7185,10 +7210,8 @@
     });
     parts.push(clipCloseTag(ctx));
     parts.push(drawFrameAxes(ctx, fr, {
-      xTicks: xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; })
-        .map(function (v) { return { px: sx(v), label: fmtNum(v) }; }),
-      yTicks: yTicks.filter(function (v) { var p = sy(v); return p >= fr.y0 - 1 && p <= plotDataBottom(fr) + 1; })
-        .map(function (v) { return { px: sy(v), label: fmtNum(v) }; }),
+      xTicks: numericTicks(xTicks.filter(function (v) { var p = sx(v); return p >= fr.x0 - 1 && p <= fr.x0 + fr.pw + 1; }), sx),
+      yTicks: numericTicks(yTicks.filter(function (v) { var p = sy(v); return p >= fr.y0 - 1 && p <= plotDataBottom(fr) + 1; }), sy),
       zeroY: null
     }));
     parts.push(drawLegend(ctx, fr));
@@ -9170,7 +9193,7 @@
           min: y2n.min,
           max: y2n.max,
           domain: rightVals.length ? { min: rd2.min, max: rd2.max } : null,
-          ticks: rt2.map(fmtNum)
+          ticks: fmtTicks(rt2)
         };
       }
     } catch (e) { /* y2 统计失败时省略 */ }

@@ -1305,7 +1305,7 @@
     if (/log10|p ?值|pval|p[._\- ]?val|padj|q ?值|qval|fdr|显著/i.test(desc)) {
       return function (c) { return PVAL_RE.test(c.name); };
     }
-    if (/时间|序号/.test(desc)) return function (c) { return TIME_RE.test(c.name); };
+    if (/时间|序号/.test(desc)) return function (c) { return TIME_RE.test(c.name) || /(^|[^a-z])(sequence|seq|index)([^a-z]|$)|序号|序列|编号/i.test(c.name); };
     if (/分组|模型|个体|条件|系列/.test(desc)) return function (c) { return c.nunique >= 2 && c.nunique <= 6; };
     if (/类别|集合|源|目标/.test(desc)) return function (c) { return c.nunique >= 2; };
     return null;
@@ -1412,6 +1412,17 @@
         mapping[slot] = any ? any.name : null;
         if (!any) warnings.push("模板「" + tpl.name + "」没有可用于「" + mappingSlotName(slot, desc) + "」的列，该映射留空");
         return;
+      }
+      if (/时间|序号/.test(desc)) {
+        // Named numeric time wins; retain existing categorical/date mappings otherwise.
+        var timeCol = preferredName(numericPool, prefer);
+        if (!timeCol && !catPool.length) timeCol = take(numericPool);
+        if (timeCol) {
+          accept(timeCol);
+          if (!prefer(timeCol)) fallbackWarning(slot, desc, timeCol, "数值");
+          mapping[slot] = timeCol.name;
+          return;
+        }
       }
       var isNumSlot = /数值|占比|权重|效应|CI|log2FC|log10|PC[12]|FPR|TPR|生存率|size/i.test(desc);
       if (isNumSlot) {
