@@ -21,8 +21,11 @@ class XpsFiguresBrowserTest(unittest.TestCase):
         from playwright.sync_api import sync_playwright
         cls.temporary = tempfile.TemporaryDirectory(prefix='xps-figures-')
         cls.addClassCleanup(cls.temporary.cleanup)
+        # Playwright may run under a different Python without the instrument readers.
+        venv_python = HERE.parent / '.venv' / 'Scripts' / 'python.exe'
         cls.server = _ViewerServer(cls.temporary.name,
-            python_exe=os.environ.get('FIGURE_TEST_PYTHON', sys.executable))
+            python_exe=os.environ.get('FIGURE_TEST_PYTHON',
+                str(venv_python) if venv_python.is_file() else sys.executable))
         cls.addClassCleanup(cls.server.stop)
         cls.server.wait_ready()
         cls.pw = sync_playwright().start()

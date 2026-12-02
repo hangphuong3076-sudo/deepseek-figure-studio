@@ -3274,5 +3274,104 @@ class WizardUITest(unittest.TestCase):
             self.assertAlmostEqual(replaced['fit']['spec']['charge_correction']['shift'],-1.2)
         finally: page.context.close()
 
+    def test_59_series_report_real_figures_include_survey_and_single_undo(self):
+        page = self.open_page(1440, 1000)
+        try:
+            groups = []
+            raw = (INSTRUMENT_FIXTURES / 'vamas_4899130_3rd.vms').read_bytes()
+            for number in (1, 2):
+                path = Path(self.fixtures) / ('series-figures-%s.vms' % number)
+                # Distinct real source hashes, with unchanged measured values.
+                path.write_bytes(raw + b'\n' * number)
+                before = page.evaluate('App.doc.elements.filter(e=>e.chart).map(e=>e.id)')
+                self._open_instrument(page, path)
+                page.locator('[data-wizard-action="next"]').click()
+                self.goto_step(page, 4)
+                if before:
+                    page.locator('input[name="wizard-place"]').nth(1).check()
+                self.goto_step(page, 5)
+                page.locator('[data-wizard-action="create"]').click()
+                self.wait_overlays(page, 0, timeout=30000)
+                ids = page.evaluate('before=>App.doc.elements.filter(e=>e.chart&&!before.includes(e.id)).map(e=>e.id)', before)
+                self.assertEqual(len(ids), 3)
+                groups.append(ids)
+
+            # This public fixture has only narrow spectra. Declare test surveys assembled
+            # from its measured blocks, preserving each source hash; these are not acquired surveys.
+            survey_ids = page.evaluate(r"""async groups => {
+              const operations=[], ids=[];
+              for (const group of groups) {
+                const sources=group.map(id=>FigDoc.get(App.doc,id));
+                const survey=JSON.parse(JSON.stringify(sources[0]));
+                survey.id=FigDoc.uid('series-test-survey');survey.parent_id=null;survey.children=[];
+                survey.name='Survey (assembled test fixture)';survey.style={};
+                survey.transform={x:0,y:0,w:180,h:100,rotation:0};
+                survey.chart.data.inline={columns:['BE','Intensity'],rows:sources.flatMap(el=>{
+                  const c=el.chart,d=c.data.inline;
+                  return d.rows.map(row=>[row[d.columns.indexOf(c.mapping.x)],row[d.columns.indexOf(c.mapping.y)]]);
+                })};
+                survey.chart.data.source_info.block_label='Survey';
+                survey.chart.data.source_info.test_fixture='assembled measured narrow blocks, not an acquired survey';
+                survey.chart.mapping={x:'BE',y:'Intensity'};
+                survey.chart.characterization={technique:'XPS',x_reverse:true,curves:[]};
+                ids.push(survey.id);operations.push({op:'add_element',element:survey});
+              }
+              await App.commit(operations,{label:'Declared series test surveys'});return ids;
+            }""", groups)
+            page.locator('#tab-layers').click()
+            page.locator('.layer-row[data-id="%s"]' % groups[0][0]).click()
+            page.locator('#tab-props').click()
+            page.get_by_role('button', name='XPS 系列报告…', exact=True).click()
+            dialog = page.locator('[data-testid="xps-series-dialog"]')
+            files = dialog.locator('[data-testid="xps-series-file"]')
+            self.assertEqual(files.count(), 2)
+            for i in range(2):
+                files.nth(i).check()
+                dialog.locator('[data-testid="xps-series-confirmed"]').nth(i).fill('C, O')
+            page.get_by_role('button', name='核验并计算系列报告', exact=True).click()
+            page.wait_for_selector('[data-testid="xps-series-summary"]', timeout=120000)
+            summary = page.locator('[data-testid="xps-series-summary"]')
+            self.assertTrue(summary.locator('[data-testid="xps-series-figures"]').is_disabled())
+            summary.locator('[data-testid="xps-series-write-recommended"]').click()
+            page.wait_for_function("() => document.querySelector('[data-testid=\"xps-series-summary\"] [data-testid=\"xps-series-status\"]').textContent.includes('已写入')")
+            originals = page.evaluate('App.doc.elements')
+            canvas = page.evaluate('App.doc.canvas')
+            history = page.evaluate('App.doc.history.length')
+            fitted_ids = {e['id'] for e in originals if e.get('chart', {}).get('fit')}
+            self.assertEqual(len(fitted_ids), 4)
+            self.assertTrue(all(sid not in fitted_ids for sid in survey_ids))
+
+            # Use the real button and renderer: the caller supplies fitted narrow ids only.
+            summary.locator('[data-testid="xps-series-figures"]').click()
+            page.wait_for_function('(n)=>App.doc.history.length===n+1', arg=history)
+            self.assertIn('已生成 3 张投稿组图', summary.inner_text())
+            generated = page.evaluate(r"""before => App.doc.elements.filter(e=>!before.includes(e.id)&&e.chart)
+              .map(e=>({id:e.id,fit:!!e.chart.fit,source:e.chart.data.source_info.xps_figures}))""",
+                [e['id'] for e in originals])
+            surveys = [e for e in generated if e['source']['kind'] == 'survey']
+            regions = [e for e in generated if e['source']['kind'] == 'region']
+            self.assertEqual(len(surveys), 1)
+            self.assertEqual({s['chart_id'] for s in surveys[0]['source']['sources']}, set(survey_ids))
+            self.assertEqual(len({s['sha256'] for s in surveys[0]['source']['sources']}), 2)
+            self.assertEqual(len(regions), 4)
+            self.assertEqual({e['source']['region'] for e in regions}, {'c1s', 'o1s'})
+            self.assertEqual({e['source']['source_chart_id'] for e in regions}, fitted_ids)
+            self.assertTrue(all(e['fit'] for e in regions))
+            panels = page.evaluate(r"""before => App.doc.elements.filter(e=>!before.includes(e.id)&&e.type==='panel'&&!e.parent_id)
+              .map(e=>({name:e.name,rows:e.panelLayout.rows,cols:e.panelLayout.cols}))""",
+                [e['id'] for e in originals])
+            self.assertEqual({p['name'] for p in panels}, {'XPS survey', 'C1s', 'O1s'})
+            self.assertEqual(len(panels), 3)
+            self.assertTrue(all((p['rows'], p['cols']) == (1, 2) for p in panels if p['name'] != 'XPS survey'))
+            self.assertEqual(page.evaluate('(n)=>App.doc.elements.slice(0,n)', len(originals)), originals)
+            page.locator('.ui-modal-overlay').last.get_by_role('button', name='关闭', exact=True).click()
+            page.locator('#btn-undo').click()
+            page.wait_for_function('(n)=>App.doc.elements.length===n', arg=len(originals))
+            self.assertEqual(page.evaluate('App.doc.elements'), originals)
+            self.assertEqual(page.evaluate('App.doc.canvas'), canvas)
+        finally:
+            page.context.close()
+
+
 if __name__ == "__main__":
     unittest.main()
