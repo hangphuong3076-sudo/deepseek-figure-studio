@@ -2177,6 +2177,18 @@ def tool_figure_ms_figure(a):
         raise ToolError("请提供已确认的 MS 分析结果")
     resolution_messages = []
     preview_used = False
+    source_warnings = []
+
+    def collect_warnings(source):
+        source_warnings.extend(source.get("warnings", []))
+        for key in ("summary", "source_summary", "spectrum", "match", "library"):
+            if isinstance(source.get(key), dict):
+                collect_warnings(source[key])
+        for step in source.get("steps", {}).values():
+            if isinstance(step, dict):
+                collect_warnings(step)
+        for trace in source.get("traces", []):
+            collect_warnings(trace)
 
     def full_resolution(source, route):
         nonlocal preview_used
@@ -2188,8 +2200,10 @@ def tool_figure_ms_figure(a):
             resolution_messages.append("PREVIEW：显式允许降采样色谱/截断质谱；不适合完整分辨率报告")
             return source
         import ms
+        from ms import chromatography as gc
         source_p = source.get("summary", {}).get("parameters", {})
-        request = dict(source_p.get("request", {}))
+        request_keys = ("sha256", "peak_id", "rt_min") if route == "gcms/spectrum" else ("sha256",)
+        request = {k: v for k, v in source_p.get("request", {}).items() if k in request_keys}
         sha = source.get("sha256") or request.get("sha256")
         suggestion = "请用 figure_ms_analyze 重新请求 %s，parameters.max_points=10000；或显式 parameters.allow_preview=true（图注标为预览）" % route
         if not sha:
@@ -2200,8 +2214,12 @@ def tool_figure_ms_figure(a):
             if "rt_min" not in source:
                 raise ToolError("缺少质谱提取位置；" + suggestion)
             request["rt_min"] = source["rt_min"]
-        request["parameters"] = {**{k: v for k, v in source_p.items() if k != "request"}, "max_points": 10000}
         request["template"] = source.get("summary", {}).get("template", "gcms-product-screen")
+        request["parameters"] = {k: v for k, v in source_p.items() if k in gc.TEMPLATES.get(request["template"], {})}
+        # The summary's resolved bin is evidence, not an explicit user override.
+        if route == "gcms/spectrum" and source_p.get("spectrum_bin_source") == "query_mode":
+            request["parameters"].pop("spectrum_bin_da", None)
+        request["parameters"]["max_points"] = 10000
         try:
             full = ms.dispatch(route, request, {"data_dir": FIGPATHS.data_dir()})
         except (ValueError, LookupError, TypeError) as exc:
@@ -2341,9 +2359,10 @@ def tool_figure_ms_figure(a):
         spectrum_source = result.get("spectrum", result)
         meta["nominal_mass"] = (spectrum_source.get("nominal_mass") is True or
                                 all(abs(row[0] - round(row[0])) < 1e-8 for row in data["rows"]))
+    collect_warnings(result)
     summary = {"template": template_id, "parameters": {**p, "top_n": meta["top_n"]} if template_id == "tpl-ms-stick" else p,
                "source_summary": result.get("summary"), "defaults_basis": "经验默认值：TIC 最大强度偏移比例 0.35、杆谱最强标签数 6、显示上限 20",
-               "warnings": list(result.get("warnings", [])) + resolution_messages}
+               "warnings": list(dict.fromkeys(source_warnings + resolution_messages))}
     data["source_info"] = {**data.get("source_info", {}), "ms_figure": meta, "ms_summary": summary}
     _require_template_applicable(template_id)
     built = bcall("presets.template_from_stats", template_id=template_id, data=data,
@@ -2402,6 +2421,7 @@ def tool_figure_ms_figure(a):
             if (any("\u2e80" <= c <= "\uffff" for c in label) and label not in p.get("label_map", {}) and
                     label != meta.get("unassigned_label", "未归类") and not label.startswith("其他（各条件均 <")):
                 summary["warnings"].append("Missing label_map: " + label)
+    summary["warnings"] = list(dict.fromkeys(summary["warnings"]))
     # Render before adding: invalid geometry or label crowding cannot create a broken canvas chart.
     _render_svg({**doc, "elements": [element], "panels": []})
     out, _ = _apply_ops_with_history(doc, [{"op": "add_element", "element": element}], "创建 MS 发表图", "template")
