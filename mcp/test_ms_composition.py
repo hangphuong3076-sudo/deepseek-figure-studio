@@ -1,4 +1,5 @@
 import copy
+import math
 from pathlib import Path
 import sys
 import unittest
@@ -8,6 +9,132 @@ from ms import composition, dispatch
 
 
 class CompositionTests(unittest.TestCase):
+    def test_rule_order_reasons_ties_denominators_echo_and_no_mutation(self):
+        run = {"run_label": "A", "similarity_column": "SI", "similarity_scale": "0-100", "peaks": [
+            {"row": 1, "rt_min": 1, "area": 40, "similarity": 74, "category": "排除SI"},
+            {"row": 2, "rt_min": 2, "area": 10, "similarity": None, "category": "缺失SI"},
+            {"row": 3, "rt_min": 3, "area": 5, "similarity": 90, "category": "小峰"},
+            {"row": 4, "rt_min": 5, "area": 15, "similarity": 75, "category": "并列后"},
+            {"row": 5, "rt_min": 4, "area": 15, "similarity": 75, "category": "并列前"},
+            {"row": 6, "rt_min": 6, "area": 15, "similarity": 80, "category": "并列末"}]}
+        before = copy.deepcopy(run)
+        rule = {"min_similarity": 75, "min_area_pct": 10, "top_n_by_area": 1, "rule_label": "实验室选择"}
+        result = composition.compose([run], {"report_rule": rule})
+        self.assertEqual(result["categories"], ["并列前"])
+        self.assertEqual(result["totals"]["A"]["percent_sum"], 15)
+        self.assertEqual(result["kept_share_of_total"], {"A": 15})
+        self.assertEqual([p["reasons"] for p in result["excluded_peaks"]], [
+            ["similarity_below"], ["missing_similarity"], ["below_min_area_pct"], ["outside_top_n"], ["outside_top_n"]])
+        self.assertEqual(result["excluded_peaks"][0]["area_pct"], 40)
+        self.assertEqual(result["report_rule"]["percent_basis"], "of_total")
+        self.assertEqual(result["report_rule"]["resolved_similarity_scales"], {"A": "0-100"})
+        self.assertIn("实验室选择", " ".join(result["figure_notes"]))
+        self.assertIn("area % 不等于质量分数", " ".join(result["figure_notes"]))
+        self.assertFalse(any("不在 100" in w for w in result["warnings"]))
+        self.assertEqual(run, before)
+        result = composition.compose([run], {"report_rule": {**rule, "percent_basis": "renormalized"}})
+        self.assertEqual(result["totals"]["A"]["percent_sum"], 100)
+        self.assertEqual(result["kept_share_of_total"]["A"], 15)
+        self.assertEqual(result["totals"]["A"]["of_total_percent_sum"], 15)
+
+    def test_missing_si_blocks_preflight_and_execution_unless_explicit_skip(self):
+        runs = [{"run_label": "缺SI", "peaks": [{"area": 60}, {"area": 40}]}]
+        for preflight in (False, True):
+            with self.subTest(preflight=preflight), self.assertRaisesRegex(ValueError, "缺SI.*阻断"):
+                dispatch("gcms/composition", {"runs": runs, "validate": preflight,
+                    "parameters": {"report_rule": {"min_similarity": 75}}}, {})
+        result = composition.compose(runs, {"report_rule": {
+            "min_similarity": 75, "on_missing_similarity": "skip_rule", "top_n_by_area": 1}})
+        self.assertEqual(result["kept_share_of_total"], {"缺SI": 60})
+        self.assertTrue(any("未验证 SI 合格" in n for n in result["figure_notes"]))
+        self.assertTrue(any("skip_rule" in n for n in result["warnings"]))
+        # An existing but empty column excludes each missing score, even under skip_rule.
+        runs[0]["similarity_column"] = "SI"
+        result = composition.compose(runs, {"report_rule": {"min_similarity": 75, "on_missing_similarity": "skip_rule"}})
+        self.assertEqual(result["kept_share_of_total"], {"缺SI": 0})
+        self.assertEqual([p["reasons"] for p in result["excluded_peaks"]], [["missing_similarity"]] * 2)
+
+    def test_mixed_runs_missing_si_names_the_blocked_run(self):
+        good = {"run_label": "有SI", "peaks": [{"area": 1, "similarity": 90}]}
+        bad = {"run_label": "无SI", "peaks": [{"area": 1}]}
+        with self.assertRaisesRegex(ValueError, "无SI.*阻断"):
+            composition.compose([good, bad], {"report_rule": {"min_similarity": 75}})
+
+    def test_similarity_scales_convert_before_threshold_including_boundaries(self):
+        for scale, maximum in (("0-1", 1), ("0-100", 100), ("0-999", 999)):
+            run = {"run_label": scale, "similarity_scale": scale, "peaks": [
+                {"area": 60, "similarity": .75 * maximum}, {"area": 40, "similarity": .74 * maximum}]}
+            for threshold_scale, threshold_max in (("0-1", 1), ("0-100", 100), ("0-999", 999)):
+                with self.subTest(scale=scale, threshold_scale=threshold_scale):
+                    result = composition.compose([run], {"report_rule": {
+                        "min_similarity": .75 * threshold_max, "similarity_scale": threshold_scale}})
+                    self.assertEqual(result["kept_share_of_total"][scale], 60)
+        run = {"run_label": "推断", "peaks": [{"area": 1, "similarity": .85}]}
+        result = composition.compose([run], {"report_rule": {"min_similarity": 75}})
+        self.assertEqual(result["report_rule"]["resolved_similarity_scales"], {"推断": "0-1"})
+        self.assertTrue(any("尺度有歧义" in n for n in result["figure_notes"]))
+
+    def test_merge_after_filter_and_basis_conversion(self):
+        run = {"run_label": "A", "peaks": [{"area": 95, "category": "剔除", "similarity": 0},
+            {"area": 4, "category": "主类", "similarity": 90}, {"area": 1, "category": "小类", "similarity": 90}]}
+        options = {"report_rule": {"min_similarity": 75}, "merge_below_pct": 2}
+        total = composition.compose([run], options)
+        self.assertEqual(total["summary"]["merged_categories"], ["小类"])
+        self.assertNotIn("剔除", total["categories"])
+        self.assertEqual(total["totals"]["A"]["total"], 5)
+        options["report_rule"]["percent_basis"] = "renormalized"
+        normalized = composition.compose([run], options)
+        self.assertEqual(normalized["summary"]["merged_categories"], [])
+        self.assertEqual(normalized["totals"]["A"]["total"], 100)
+
+    def test_reported_basis_and_per_run_denominator(self):
+        runs = [{"run_label": "A", "peaks": [{"area": 60, "area_pct": 59}, {"area": 40, "area_pct": 39}]},
+                {"run_label": "B", "peaks": [{"area": 9, "area_pct": 90}, {"area": 1, "area_pct": 10}]}]
+        result = composition.compose(runs, {"basis": "area_pct_reported", "report_rule": {"top_n_by_area": 1}})
+        self.assertEqual(result["kept_share_of_total"], {"A": 60, "B": 90})
+        self.assertEqual(result["totals"]["A"]["total"], 59)
+        result = composition.compose(runs, {"basis": "area_pct_reported", "report_rule": {"top_n_by_area": 1, "percent_basis": "renormalized"}})
+        self.assertTrue(all(math.isclose(t["total"], 100) for t in result["totals"].values()))
+        self.assertNotIn("不再归一化", result["summary"]["basis_note"])
+
+    def test_duplicate_peaks_retained_and_top_n_warning(self):
+        run = {"run_label": "A", "possible_duplicates": [{"row_a": 1, "row_b": 2}],
+               "peaks": [{"area": 40, "rt_min": 1}, {"area": 35, "rt_min": 1.001}, {"area": 25, "rt_min": 2}]}
+        result = composition.compose([run], {"report_rule": {"top_n_by_area": 2}})
+        self.assertEqual(result["kept_share_of_total"]["A"], 75)
+        self.assertTrue(any("top-N" in n and "拆分峰重复计数" in n for n in result["warnings"]))
+
+    def test_empty_rule_zero_area_and_invalid_rule_options(self):
+        self.assertIsNone(composition.compose(self.runs)["report_rule"])
+        result = composition.compose(self.runs, {"report_rule": {}})
+        self.assertEqual(result["totals"]["A"]["total"], 100)
+        result = composition.compose([{"run_label": "zero", "peaks": [{"area": 0}]}],
+                                     {"report_rule": {"percent_basis": "renormalized"}})
+        self.assertEqual(result["totals"]["zero"]["total"], 0)
+        for rule in ({"min_similarity": -1}, {"min_similarity": 101}, {"top_n_by_area": True},
+                     {"top_n_by_area": 0}, {"top_n_by_area": 1.5}, {"min_area_pct": 101},
+                     {"percent_basis": "mass"}, {"on_missing_similarity": "pass"},
+                     {"similarity_scale": "auto"}, {"unknown": 1}, {"rule_label": 1}):
+            with self.subTest(rule=rule), self.assertRaises(ValueError):
+                composition.compose(self.runs, {"report_rule": rule})
+
+    def test_reported_percentage_only_table_ranks_without_mixing_units(self):
+        for first_area in (None, 3000):
+            with self.subTest(first_area=first_area):
+                runs = [{"run_label": "百分比", "peaks": [{"area": first_area, "area_pct": 30}, {"area_pct": 70}]}]
+                result = composition.compose(runs, {"basis": "area_pct_reported", "report_rule": {"top_n_by_area": 1}})
+                self.assertEqual(result["kept_share_of_total"]["百分比"], 70)
+                self.assertEqual(result["totals"]["百分比"]["total"], 70)
+                self.assertTrue(any("未混用" in w for w in result["warnings"]))
+
+    def test_import_similarity_metadata_reaches_composition(self):
+        from ms.peak_tables import import_table
+        runs = import_table(b"R.Time,Area,SI (0-999)\n1,60,850\n2,40,700\n", "linked.csv")["runs"]
+        result = dispatch("gcms/composition", {"runs": runs, "parameters": {
+            "report_rule": {"min_similarity": 75}}}, {})
+        self.assertEqual(result["kept_share_of_total"], {"linked": 60})
+        self.assertEqual(result["report_rule"]["resolved_similarity_scales"], {"linked": "0-999"})
+
     def setUp(self):
         self.runs = [{"run_label": "A", "condition": 300, "condition_unit": "°C", "peaks": [
             {"row": 2, "area": 30, "area_pct": 29, "category": "吡嗪类"},
@@ -94,6 +221,28 @@ class CompositionTests(unittest.TestCase):
             composition.compose([self.runs[0], self.runs[0]])
         with self.assertRaises(ValueError):
             composition.compose(self.runs, {"basis": "mass_fraction"})
+
+
+@unittest.skipUnless(Path("F:/2026-11/GCMS数据/HTL-oil_已标注(1).xlsx").is_file(), "私有标注峰表不可用")
+class RealReportingTests(unittest.TestCase):
+    def test_annotated_top50_of_total_keeps_known_share_without_si(self):
+        from ms.peak_tables import import_request
+        path = Path("F:/2026-11/GCMS数据/HTL-oil_已标注(1).xlsx")
+        runs = [r for r in import_request({"path": str(path)})["runs"] if r["run_label"].startswith("HTL-")]
+        expected = {"HTL-260-oil": 95.6216863195155, "HTL-280-oil": 93.04973667496446,
+                    "HTL-300-oil": 90.2414227840615, "HTL-320-oil": 87.98708201764676,
+                    "HTL-340-oil": 83.26066243585663}
+        result = dispatch("gcms/composition", {"runs": runs, "parameters": {
+            "report_rule": {"top_n_by_area": 50, "percent_basis": "of_total"}}}, {})
+        self.assertEqual(set(result["kept_share_of_total"]), set(expected))
+        for run in runs:
+            label = run["run_label"]
+            self.assertIsNone(run["similarity_column"])
+            self.assertEqual(result["totals"][label]["peak_count"], 50)
+            self.assertAlmostEqual(result["kept_share_of_total"][label], expected[label], places=8)
+            self.assertAlmostEqual(math.fsum(row["values"][label] for row in result["table"]), expected[label])
+        with self.assertRaisesRegex(ValueError, "HTL-260-oil.*阻断"):
+            composition.compose(runs, {"report_rule": {"min_similarity": 75, "top_n_by_area": 50}})
 
 
 if __name__ == "__main__":

@@ -26,14 +26,17 @@ _ALIASES = {
     "height": ("峰高", "height", "peakheight"),
     "height_pct": ("峰高%", "height%", "heightpct", "%height"),
     "formula": ("化学式", "分子式", "formula", "molecularformula"),
-    "name": ("name", "compound", "compoundname"),
+    "name": ("name", "compound", "compoundname", "compname"),
     "name_zh": ("化学名", "中文名", "中文名称"),
     "mw": ("分子量", "mw", "molweight", "molecularweight"),
     "category": ("类别", "分类", "category", "class"),
     "cas": ("cas", "cas#", "casno", "casnumber"),
-    "si": ("si", "similarity", "similarityindex"),
+    "similarity": ("si", "similarity", "similarityindex", "相似度", "相似度%", "sim", "match",
+                   "si%", "similarity%", "similarityindex%", "si0-100", "si0-1", "si0-999",
+                   "similarity0-100", "similarity0-1", "similarity0-999"),
 }
-_NUMERIC = {"rt_min", "area", "area_pct", "height", "height_pct", "mw", "si"}
+_NUMERIC = {"rt_min", "area", "area_pct", "height", "height_pct", "mw", "similarity"}
+SIMILARITY_SCALES = {"0-1": 1, "0-100": 100, "0-999": 999}
 
 
 def _normal(value):
@@ -41,6 +44,23 @@ def _normal(value):
 
 
 _FIELDS = {alias: key for key, aliases in _ALIASES.items() for alias in aliases}
+
+
+def similarity_scale(values, column=None):
+    """Keep scores in source units; range inference is explicitly provisional."""
+    header = _normal(column)
+    for scale in ("0-999", "0-100", "0-1"):
+        if scale in header:
+            return scale, False
+    if "%" in header:
+        return "0-100", False
+    values = [v for v in values if v is not None]
+    if not values:
+        return None, True
+    maximum = max(values)
+    if maximum > 100:
+        return "0-999", False
+    return ("0-1" if maximum <= 1 else "0-100"), True
 
 
 def _rt_header(value):
@@ -120,6 +140,8 @@ def _sheet(sheet, rows):
     if len(rt_columns) != 1:
         return None, "检测到 %d 个保留时间列，属于汇总/多运行表；本轮不进行跨运行对齐" % len(rt_columns)
     mapping, extra, columns, warnings = {}, {}, {}, []
+    hit_column = next((i for i, label in enumerate(labels)
+                       if _normal(label) in ("hit", "hit#", "hitno", "hitnumber")), None)
     for i, label in enumerate(labels):
         key = _FIELDS.get(_normal(label))
         if i == rt_columns[0] and key != "rt_min":
@@ -132,6 +154,7 @@ def _sheet(sheet, rows):
             if key:
                 warnings.append("重复列 %s（第 %d 列）保存在 extra" % (label, i+1))
     peaks = []
+    similarity_percent = False
     for row_number, row in enumerate(rows, header_number + 1):
         if all(_empty(v) for v in row):
             continue
@@ -143,6 +166,13 @@ def _sheet(sheet, rows):
             warnings.append("第 %d 行出现重复表头，已跳过；请核对该工作表是否拼接多张表" % row_number)
             continue
         cells = {key: row[i] if i < len(row) else None for key, i in mapping.items()}
+        # Long-form hit tables repeat a peak per candidate; import only Hit #1.
+        if hit_column is not None:
+            hit = row[hit_column] if hit_column < len(row) else None
+            match = re.fullmatch(r"(?:hit\s*#?\s*)?(\d+)", str(hit or "").strip(), re.I)
+            if not match or int(match[1]) != 1:
+                warnings.append("第 %d 行 Hit # 非 1 或无效，未作为独立积分峰导入" % row_number)
+                continue
         rt = _number(cells.get("rt_min"))
         if rt is None or rt < 0:
             warnings.append("第 %d 行保留时间缺失或无效，已跳过（可能为合计/备注行）" % row_number)
@@ -151,6 +181,8 @@ def _sheet(sheet, rows):
         peak.update({"row": row_number, "extra": {}})
         for key, value in cells.items():
             if key in _NUMERIC:
+                if key == "similarity" and isinstance(value, str) and value.strip().endswith("%"):
+                    similarity_percent = True
                 numeric = _number(value)
                 if not _empty(value) and (numeric is None or numeric < 0):
                     warnings.append("第 %d 行 %s 不是非负有限数值，置为 null；原值保存在 extra" % (row_number, columns[key]))
@@ -170,6 +202,20 @@ def _sheet(sheet, rows):
             warnings.append(warning)
         peaks.append(peak)
     total_area = math.fsum(p["area"] for p in peaks if p["area"] is not None)
+    column = columns.get("similarity")
+    scale, ambiguous = similarity_scale([p["similarity"] for p in peaks],
+                                         (column + "%") if column and similarity_percent else column)
+    for peak in peaks:
+        score = peak["similarity"]
+        if score is not None and score > SIMILARITY_SCALES.get(scale, 999):
+            warnings.append("第 %d 行相似度超出 %s，置为 null；原值保存在 extra" % (peak["row"], scale))
+            peak["extra"][column] = score
+            peak["similarity"] = None
+        peak["si"] = peak["similarity"]  # Compatibility with the phase-2 import contract.
+    if column and ambiguous:
+        warnings.append("相似度尺度有歧义：按数值范围暂定 %s；低分 0–100/0–999 也可能落在此范围，请核对导出尺度并显式设置 run.similarity_scale" % (scale or "未知（全空）"))
+    if column:
+        warnings.append("相似度为谱库匹配分数（%s），不代表鉴定概率；原值保留，未换算" % (scale or "尺度未知"))
     for peak in peaks:
         peak["area_pct_computed"] = peak["area"] / total_area * 100 if total_area > 0 and peak["area"] is not None else None
     possible_duplicates = _possible_duplicates(peaks)
@@ -180,12 +226,16 @@ def _sheet(sheet, rows):
             return "%g%%（计算）" % computed if computed is not None else "未提供"
         warnings.append(
             "可能重复/重叠积分：第 %d 行（RT %.3f min，area=%g，area_pct=%s）与第 %d 行（RT %.3f min，area=%g，area_pct=%s）；"
-            "经验默认值 RT 容差≤0.002 min，均保留" %
+            "经验默认值 RT 容差≤0.002 min，均保留；top-N 可能将拆分峰重复计数" %
             (pair["row_a"], pair["rt_min_a"], pair["area_a"], show_pct(pair["area_pct_a"], pair["area_pct_computed_a"]),
              pair["row_b"], pair["rt_min_b"], pair["area_b"], show_pct(pair["area_pct_b"], pair["area_pct_computed_b"])))
     if not peaks:
         return None, "检测到保留时间表头，但没有有效峰行"
+    if column:
+        columns["si"] = column
     return {"sheet": sheet, "run_label": sheet, "columns": columns, "peaks": peaks,
+            "similarity_column": column, "similarity_scale": scale if column else None,
+            "similarity_scale_ambiguous": ambiguous if column else False,
             "warnings": warnings, "possible_duplicates": possible_duplicates}, None
 
 

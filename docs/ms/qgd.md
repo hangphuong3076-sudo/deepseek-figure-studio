@@ -67,6 +67,19 @@ TIC 块保留 `TIC Data`，BPC 块由每扫描最大强度计算，均使用分�
 
 真实两份工作簿均返回 6 张可导入表，峰行数依序为 98、91、89、100、103、89；汇总表各跳过 1 张。最后的 Sheet3 在第 92 行分节处截断，保留前面 89 个峰；它与其他油相表内容有重叠，UI 应让用户选择单次运行，不能把所有工作表暗中合并统计。标注版的五个油相表 area_pct/height_pct 都保留 null。逐表列映射、公式核对和警告数量见私有验证 JSON 与任务报告。
 
+## 相似度导入与内嵌检索结果调查（polish1）
+
+普通表格新增 `peak.similarity`（源数值或 null，兼容 si 同值）、`run.similarity_column`（原表头或 null）、`run.similarity_scale` 和 `similarity_scale_ambiguous`。支持 SI、Similarity、Similarity Index、相似度、相似度(%)、Sim.、Match；CompName 也映射为 name。表头/单元格显式尺度优先于数值范围推断，0–1/0–100 范围有歧义必须提示；不把 SI 当作概率，不偷偷归一化。含 Hit#/Hit #/Hit 排名列的长表只导入第一候选（数值 1 或 Hit 1/Hit #1），其他候选行明确告警并跳过，防止重复计算同一积分面积。分节 ASCII、PDF 排版和宽式 Hit 1 分组仍不猜测解析；证据、尺度与限制见 [报告规则依据](../references/ms/reporting.md)。
+
+三个有数据的文件再次按记录核对：HTL-320-oil 与 HTL-340-oil 均 N=80，ap-280 N=82；Search Results 长度为 12+N×208，Spectrum Table 为 16+N×72，Spectrum Compound Name 为 16+N×136，MC Peak Table 为 N×208。调查候选偏移如下，**不是可泛化的产品读取协议**：
+
+- 名称：Spectrum Compound Name 每记录 +8 的 128 字节 NUL 字符串，与 MC Peak Table 每记录 +80 字符串在 80/80/82 条内部吻合。
+- MC Peak Table +4 uint32 毫秒疑似插值峰顶 RT；Spectrum Table +12 uint32 毫秒是对应谱扫描 RT，二者不能混称。
+- 与标注 xlsx 按去首尾空格后的完整 Name 匹配，HTL-320-oil 为 63/80，HTL-340-oil 为 59/80；再要求 RT 与三位小数导出精度一致（差≤0.000500001 min），同时吻合为 **62/80、54/80**。其余记录未获交叉验证，不能当作现有 xlsx 的替代；ap-280 无对应 xlsx 表。
+- Search Results 每记录首 uint16 疑似候选数；+8 起每 8 字节疑似 uint32 库条目、uint16 库序号、uint16 分数。数值形态像 SI，但 xlsx 无 SI 可独立核实，因此仅在用户 F: 分析目录的 `qgd_search_investigation.json` 以 **unverified_similarity** 保存。未找到可独立核对的 CAS/Formula 字段；库条目号不等于 CAS。
+
+**reader 未作检索字段扩展，任何上述候选都不通过 reader 暴露。** 用户需从同一份已保存 qgd 的 GCMSsolution 处理结果导出：峰号、峰顶 RT、谱扫描 RT、Hit#、CompName、SI/Similarity（附分数尺度）、库名/条目号、CAS、Formula；每峰首候选及若干峰的全部候选都要包含。只有与该导出逐项吻合，才可将 SI 字段升级为产品功能；不能仅凭 0–100 的形态认定其含义。
+
 ## 测试与集成
 
 `mcp/test_ms_qgd.py` 内建独立最小 CFB writer，生成 v3/v4、mini-stream、多扇区、外置 DIFAT 与 w=2/3 已知扫描，覆盖损坏输入、自动注册、HTTP 导入→缓存→色谱；真实十文件测试缺数据时跳过。`mcp/test_ms_peak_tables.py` 使用 openpyxl 生成工作簿、手写小型 BIFF8 验证 xlrd 路径，并核对真实两工作簿。
