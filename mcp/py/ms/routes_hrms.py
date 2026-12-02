@@ -1,5 +1,6 @@
 """Self-discovered HRMS routes. Requests and confirmation contract: docs/ms/hrms.md."""
 import time
+from copy import deepcopy
 import numpy as np
 
 from . import route, store
@@ -72,6 +73,8 @@ def _input(body, ctx, p):
                     mz_bin_da=p["mz_bin_da"], ms_level=p["ms_level"], polarity=p["polarity"])
             source["warnings"].append("请核对导入告警：缓存模式可能来自启发式，缺失 RT 可能以 0 min 占位")
             source["total_scan_count"] = len(scans["rt_min"])
+            source["rt_window"] = [float(v) for v in body["rt_window"]]
+            source["rt_min"] = float(scans["rt_min"][source["scan_indices"][0]]) if source["scan_count"] == 1 else None
             return source
         index = sp.integer(body.get("scan_index", 0), "scan_index", 0)
         if index >= len(scans["rt_min"]):
@@ -100,6 +103,7 @@ def _input(body, ctx, p):
 
 def _finish(result, name, template, p, source, started):
     warnings = list(dict.fromkeys([sp.EMPIRICAL]+source.get("warnings", [])+result.get("warnings", [])))
+    result["source"] = source["source"]
     result["summary"] = {"template": template, "parameters": p, "engine_version": sp.ENGINE_VERSION,
         "counts": {"scans": source["scan_count"], "input_points": len(source["mz"]),
                    "peaks": len(result.get("peaks", [])), "clusters": len(result.get("clusters", [])),
@@ -112,6 +116,19 @@ def _finish(result, name, template, p, source, started):
 def _prepare(body, ctx, default):
     template, p = _parameters(body, default)
     source = _input(body, ctx, p)
+    request = {"template": template, "parameters": deepcopy(p)}
+    if "sha256" in body:
+        request["sha256"] = body["sha256"]
+        selection = "rt_window" if "rt_window" in body else "scan_index"
+        request[selection] = deepcopy(body.get(selection, 0))
+    else:
+        request.update(deepcopy({k: body[k] for k in
+            ("mz", "intensity", "centroided", "polarity", "ms_level") if k in body}))
+    source["source"] = {"kind": "cache" if "sha256" in body else "inline",
+        "scan_indices": source.get("scan_indices", []), "rt_window": source.get("rt_window"),
+        "rt_min": source.get("rt_min"), "request": request}
+    if "sha256" in body:
+        source["source"]["sha256"] = body["sha256"]
     if p["polarity"] is None:
         p["polarity"] = source["polarity"]
     elif p["polarity"] not in (-1, 1):

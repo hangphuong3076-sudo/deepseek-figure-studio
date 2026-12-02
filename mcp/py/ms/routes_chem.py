@@ -89,8 +89,52 @@ def search_route(body, ctx):
     if body.get("polarity") is not None and body["polarity"] != (1 if z > 0 else -1):
         raise ValueError("polarity 与 charge 符号不一致")
     observed = body.get("isotopes_observed")
+    envelope = None
     if "sha256" in body:
-        observed = _spectrum(body, ctx)
+        scan = _spectrum(body, ctx)
+        if "isotopes_observed" in body:
+            raise ValueError("缓存同位素证据须使用 envelope_peak_indices 或 cluster_id 选择，不接受 isotopes_observed")
+        if "envelope_peak_indices" in body and "cluster_id" in body:
+            raise ValueError("envelope_peak_indices 与 cluster_id 只能选择一个")
+        indices, cluster_parameters = [], None
+        mode = "omitted"
+        reason = "未显式选择包络，省略同位素评分；不使用全谱，请指定 envelope_peak_indices 或 cluster_id"
+        if "envelope_peak_indices" in body:
+            indices = body["envelope_peak_indices"]
+            if (not isinstance(indices, list) or not indices or
+                    any(isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(scan) for i in indices)):
+                raise ValueError("envelope_peak_indices 必须是缓存扫描中有效峰索引的非空整数列表")
+            if len(set(indices)) != len(indices):
+                raise ValueError("envelope_peak_indices 不可重复")
+            indices = sorted(indices)
+            mode = "explicit_peak_indices"
+            reason = "使用显式包络；所选 m/z 仅作为用户指定的单同位素假设"
+        elif "cluster_id" in body:
+            from . import spectrum as sp
+            from .routes_hrms import TEMPLATES
+            cluster_parameters = {k: TEMPLATES["hrms-small-molecule"][k] for k in
+                ("max_charge", "tolerance_ppm", "tolerance_da", "min_peaks", "max_missing", "averagine_carbon_per_da")}
+            clusters = sp.isotope_clusters([{"mz": mz, "intensity": intensity} for mz, intensity in scan],
+                **cluster_parameters, polarity=1 if z > 0 else -1)
+            cluster = next((c for c in clusters["clusters"] if c["id"] == body["cluster_id"]), None)
+            if cluster is None or cluster["charge"] != z:
+                raise ValueError("cluster_id 须为缓存扫描中与 charge 一致的同位素簇")
+            indices = cluster["peak_indices"]
+            mode = "explicit_cluster"
+            reason = "使用显式簇包络；单同位素峰与竞争电荷假设仍须人工核对"
+        if indices:
+            mz = chem.finite(_required(body, "mz"), "mz", positive=True)
+            ppm = chem.finite(_required(body, "tolerance_ppm"), "tolerance_ppm", positive=True)
+            if not any(abs(scan[i][0]-mz) <= mz*ppm*1e-6 for i in indices):
+                raise ValueError("所选包络须包含与 mz 在 tolerance_ppm 内一致的峰")
+        observed = [scan[i] for i in indices] if indices else None
+        envelope = {"source": mode, "automatic": False, "sha256": body["sha256"],
+            "scan_index": body["scan_index"], "cluster_id": body.get("cluster_id"),
+            "peak_indices": indices, "peaks_used": observed or [],
+            "isotope_scoring": bool(indices), "reason": reason}
+        if cluster_parameters is not None:
+            envelope["cluster_parameters"] = {**cluster_parameters, "mode": "small_molecule",
+                "polarity": 1 if z > 0 else -1}
     elif body.get("centroided") is not True:
         raise ValueError("分子式指认需要 centroided=true；轮廓谱须先质心化并提取候选 m/z")
     result = formula.search(_required(body, "mz"), _required(body, "tolerance_ppm"),
@@ -99,6 +143,9 @@ def search_route(body, ctx):
     result["summary"]["parameters"].update({"centroided": True, "sha256": body.get("sha256"),
         "scan_index": body.get("scan_index"), "polarity": body.get("polarity"),
         "calibration": body.get("calibration")})
+    if envelope is not None:
+        result["summary"]["isotope_evidence"] = envelope
+        result["summary"]["warnings"].append(envelope["reason"])
     if not body.get("calibration"):
         result["summary"]["warnings"].append("未提供校准记录，ppm 容差的仪器适用性待确认")
     return result
