@@ -4309,6 +4309,149 @@
         },
         "theme": "outline-academic"
       }
+    },
+    {
+      "category": "chart",
+      "panels": [
+        1,
+        1
+      ],
+      "journal_default": "nature-single",
+      "palette_default": "npg",
+      "id": "tpl-gcms-tic-overlay",
+      "name": "GC-MS 多温度 TIC 叠放",
+      "chart_type": "line_multi",
+      "default_mapping": {
+        "x": "保留时间数值列",
+        "y": "强度数值列",
+        "group": "运行分组列"
+      },
+      "characterization": {
+        "technique": "GC-MS TIC overlay",
+        "x_reverse": false,
+        "x_scale": "linear",
+        "x_label": "Retention time (min)",
+        "y_label": "Intensity (a.u.; offset)",
+        "curves": [],
+        "fit_model": null,
+        "fit_source": null,
+        "peak_annotations": [],
+        "normalize": "none",
+        "offset_each_series": 0.35
+      },
+      "chart_overrides": {
+        "presentation": {
+          "legend": {
+            "position": "inline"
+          },
+          "axes": {
+            "y": {
+              "tick": {
+                "hidden": true
+              }
+            }
+          }
+        }
+      },
+      "hints": [
+        "偏移量为全部输入 TIC 最大强度的比例；经验默认值 0.35，可配置",
+        "各曲线保留原始强度比例；右端标签来自运行名，峰标注由用户提供"
+      ],
+      "preview": "gcms-tic-overlay",
+      "notes": "多运行 TIC 仅作视觉叠放；偏移值不用于峰面积或统计。"
+    },
+    {
+      "category": "chart",
+      "panels": [
+        1,
+        1
+      ],
+      "journal_default": "nature-single",
+      "palette_default": "npg",
+      "id": "tpl-ms-stick",
+      "name": "MS EI 杆状质谱",
+      "chart_type": "line",
+      "default_mapping": {
+        "x": "m/z数值列",
+        "y": "相对丰度数值列"
+      },
+      "characterization": {
+        "technique": "MS stick",
+        "x_reverse": false,
+        "x_scale": "linear",
+        "x_label": "m/z",
+        "y_label": "Relative abundance (%)",
+        "curves": [],
+        "fit_model": null,
+        "fit_source": null,
+        "peak_annotations": [],
+        "normalize": "none",
+        "offset_each_series": null
+      },
+      "chart_overrides": {
+        "axes": {
+          "yMin": 0
+        },
+        "presentation": {
+          "legend": {
+            "position": "none"
+          }
+        }
+      },
+      "hints": [
+        "质心峰从零起画竖杆；最强 m/z 标签避让，数量可配置",
+        "可显式提供负向参考谱作镜像；谱库命中仍是候选"
+      ],
+      "preview": "ms-stick",
+      "notes": "基峰归一为 100%；标签数经验默认值 6；可选镜像参考谱需用户明确提供。"
+    },
+    {
+      "category": "chart",
+      "panels": [
+        1,
+        1
+      ],
+      "journal_default": "nature-single",
+      "palette_default": "npg",
+      "id": "tpl-gcms-class-composition",
+      "name": "GC-MS 类别峰面积组成",
+      "chart_type": "bar_stacked",
+      "default_mapping": {
+        "x": "条件类别列",
+        "y": "面积百分比数值列",
+        "group": "类别分组列"
+      },
+      "chart_overrides": {
+        "presentation": {
+          "legend": {
+            "position": "right"
+          }
+        },
+        "axes": {
+          "yMin": 0,
+          "xLabel": "Condition",
+          "yLabel": "Peak area (%)"
+        }
+      },
+      "hints": [
+        "面积百分比不等于质量分数或浓度，未应用响应因子",
+        "只按单个运行求和，不对齐跨运行化合物；保留未归类和其他/外源"
+      ],
+      "preview": "gcms-class-composition",
+      "notes": "图注：峰面积百分比不等于质量分数或浓度；须注明报告值或由峰面积计算。",
+      "characterization": {
+        "technique": "GC-MS class composition",
+        "x_label": "Condition",
+        "y_label": "Peak area (%)",
+        "curves": [],
+        "peak_annotations": [],
+        "normalize": "none",
+        "offset_each_series": null,
+        "x_reverse": false,
+        "x_scale": "linear",
+        "fit_model": null,
+        "fit_source": null
+      }
     }
   ]
 }
