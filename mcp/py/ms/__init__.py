@@ -2,6 +2,10 @@ import importlib
 import pkgutil
 
 
+class NotFound(LookupError):
+    """Unknown MS route or missing scan cache (HTTP 404); KeyError/IndexError are not."""
+
+
 ROUTES = {}
 UNAVAILABLE_ROUTES = {}
 _DISCOVERED = False
@@ -40,7 +44,7 @@ def dispatch(name, body, ctx):
     discover()
     fn = ROUTES.get(name)
     if fn is None:
-        raise LookupError("未找到质谱接口：%s" % name)
+        raise NotFound("未找到质谱接口：%s" % name)
     if not isinstance(body, dict):
         raise ValueError("质谱接口请求体必须是 JSON 对象")
     return fn(body, ctx)

@@ -1671,7 +1671,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
             data_dir = FIGPATHS.data_dir() if FIGPATHS is not None else PROJECT_DIR.parent
             result = MS.dispatch(
                 name, body, {"data_dir": data_dir})
-        except LookupError as exc:
+        except MS.NotFound as exc:
             self._send_json({"ok": False, "error": str(exc)}, 404)
             return
         self._send_json({"ok": True, "result": result})

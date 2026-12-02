@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import NotFound
+
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _REQUIRED_KEYS = (
@@ -181,7 +183,7 @@ def capture(dataset, data_dir):
 def _load_cached(data_dir, sha256):
     path = _cache_path(data_dir, sha256)
     if not path.is_file():
-        raise LookupError(_MISSING_CACHE_MESSAGE)
+        raise NotFound(_MISSING_CACHE_MESSAGE)
     try:
         with np.load(path, allow_pickle=False) as archive:
             scans = {key: archive[key] for key in archive.files}
