@@ -444,7 +444,7 @@
     if (!fd || typeof fd.renderChartSVG !== 'function') return false;
     var original = fd.renderChartSVG;
     if (original.__chartRenderWrapped) return false; // already installed
-    // 本地片段缓存：renderChartSVG 是 spec+w+h+dpi+字号 的纯函数；
+    // 本地片段缓存同时保存图例数据，命中时回放 legendCapture。
     // 拖动预览每帧重渲染整图时，未变图表直接命中缓存（签名按内容计算，
     // 克隆文档同样命中）。上限 24 项 FIFO。
     var localFragCache = {};
@@ -464,14 +464,19 @@
     }
     function callOriginal(chartSpec, opts) {
       var key = localFragKey(chartSpec, opts);
-      if (localFragCache[key] !== undefined) return localFragCache[key];
-      var out = original(chartSpec, opts);
-      if (localFragKeys.length >= LOCAL_FRAG_MAX) {
-        delete localFragCache[localFragKeys.shift()];
+      var entry = localFragCache[key];
+      if (entry === undefined) {
+        var capture = {};
+        var svg = original(chartSpec, Object.assign({}, opts, { legendCapture: capture }));
+        entry = { svg: svg, legendItems: capture.items || [] };
+        if (localFragKeys.length >= LOCAL_FRAG_MAX) {
+          delete localFragCache[localFragKeys.shift()];
+        }
+        localFragKeys.push(key);
+        localFragCache[key] = entry;
       }
-      localFragKeys.push(key);
-      localFragCache[key] = out;
-      return out;
+      if (opts && isObj(opts.legendCapture)) opts.legendCapture.items = entry.legendItems;
+      return entry.svg;
     }
     var wrapped = function (chartSpec, opts) {
       if (!backend()) return callOriginal(chartSpec, opts);
@@ -482,6 +487,7 @@
       var key = specKey(chartSpec, w, h, dpi);
       var hit = backendCache[key];
       if (hit && hit.state === 'ok') {
+        if (opts && isObj(opts.legendCapture)) callOriginal(chartSpec, opts);
         // Backend SVG is a full <svg>; FigRender.renderChart and
         // placeFragment embed it as a nested <svg> in mm space.
         return String(hit.svg);

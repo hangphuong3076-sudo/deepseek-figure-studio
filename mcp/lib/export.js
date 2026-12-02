@@ -234,6 +234,39 @@
     });
   }
 
+  // Replace only pHYs; keep the browser's compressed pixels and all other chunks intact.
+  function pngWithDpi(blob, dpi) {
+    return blob.arrayBuffer().then(function (buffer) {
+      var bytes = new Uint8Array(buffer);
+      var view = new DataView(buffer);
+      var chunk = new Uint8Array(21);
+      var data = new DataView(chunk.buffer);
+      data.setUint32(0, 9);
+      chunk.set([112, 72, 89, 115], 4); // pHYs
+      var pixelsPerMetre = Math.round(dpi / 0.0254);
+      data.setUint32(8, pixelsPerMetre);
+      data.setUint32(12, pixelsPerMetre);
+      chunk[16] = 1;
+      var crc = 0xFFFFFFFF;
+      for (var i = 4; i < 17; i++) {
+        crc ^= chunk[i];
+        for (var bit = 0; bit < 8; bit++) {
+          crc = (crc >>> 1) ^ ((crc & 1) ? 0xEDB88320 : 0);
+        }
+      }
+      data.setUint32(17, (crc ^ 0xFFFFFFFF) >>> 0);
+      var parts = [bytes.subarray(0, 8)];
+      for (var pos = 8; pos < bytes.length;) {
+        var end = pos + 12 + view.getUint32(pos);
+        var type = view.getUint32(pos + 4);
+        if (type !== 0x70485973) parts.push(bytes.subarray(pos, end));
+        if (type === 0x49484452) parts.push(chunk); // after IHDR, before IDAT
+        pos = end;
+      }
+      return makeBlob(parts, "image/png");
+    });
+  }
+
   // ------------------------------------------------------------------
   // Minimal PDF builder: one page, document rasterized as a raw RGB
   // image XObject filling the page (baseline PDF 1.4, no compression).
@@ -376,6 +409,8 @@
       var mime = (format === "png") ? "image/png" : "image/jpeg";
       return rasterize(doc, dpi, "FigExport.toRasterBlob", o).then(function (r) {
         return canvasToBlob(r.canvas, mime, quality);
+      }).then(function (blob) {
+        return format === "png" ? pngWithDpi(blob, dpi) : blob;
       });
     },
 
