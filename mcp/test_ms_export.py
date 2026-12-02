@@ -88,8 +88,8 @@ class MsViewerExportTests(unittest.TestCase):
     def publication_docs(self):
         base = self.server.tool_figure_create({"width_mm": 89, "height_mm": 130})["doc"]
         cases = [
-            ("tpl-ms-stick", {"query_peaks": [[43.1, 30], [44.1, 90], [94.1, 100]]},
-             {"nominal_mass": True, "mirror_query_peaks": [[43, 100], [94, 20]], "library_name": "User EI library", "library_score": 81}),
+            ("tpl-ms-stick", {"query_peaks": [[39, 30], [40, 31], [94, 100], [399, .01]]},
+             {"nominal_mass": True, "mirror_query_peaks": [[39, 30], [40, 31], [94, 100]], "library_name": "User EI library", "library_score": 81}),
             ("tpl-gcms-tic-overlay", {"traces": [{"run_label": "Oil 300", "chart": {
                 "columns": ["rt_min", "raw"], "rows": [[22.7, 1], [22.8, 10], [22.9, 2], [23, 8], [23.1, 1]]}}]},
              {"x_range": [22.7, 23.1], "numbered_labels": True,

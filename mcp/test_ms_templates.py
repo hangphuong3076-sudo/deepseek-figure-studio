@@ -25,6 +25,52 @@ def assert_label_boxes(case, svg, width, height, selector=".//text[@data-ms-peak
 
 
 class MSTemplateTests(unittest.TestCase):
+    def test_spectrum_auto_range_uses_both_sides_and_preserves_weak_points_and_pins(self):
+        data = {"columns": ["mz", "I"], "rows": [
+            [0, 0], [39, 20000], [40, 21000], [94, 100000], [399, .01],
+            [39, -20], [40, -21], [94, -100], [120, -1]]}
+        for width in (89, 183):
+            for meta in ({}, {"x_range": [0, 200]}, {"peak_labels": [{"x": 399, "label": "Pinned weak ion"}]}):
+                r = render("tpl-ms-stick", data, "s.data.source_info={ms_figure:%s};" % json.dumps(meta), width=width, height=160)
+                root = ET.fromstring(r["svg"])
+                bounds = float(root.get("data-ms-x-min")), float(root.get("data-ms-x-max"))
+                if "x_range" in meta:
+                    self.assertEqual(bounds, (0, 200))
+                else:
+                    self.assertLess(bounds[0], 39)
+                    self.assertGreater(bounds[1], 399 if meta.get("peak_labels") else 120)
+                    self.assertLess(bounds[1], 460 if meta.get("peak_labels") else 150)
+                self.assertEqual(len(root.findall(".//line[@data-ms-stick='true']")), len(data["rows"]))
+                labels = [e.text for e in root.findall(".//text[@data-ms-peak-label='true']")]
+                self.assertEqual(labels.count("94"), 2)
+                if meta.get("peak_labels"):
+                    self.assertIn("Pinned weak ion", labels)
+                else:
+                    self.assertIn("Display cropped", r["svg"])
+                    self.assertIn("source data.", " ".join(root.itertext()))
+                self.assertEqual(r["spec"]["data"]["inline"]["rows"], data["rows"])
+                assert_label_boxes(self, r["svg"], width, 160, ".//text[@data-ms-text-box]")
+
+    def test_composition_reserves_neutrals_and_swatches_match_even_with_grey_palette(self):
+        data = {"columns": ["Run", "Area", "Category"], "rows":
+                [["A", 5, "Other N-heterocycles"]] + [["A", 5, "Class %02d" % i] for i in range(12)] +
+                [["A", 30, "未归类"], ["A", 5, "其他（各条件均 <2%）"]]}
+        for palette in ("tol-muted", "okabe-ito", "colorbrewer-greys"):
+            r = render("tpl-gcms-class-composition", data, "s.paletteId=%s;" % json.dumps(palette), height=170)
+            root = ET.fromstring(r["svg"])
+            fills = {e.get("data-ms-category"): e.get("fill") for e in root.findall(".//rect[@data-ms-category]")}
+            swatches = {e.get("data-ms-swatch"): e.get("fill") for e in root.findall(".//rect[@data-ms-swatch]")}
+            self.assertEqual(fills, swatches)
+            self.assertEqual(fills["未归类"], "#777777")
+            self.assertEqual(fills["其他（各条件均 <2%）"], "#B8B8B8")
+            for category, fill in fills.items():
+                if category in ("未归类", "其他（各条件均 <2%）"):
+                    continue
+                if fill.startswith("url"):
+                    fill = root.find(".//pattern[@id='%s']/rect" % fill[5:-1]).get("fill")
+                rgb = [int(fill[i:i + 2], 16) for i in (1, 3, 5)]
+                self.assertGreater(max(rgb) - min(rgb), 24, category)
+
     def test_composition_run_keys_mean_caption_and_condition_axis_metadata(self):
         bars=[{"key":"A","label":"300 (A)","condition_unit":"°C","condition_label":"Temperature","run_labels":["A"],"n":1,"sd":{}},
               {"key":"B","label":"300 (B)","condition_unit":"°C","condition_label":"Temperature","run_labels":["B"],"n":1,"sd":{}}]

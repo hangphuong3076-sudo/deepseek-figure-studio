@@ -4412,7 +4412,7 @@
         1
       ],
       "journal_default": "nature-single",
-      "palette_default": "okabe-ito",
+      "palette_default": "tol-muted",
       "id": "tpl-gcms-class-composition",
       "name": "GC-MS 类别峰面积组成",
       "chart_type": "bar_stacked",
