@@ -42,7 +42,7 @@ def _semantic(value):
 
 
 def _unit(name):
-    match = re.search(r'(mAh\s*g⁻¹|mAh/g|mAh|Ah|mV|mA|V|A|min|s|h)\s*[)\]]?$', name)
+    match = re.search(r'(?:^|[(/_\s\[])(mAh\s*g⁻¹|mAh/g|mAh|Ah|mV|mA|V|A|min|s|h)\s*[)\]]?$', name)
     return match.group(1) if match else ''
 
 
@@ -103,10 +103,8 @@ def normalize_table(table, *, column_roles=None, units=None):
         unit = units.get(role, units.get(meta[i]['name'], meta[i].get('unit') or _unit(meta[i]['name'])))
         canonical, factor = unit, 1
         if role in ('voltage', 'current', 'time', 'capacity', 'charge_capacity', 'discharge_capacity'):
-            default = 'mAh' if 'capacity' in role else {'voltage': 'V', 'current': 'mA', 'time': 's'}[role]
             if not unit:
-                unit = default
-                warnings.append('assumed_unit:' + role + ':' + unit)
+                raise ValueError('missing physical unit for ' + role)
             physical = {
                 'voltage': {'V': ('V', 1), 'mV': ('V', .001)},
                 'current': {'A': ('mA', 1000), 'mA': ('mA', 1)},
@@ -172,11 +170,11 @@ def analyze(table, *, column_roles=None, units=None, active_mass_mg=None,
     data = normalize_table(table, column_roles=column_roles, units=units)
     warnings = data['warnings']
     indices = {c['role']: i for i, c in enumerate(data['columns']) if c['role']}
-    if 'voltage' not in indices:
-        raise ValueError('battery analysis requires a semantic voltage column')
     if not any(r in indices for r in ('capacity', 'charge_capacity', 'discharge_capacity')):
         if not {'current', 'time'} <= indices.keys():
             raise ValueError('capacity or current and time are required')
+    if 'voltage' not in indices:
+        warnings.append('missing_voltage: voltage-capacity and dQ/dV curves omitted')
     mass = _number(active_mass_mg)
     if mass is not None and mass <= 0:
         raise ValueError('active_mass_mg must be positive')
@@ -184,7 +182,6 @@ def analyze(table, *, column_roles=None, units=None, active_mass_mg=None,
     if len(capacity_units) > 1:
         raise ValueError('mixed absolute and specific capacity columns')
     specific = SPECIFIC in capacity_units
-    factor = 1000 / mass if mass is not None and not specific else 1
     unit = SPECIFIC if specific or mass is not None else 'mAh'
     if mass is None and not specific:
         warnings.append('missing_active_mass: absolute capacity preserved in mAh')
@@ -243,6 +240,14 @@ def analyze(table, *, column_roles=None, units=None, active_mass_mg=None,
                 continue
             separate = branch + '_capacity'
             key = separate if separate in indices else 'capacity' if 'capacity' in indices else None
+            # I(t) always integrates to absolute mAh, regardless of other measured columns.
+            if key is None and specific and mass is None:
+                capacities[branch] = None
+                warnings.append('missing_active_mass:%s:%s:integrated capacity and curves omitted; cannot convert mAh to %s'
+                                % (cycle, branch, SPECIFIC))
+                continue
+            measured_specific = key is not None and data['columns'][indices[key]]['unit'] == SPECIFIC
+            factor = 1000 / mass if mass is not None and not measured_specific else 1
             q, voltage, accumulated, last = [], [], 0., None
             if key == separate:
                 values = [abs(r[key]) for r in records if r.get(key) is not None]
@@ -286,7 +291,7 @@ def analyze(table, *, column_roles=None, units=None, active_mass_mg=None,
                 last = r
             if key != separate:
                 capacities[branch] = q[-1] if q else None
-            if cycle in selected:
+            if cycle in selected and 'voltage' in indices:
                 pairs = [(v, a) for v, a in zip(voltage, q) if v is not None]
                 curve = {'cycle': cycle, 'branch': branch,
                          'capacity': [a for v, a in pairs], 'voltage_v': [v for v, a in pairs]}

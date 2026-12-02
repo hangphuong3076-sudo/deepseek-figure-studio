@@ -64,7 +64,7 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual(result['reference_cycle'], 0)
         self.assertAlmostEqual(result['cycles'][0]['coulombic_efficiency_pct'], 80)
         eis = biologic_mpt.read(b'EC-Lab BioLogic\ntime/s\tRe(Z)/Ohm\t-Im(Z)/Ohm\n0\t1\t2\n', 'eis.mpt')
-        with self.assertRaisesRegex(ValueError, 'voltage'):
+        with self.assertRaisesRegex(ValueError, 'capacity or current and time'):
             analyze(eis)
 
     def test_mass_and_already_specific(self):
@@ -81,6 +81,96 @@ class BatteryTests(unittest.TestCase):
             self.assertFalse(any('missing_active_mass' in w for w in result['warnings']))
         with self.assertRaisesRegex(ValueError, 'positive'):
             analyze(table(), active_mass_mg=0)
+
+    def test_specific_measurement_and_integral_use_branch_units(self):
+        for measured_branch in ('charge', 'discharge'):
+            with self.subTest(measured_branch=measured_branch):
+                data = {'columns': ['Cycle', 'State', 'Voltage(V)', 'Current(mA)', 'Time(s)',
+                                    measured_branch + '_capacity(mAh/g)'],
+                        'rows': [[1, 'charge', 3, 1, 0, None],
+                                 [1, 'charge', 3.5, 1, 1800, None],
+                                 [1, 'charge', 4, 1, 3600, None],
+                                 [1, 'discharge', 4, -1, 3600, None],
+                                 [1, 'discharge', 3.5, -1, 5400, None],
+                                 [1, 'discharge', 3, -1, 7200, None]]}
+                measured_rows = [r for r in data['rows'] if r[1] == measured_branch]
+                for row, capacity in zip(measured_rows, (0, 50, 100)):
+                    row[-1] = capacity
+                result = analyze(data, active_mass_mg=10, selected_cycles=[1])
+                self.assertEqual(result['capacity_unit'], 'mAh g⁻¹')
+                self.assertEqual(result['cycles'][0]['charge_capacity'], 100)
+                self.assertEqual(result['cycles'][0]['discharge_capacity'], 100)
+                self.assertEqual(result['cycles'][0]['coulombic_efficiency_pct'], 100)
+                for curve in result['voltage_capacity']:
+                    self.assertEqual(curve['capacity'], [0, 50, 100])
+                self.assertEqual(len(result['voltage_capacity']), 2)
+                self.assertEqual(len(result['dq_dv']), 2)
+                for derivative in result['dq_dv']:
+                    expected = 100 if derivative['branch'] == 'charge' else -100
+                    np.testing.assert_allclose(derivative['dq_dv'][4:-4], expected, atol=1e-9)
+                    self.assertEqual(derivative['capacity_unit'], 'mAh g⁻¹')
+                result = analyze(data, selected_cycles=[1])
+                integrated_branch = 'discharge' if measured_branch == 'charge' else 'charge'
+                self.assertEqual(result['cycles'][0][measured_branch + '_capacity'], 100)
+                self.assertIsNone(result['cycles'][0][integrated_branch + '_capacity'])
+                self.assertIsNone(result['cycles'][0]['coulombic_efficiency_pct'])
+                self.assertEqual([c['branch'] for c in result['voltage_capacity']], [measured_branch])
+                self.assertEqual(result['voltage_capacity'][0]['capacity'], [0, 50, 100])
+                self.assertEqual([c['branch'] for c in result['dq_dv']], [measured_branch])
+                self.assertEqual(result['capacity_unit'], 'mAh g⁻¹')
+                self.assertTrue(any('missing_active_mass' in w and integrated_branch in w
+                                    and 'cannot convert' in w for w in result['warnings']))
+                if integrated_branch == 'discharge':
+                    self.assertIsNone(result['reference_cycle'])
+                    self.assertIsNone(result['cycles'][0]['retention_pct'])
+                json.dumps(result, allow_nan=False)
+
+    def test_missing_physical_units_rejected_and_explicit_units_resolved(self):
+        for role, unit in [('voltage', 'V'), ('current', 'mA'), ('time', 's'),
+                           ('capacity', 'mAh'), ('charge_capacity', 'mAh/g'),
+                           ('discharge_capacity', 'Ah')]:
+            with self.subTest(role=role):
+                data = {'columns': [role], 'rows': [[1]]}
+                with self.assertRaisesRegex(ValueError, 'missing physical unit for ' + role):
+                    normalize_table(data)
+                overridden = normalize_table(data, units={role: unit})
+                metadata = normalize_table({'columns': [{'name': role, 'unit': unit}], 'rows': [[1]]})
+                header = normalize_table({'columns': [role + '(' + unit + ')'], 'rows': [[1]]})
+                self.assertEqual(overridden['rows'], metadata['rows'])
+                self.assertEqual(header['rows'], metadata['rows'])
+                self.assertEqual(overridden['columns'][0]['unit'], metadata['columns'][0]['unit'])
+        with self.assertRaisesRegex(ValueError, 'missing physical unit'):
+            analyze({'columns': ['Cycle', 'State', 'Voltage', 'Capacity'],
+                     'rows': [[1, 'charge', 3, 0], [1, 'charge', 4, 2]]})
+        for role, name in [('time', 'records'), ('voltage', 'signalV'),
+                           ('current', 'signalA'), ('capacity', 'signalAh')]:
+            with self.subTest(role=role, name=name):
+                with self.assertRaisesRegex(ValueError, 'missing physical unit'):
+                    normalize_table({'columns': [{'name': name, 'role': role}], 'rows': [[1]]})
+
+    def test_capacity_and_integral_analysis_without_voltage(self):
+        data = {'columns': ['Cycle', 'State', 'Capacity(mAh)'], 'rows': [
+            [1, 'charge', 0], [1, 'charge', 2], [1, 'discharge', 0], [1, 'discharge', 1.8],
+            [2, 'charge', 0], [2, 'charge', 2], [2, 'discharge', 0], [2, 'discharge', 1.6]]}
+        result = analyze(data, selected_cycles=[1, 2])
+        self.assertEqual(result['cycles'][0]['charge_capacity'], 2)
+        self.assertEqual(result['cycles'][0]['discharge_capacity'], 1.8)
+        self.assertEqual(result['cycles'][0]['coulombic_efficiency_pct'], 90)
+        self.assertAlmostEqual(result['cycles'][1]['retention_pct'], 100 * 1.6 / 1.8)
+        self.assertEqual(result['reference_cycle'], 1)
+        self.assertEqual(result['voltage_capacity'], [])
+        self.assertEqual(result['dq_dv'], [])
+        self.assertTrue(any('missing_voltage' in w for w in result['warnings']))
+        integrated = {'columns': ['Cycle', 'State', 'Current(mA)', 'Time(s)'], 'rows': [
+            [1, 'charge', 1, 0], [1, 'charge', 1, 3600],
+            [1, 'discharge', -1, 3600], [1, 'discharge', -1, 7200]]}
+        result = analyze(integrated, selected_cycles=[1])
+        self.assertEqual(result['cycles'][0]['charge_capacity'], 1)
+        self.assertEqual(result['cycles'][0]['discharge_capacity'], 1)
+        self.assertEqual(result['cycles'][0]['coulombic_efficiency_pct'], 100)
+        self.assertEqual(result['voltage_capacity'], [])
+        self.assertEqual(result['dq_dv'], [])
+        self.assertTrue(any('missing_voltage' in w for w in result['warnings']))
 
     def test_units_and_clock(self):
         data = {'columns': ['t', 'v', 'i', 'q'], 'rows': [['01:02:03', 3500, .002, .01]]}
@@ -125,7 +215,7 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual(result['cycles'][0]['completeness'], 'partial')
 
     def test_separate_nonzero_observed_origin(self):
-        data = {'columns': ['cycle', 'state', 'voltage', 'charge_capacity', 'discharge_capacity'],
+        data = {'columns': ['cycle', 'state', 'voltage(V)', 'charge_capacity(mAh)', 'discharge_capacity(mAh)'],
                 'rows': [[1, 'charge', 3, 2, 4], [1, 'charge', 4, 3, 4],
                          [1, 'discharge', 4, 3, 4], [1, 'discharge', 3, 3, 4.8]]}
         result = analyze(data)
@@ -155,7 +245,7 @@ class BatteryTests(unittest.TestCase):
         self.assertTrue(any('inferred_cycles' in w for w in result['warnings']))
 
     def test_separate_capacities_identify_branch_without_current(self):
-        data = {'columns': ['cycle', 'voltage', 'charge_capacity', 'discharge_capacity'],
+        data = {'columns': ['cycle', 'voltage(V)', 'charge_capacity(mAh)', 'discharge_capacity(mAh)'],
                 'rows': [[1, 3, 0, 0], [1, 3.5, .5, 0], [1, 4, 1, 0],
                          [1, 4, 1, 0], [1, 3.5, 1, .4], [1, 3, 1, .8]]}
         result = analyze(data, selected_cycles=[1])
@@ -223,7 +313,7 @@ class BatteryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'ambiguous'):
             analyze(data)
         self.assertEqual(analyze(data, column_roles={'voltage': 2})['voltage_capacity'][0]['voltage_v'][0], 3)
-        with self.assertRaisesRegex(ValueError, 'voltage'):
+        with self.assertRaisesRegex(ValueError, 'capacity or current and time'):
             analyze({'columns': [{'name': 'x', 'role': 'x'}, {'name': 'y', 'role': 'y'}], 'rows': [[0, 1]]})
         with self.assertRaisesRegex(ValueError, 'ambiguous'):
             analyze(data, column_roles={'voltage': 'missing'})
