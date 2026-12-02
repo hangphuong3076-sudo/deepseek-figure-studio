@@ -56,6 +56,12 @@
   // （只认用户列名声明，不从数值推断技术）。
   var LSV_RE = /(linear[.\-_ ]?sweep|(?<![a-z])lsv(?![a-z])|过电位|overpotential|current[.\-_ ]?density|电流密度)/i;
   var BATT_RE = /(capacity|容量|mAh|voltage|电压|cycle|循环|coulombic|库仑|efficiency|效率)/i;
+  var BATTERY_COLUMN_RE = {
+    cycle: /cycle|循环|圈数/i, capacity: /capacity|容量/i,
+    voltage: /voltage|电压/i, derivative: /dq[\s_/]*d[vV]|微分容量/i,
+    retention: /retention|保持率/i, ce: /coulombic|库仑|^ce(?:_|$)/i,
+    curveCycle: /^cycle$|cycle[_ ]?(number|index)|循环|圈数/i
+  };
   var TAFEL_RE = /(tafel|exchange[.\-_ ]?current|交换电流|overpotential|过电位)/i;
   var BET_RE = /(bet|isotherm|等温线|relative[.\-_ ]?pressure|相对压力|adsorb|吸附|desorb|脱附)/i;
   var TGA_RE = /(thermogravimetric|失重|weight[.\-_ ]?loss|derivative[.\-_ ]?weight|(?<![a-z])(?:tga|dtg)(?![a-z]))/i;
@@ -1228,10 +1234,21 @@
           "电位/电流密度/过电位列 → LSV 多样品（样品名写在曲线右端）");
       }
       if (anyName(BATT_RE) && f.num.length >= 2) {
-        put("tpl-battery-dqdv", 80, "电池微分容量：电压与 dQ/dV 列");
-        put("tpl-battery-voltage-capacity", 80, "电池选定循环：容量与电压列");
-        put("tpl-battery-retention-ce", 80, "电池保持率与库仑效率：左右轴绑定");
-        put("tpl-battery-rate-performance", 80, "电池倍率性能：按实际电流标注阶段");
+        function uniqueBatteryColumn(role) {
+          return columnStats.columns.filter(function (c) { return BATTERY_COLUMN_RE[role].test(c.name); }).length === 1;
+        }
+        if (["curveCycle", "voltage", "derivative"].every(uniqueBatteryColumn)) {
+          put("tpl-battery-dqdv", 80, "电池微分容量：电压与 dQ/dV 列");
+        }
+        if (["curveCycle", "capacity", "voltage"].every(uniqueBatteryColumn)) {
+          put("tpl-battery-voltage-capacity", 80, "电池选定循环：容量与电压列");
+        }
+        if (["cycle", "retention", "ce"].every(uniqueBatteryColumn)) {
+          put("tpl-battery-retention-ce", 80, "电池保持率与库仑效率：左右轴绑定");
+        }
+        if (["cycle", "capacity"].every(uniqueBatteryColumn)) {
+          put("tpl-battery-rate-performance", 80, "电池倍率性能：按实际电流标注阶段");
+        }
         put("tpl-gcd-cycles", f.hasGroup ? 78 : 70,
           "容量/电压/循环列 → 充放电循环曲线（颜色按圈数沿渐变）");
         put("tpl-cycling-dual", 74,
@@ -1262,6 +1279,7 @@
       var capability = templateCapability(t);
       if (!capability.can_apply) return;
       var s = scored[t.id];
+      if (/^tpl-battery-/.test(t.id) && !s) return;
       out.push({
         template_id: t.id,
         score: s ? s.score : 0,
@@ -1296,7 +1314,7 @@
       return;
     }
     if (id === "tpl-battery-dqdv" || id === "tpl-battery-voltage-capacity") {
-      var ci = find(/^cycle$|cycle[_ ]?(number|index)|循环|圈数/i);
+      var ci = find(BATTERY_COLUMN_RE.curveCycle);
       if (ci < 0 && m.group) ci = cols.indexOf(m.group);
       if (ci < 0) _fail("选定循环模板需要 cycle 列或显式 mapping.group");
       var bi = find(/^branch$|充放电分支/i), selected = [1, 2, 50, 100];
@@ -1622,13 +1640,8 @@
     var battery = /^tpl-battery-/.test(tpl.id);
     var mapping = needData && columns.length && !battery ? _resolveMapping(tpl, columns, rows, warnings) : {};
     if (battery && columns.length) {
-      var roles = {
-        cycle: /cycle|循环|圈数/i, capacity: /capacity|容量/i,
-        voltage: /voltage|电压/i, derivative: /dq[\s_/]*d[vV]|微分容量/i,
-        retention: /retention|保持率/i, ce: /coulombic|库仑|^ce(?:_|$)/i
-      };
       function batteryColumn(role) {
-        var found = columns.filter(function (name) { return roles[role].test(name); });
+        var found = columns.filter(function (name) { return BATTERY_COLUMN_RE[role].test(name); });
         if (found.length !== 1) _fail("电池模板需要唯一的 " + role + " 列；请提供分析结果表或显式 mapping");
         return found[0];
       }

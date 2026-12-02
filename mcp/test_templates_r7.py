@@ -275,16 +275,62 @@ console.log(JSON.stringify({bands:c.bands,axes:c.axes,absolute:abs.axes.yLabel,s
         result = run(r"""
 require('./viewer_static/app/template-preview.js');
 const ids=['tpl-battery-dqdv','tpl-battery-voltage-capacity','tpl-battery-retention-ce','tpl-battery-rate-performance'];
-const rec=FigPresets.recommend(FigData.columnStats({columns:['cycle','capacity','voltage_v','dq_dv'],rows:[[1,1,3,2],[2,2,4,3]]}),{n:97}).map(r=>r.template_id);
-console.log(JSON.stringify(ids.map(id=>{const t=FigPresets.template(id);return {id,recommended:rec.includes(id),spec:TemplatePreview.specFor(t),svg:TemplatePreview.svg(t)};})));
+const tables=[
+ {columns:['cycle','voltage_v','dq_dv'],rows:[[1,3,2],[2,4,3]]},
+ {columns:['cycle','capacity','voltage_v'],rows:[[1,1,3],[2,2,4]]},
+ {columns:['cycle','retention_pct','coulombic_efficiency_pct'],rows:[[1,100,99],[2,98,101]]},
+ {columns:['cycle','capacity'],rows:[[1,1],[2,2]]}
+];
+console.log(JSON.stringify(ids.map((id,i)=>{
+ const t=FigPresets.template(id), data=tables[i];
+ const rec=FigPresets.recommend(FigData.columnStats(data),{n:97}).map(r=>r.template_id);
+ const applied=rec.filter(id=>id.startsWith('tpl-battery-')).map(template_id=>{
+   const {doc}=FigOps.applyAll(FigDoc.create(),[{op:'apply_template',template_id,data}]);
+   return doc.elements.some(e=>e.type==='chart');
+ });
+ return {id,recommended:rec.includes(id),rec,applied,spec:TemplatePreview.specFor(t),svg:TemplatePreview.svg(t)};
+})));
 """)
         self.assertEqual(len(result), 4)
         for item in result:
             self.assertTrue(item["recommended"], item["id"])
+            self.assertTrue(all(item["applied"]))
             self.assertGreater(len(item["spec"]["data"]["inline"]["rows"]), 20)
             self.assertNotIn('data-preview-empty="true"', item["svg"])
+        expected = [
+            {"tpl-battery-dqdv"},
+            {"tpl-battery-voltage-capacity", "tpl-battery-rate-performance"},
+            {"tpl-battery-retention-ce"},
+            {"tpl-battery-rate-performance"},
+        ]
+        for item, available in zip(result, expected):
+            self.assertEqual({id for id in item["rec"] if id.startswith("tpl-battery-")}, available)
         self.assertEqual(result[2]["spec"]["axes"]["y2"]["series"], ["coulombic_efficiency_pct"])
         self.assertEqual([b["label"] for b in result[3]["spec"]["bands"]], ["1 mA", "2 mA", "5 mA", "10 mA", "1 mA"])
+
+    def test_recommendations_reject_missing_or_ambiguous_columns(self):
+        result = run(r"""
+const required={
+ 'tpl-battery-dqdv':['cycle','voltage_v','dq_dv'],
+ 'tpl-battery-voltage-capacity':['cycle','capacity','voltage_v'],
+ 'tpl-battery-retention-ce':['cycle','retention_pct','coulombic_efficiency_pct'],
+ 'tpl-battery-rate-performance':['cycle','capacity']
+};
+const failures=[];
+for(const [id,columns] of Object.entries(required)) {
+ for(const role of columns) for(const kind of ['missing','ambiguous']) {
+  const cols=kind==='missing'?columns.filter(c=>c!==role):columns.concat([role==='cycle'?'cycle_index':role+'_copy']);
+  const data={columns:cols,rows:[cols.map(()=>1),cols.map(()=>2)]};
+  const rec=FigPresets.recommend(FigData.columnStats(data),{n:97});
+  if(rec.some(r=>r.template_id===id)) failures.push({id,kind,role});
+ }
+}
+const cycleAlias={columns:['cycle_custom','voltage_v','dq_dv'],rows:[[1,3,2],[2,4,3]]};
+if(FigPresets.recommend(FigData.columnStats(cycleAlias),{n:97}).some(r=>r.template_id==='tpl-battery-dqdv'))
+ failures.push({id:'tpl-battery-dqdv',kind:'unsupported curve cycle alias'});
+console.log(JSON.stringify(failures));
+""")
+        self.assertEqual(result, [])
 
     def test_missing_cycles_and_unsupported_table(self):
         result = run(r"""
