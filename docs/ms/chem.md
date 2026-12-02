@@ -190,7 +190,7 @@ for the exact supported format subset.
 ```python
 match(query_peaks, library, top=5, mode="identity",
       ri=None, ri_tol=None, ion_tol_da=0.5,
-      prefilter_k=200, exhaustive=False)
+      prefilter_k=200, exhaustive=False, group_duplicates=True)
 match_many(queries, library, **parameters)
 ```
 
@@ -465,3 +465,60 @@ computation; centroids and selected isotope clusters come from their modules.
 Online-MS should call gas enrichment only after its own fragmentation and
 response calibration. Full-instrument integration and UI rendering remain
 phase-2 work, outside this worker's file ownership.
+
+## Polish 2：参考记录与保守去重
+
+`POST /api/ms/chem/library/record` 请求
+`{"library_sha256":"<sha>","record_id":"7228"}`，返回 `{record,summary}`。
+record 包括原 id/name/formula/mw/cas/ri/exact_mass/rt_min/peaks/metadata；
+原许可、能量、离子模式、来源、INCHIKEY、SMILES 等字段不改写。
+仅从该 SHA 的现有库缓存查找；无库/无记录为 NotFound（HTTP 404），非法 SHA
+或非字符串/空 record_id 为 ValueError。该路由不重载源文件，也不要求质心声明。
+`chem/validate operation="library/record"` 只检查请求形状，不查缓存。
+
+match 和 match-batch 默认 `group_duplicates:true`。名称做 Unicode NFKC、casefold、
+首尾/连续空白归一，再与按质量排序并合并相同质量后的**完全相同数值峰表**组成键。
+不做化学同义词、标点、异构体、衍生物或相对强度缩放归并；同名称的不同实测谱仍是不同组。
+group_id 为该规范键的完整 SHA-256，跨加载稳定；需要连同 library_sha256 使用。
+每个 hit 保留全部旧字段，增加 record_id（等于 id）、group_id/group_size/group_record_ids。
+组内得分最高的合格记录代表该组，平分沿用原排名顺序；RI 条件仍逐记录生效。
+组记录清单包含所有源记录，即使其中某条被 RI 筛除，许可应逐个通过 record 接口核对。
+
+K 预筛在分组开启时选前 K 个不同组，并精算这些组内所有合格记录，避免重复谱占满预算。
+`group_duplicates:false` 返回逐记录列表并恢复原 K 记录预筛；所有新分组字段仍提供。
+旧 ambiguity.candidate_count/scored_candidates/top1_top2_score_gap 仍是逐记录计数/分差；
+新增 distinct_candidate_count（全体 RI 合格记录的不同组数）、scored_distinct_candidates、
+top1_top2_distinct_gap（已精算不同组分差，少于两组为 null）。ambiguous 使用不同组
+分差<0.05，避免相同源谱重复产生假歧义；不同实测谱仍可使同名候选有真实谱型歧义。
+字段保留但语义修正如上，消费者应展示 distinct 分差；不是化学身份唯一性或全库后验概率。
+
+summary 增加 group_duplicates、duplicate_group_definition、library_groups。
+分组不改动或丢弃原库记录，仍可通过每个 record_id 逐条检查来源和谱图。
+有限 K 对复合排名仍无全局保证；新净谱阈值改变的输入上已经观察到抽样 top-5
+与穷举不一致，不能沿用二期旧输入 20/20 的数字宣称新默认的普遍召回。
+
+### Polish 2 实测汇总
+
+同一外部 MS-DIAL 库 28,220 条归为 **14,157 组**（14,063 条重复记录）；组大小
+分布为 212 个单条组、13,886 个双条组、59 个四条组。未丢弃记录或许可证。
+同一 481 条原始工作表参考 RT，沿用二期 evaluate.py 的名称规范化、分子式及
+MW±0.5 Da 弱核对规则；无 RI、top=5、K=200。冻结 addbab5 重跑基线：
+
+| 查询准备 | 名称 top-1 / top-5 | 分子式 top-1 / top-5 | MW top-1 / top-5 |
+| --- | ---: | ---: | ---: |
+| 审计旧默认 0.1 Da、无残差阈值、逐记录 | 3 / 3 | 20 / 35 | 59 / 67 |
+| 二期明确 1 Da、无残差阈值、逐记录 | 6 / 7 | 51 / 88 | 135 / 164 |
+| 新 auto、0.1% 阈值、逐记录 | 4 / 5 | 74 / 105 | 152 / 183 |
+| 新 auto、0.1% 阈值、分组默认 | 4 / 8 | 74 / 115 | 152 / 190 |
+
+分母均481。**相对二期基线，名称 top-1 从6降为4**；不能只报告其他上升的数字。
+469 条自动判 nominal；12 条因所选扫描中出现整数箱碰撞而保守回退 exact。
+二期 evaluate.py 的 2000 条库样本/20 条等间距查询上，新默认前五名与穷举仅
+**17/20** 相同，旧输入为20/20。该已知预筛召回限制保留，不调K去配名称或隐藏差异。
+这些都是与用户导出候选的一致性，不是独立鉴定正确率，低字面覆盖率仍未解决。
+
+另对全部481条按固定种子20261202无放回随机选20条，全部判为nominal，逐一看了
+0.1 Da/auto 和 auto/候选参考两组镜像；独立字典分箱对20份未过滤净谱逐点数值核对通过。
+未见整数归并引入新主峰，但合并细箱可改变相对强度，多份候选与谱图明显不符。
+该抽样不能证明所有弱离子保真或化学身份。完整谱、镜像、逐项视觉记录和逐查询检索
+保存在任务指定外部目录，不在仓库分发用户数据或谱库。

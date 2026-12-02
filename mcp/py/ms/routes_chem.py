@@ -110,13 +110,19 @@ def library_load_route(body, ctx):
             "summary": loaded["summary"]}
 
 
+@route("chem/library/record")
+def library_record_route(body, ctx):
+    return library.record(ctx["data_dir"], _required(body, "library_sha256"), _required(body, "record_id"))
+
+
 @route("chem/library/match")
 def library_match_route(body, ctx):
     query = _spectrum(body, ctx, "query_peaks")
     loaded = library.load_cached(ctx["data_dir"], _required(body, "library_sha256"))
     result = library.match(query, loaded, top=body.get("top", 5), mode=body.get("mode", "identity"),
         ri=body.get("ri"), ri_tol=body.get("ri_tol"), ion_tol_da=body.get("ion_tol_da", 0.5),
-        prefilter_k=body.get("prefilter_k", 200), exhaustive=body.get("exhaustive", False))
+        prefilter_k=body.get("prefilter_k", 200), exhaustive=body.get("exhaustive", False),
+        group_duplicates=body.get("group_duplicates", True))
     result["summary"]["parameters"].update({"centroided": True, "sha256": body.get("sha256"),
         "scan_index": body.get("scan_index"), "ionization": body.get("ionization")})
     return result
@@ -130,7 +136,7 @@ def library_match_batch_route(body, ctx):
     return library.match_many(_required(body, "queries"), loaded, top=body.get("top", 5),
         mode=body.get("mode", "identity"), ri=body.get("ri"), ri_tol=body.get("ri_tol"),
         ion_tol_da=body.get("ion_tol_da", 0.5), prefilter_k=body.get("prefilter_k", 200),
-        exhaustive=body.get("exhaustive", False))
+        exhaustive=body.get("exhaustive", False), group_duplicates=body.get("group_duplicates", True))
 
 
 @route("chem/labeling/correct")
@@ -152,10 +158,19 @@ def validate_route(body, ctx):
     errors, warnings = [], []
     operation = body.get("operation")
     operations = {"formula/parse", "mass", "isotope-pattern", "formula-search", "library/load",
-                  "library/match", "library/match-batch", "labeling/correct", "labeling/gas"}
+                  "library/match", "library/match-batch", "library/record", "labeling/correct", "labeling/gas"}
     if operation not in operations:
         errors.append("operation 必须是已支持的 chem 接口后缀")
     try:
+        if operation in ("library/match", "library/match-batch") and not isinstance(body.get("group_duplicates", True), bool):
+            errors.append("group_duplicates 必须是布尔值")
+        if operation == "library/record":
+            sha = _required(body, "library_sha256")
+            if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+                errors.append("谱库 SHA-256 必须是 64 位小写十六进制")
+            record_id = _required(body, "record_id")
+            if not isinstance(record_id, str) or not record_id:
+                errors.append("record_id 必须是非空字符串")
         if operation == "library/match-batch":
             _required(body, "library_sha256")
             if body.get("centroided") is not True:

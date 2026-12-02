@@ -33,6 +33,11 @@ def _endpoint(name):
                     "defaults_basis": "所有工作流阈值、窗口、容差与图表上限均为经验默认值 (empirical defaults)，需用户确认",
                     "timings": {"total_s": perf_counter()-tick},
                 }
+                if "query_mode_resolved" in result:
+                    result["summary"]["parameters"].update({k: result[k] for k in
+                        ("query_mode_resolved", "query_mode_evidence", "spectrum_bin_da", "spectrum_bin_source", "noise_threshold")})
+                if name == "integrate":
+                    result["summary"]["parameters"]["baseline"] = body.get("baseline", "linear")
                 return result
             except (KeyError, TypeError, IndexError) as exc:
                 raise ValueError("GC-MS 请求缺少字段或字段结构无效：%s" % exc) from exc
@@ -84,9 +89,18 @@ def _page(rows, body, limit):
 def validate(body, ctx, p):
     scans = store.load(ctx["data_dir"], body["sha256"])
     operation = body.get("operation", "peaks")
-    if operation not in ("chromatogram", "peaks", "spectrum", "ri", "quant", "series", "compare-reference"):
+    if operation not in ("chromatogram", "peaks", "spectrum", "integrate", "ri", "quant", "series", "compare-reference"):
         raise ValueError("未知预检目标 operation")
     check = gc.validate(scans, p, require_centroid=operation == "spectrum")
+    if operation == "integrate":
+        try:
+            gc.integration_bounds(scans["rt_min"], body["start_min"], body["end_min"])
+            if body.get("baseline", "linear") not in ("linear", "als", "none"):
+                raise ValueError("baseline 只能为 linear/als/none")
+            if "peak_id" in body:
+                gc.integer(body["peak_id"], "peak_id")
+        except (ValueError, KeyError) as exc:
+            check["errors"].append("人工积分参数无效：" + str(exc))
     if operation == "ri" or (operation == "series" and p["alignment_axis"] == "ri"):
         if not body.get("alkanes"):
             check["errors"].append("缺少用户正构烷烃标样 alkanes")
@@ -172,7 +186,9 @@ def spectrum(body, ctx, p):
             warnings.append("指定 RT 未落入检出峰，使用局部侧翼背景；可能扣除宽峰信号，请核对")
     out = gc.peak_spectrum(scans, apex=apex, start=start, end=end, apex_scans=p["apex_scans"],
                            background_scans=p["background_scans"], background_gap_scans=p["background_gap_scans"],
-                           bin_da=p["spectrum_bin_da"], centroid_confirmed=p["centroid_confirmed"])
+                           bin_da=p["spectrum_bin_da"] if "spectrum_bin_da" in body.get("parameters", {}) else None,
+                           centroid_confirmed=p["centroid_confirmed"], query_mode=p["query_mode"],
+                           min_relative_intensity=p["spectrum_min_rel"])
     total = len(out["query_peaks"])
     if total > p["max_points"]:
         # Keep strongest bins, then restore mass order for library.match(query_peaks=...).
@@ -183,6 +199,29 @@ def spectrum(body, ctx, p):
                 "omitted_points": total-len(out["query_peaks"]),
                 "_counts": {"spectrum_points": total, "returned_points": len(out["query_peaks"])}})
     out["warnings"] = warnings+out["warnings"]
+    return out
+
+
+@_endpoint("integrate")
+def integrate(body, ctx, p):
+    scans, warnings = _load(body, ctx, p)
+    gc.integration_bounds(scans["rt_min"], body["start_min"], body["end_min"])
+    if body.get("baseline", "linear") not in ("linear", "als", "none"):
+        raise ValueError("baseline 只能为 linear/als/none")
+    raw = _signal(scans, p)
+    detected = gc.detect_peaks(scans["rt_min"], raw, p=p)
+    original = None
+    if "peak_id" in body:
+        peak_id = gc.integer(body["peak_id"], "peak_id")
+        if peak_id >= len(detected["peaks"]):
+            raise ValueError("指定 peak_id 不存在，请先执行 gcms/peaks")
+        original = detected["peaks"][peak_id]
+    out = gc.integrate_peak(scans["rt_min"], raw, start_min=body["start_min"], end_min=body["end_min"],
+                            baseline_mode=body.get("baseline", "linear"), p=p, detected=detected)
+    out["original"] = original
+    out["warnings"] = warnings + out["warnings"]
+    out["_counts"] = {"scans": len(raw), "window_scans": out["chart"]["total_scans"],
+                      "detected_peaks": len(detected["peaks"])}
     return out
 
 
