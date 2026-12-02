@@ -439,25 +439,20 @@
     return technique === 'MS stick' || technique === 'GC-MS TIC overlay' || technique === 'GC-MS class composition';
   }
 
-  function renderComposition(original, spec, opts) {
-    var dpi = opts.dpi || 300, u = dpi / 72;
-    var W = opts.width_mm * dpi / 25.4, H = opts.height_mm * dpi / 25.4;
+  function prepareMSComposition(spec) {
     var meta = spec.data && spec.data.source_info && spec.data.source_info.ms_figure || {};
-    var note = meta.caption || '峰面积百分比不等于质量分数或浓度；未应用响应因子';
-    var prepared = JSON.parse(JSON.stringify(spec)), table = prepared.data.inline;
-    var xi = table.columns.indexOf(prepared.mapping.x), yi = table.columns.indexOf(prepared.mapping.y);
-    var gi = table.columns.indexOf(prepared.mapping.group), categories = [], conditions = [], rowsByCondition = Object.create(null);
-    var sourceRows = Object.create(null);
+    var table = spec.data.inline;
+    var xi = table.columns.indexOf(spec.mapping.x), yi = table.columns.indexOf(spec.mapping.y);
+    var gi = table.columns.indexOf(spec.mapping.group), categories = [], conditions = [], rowsByCondition = Object.create(null);
     table.rows.forEach(function (row) {
       var condition = String(row[xi]), category = String(row[gi]), value = Number(row[yi]);
       if (categories.indexOf(category) < 0) categories.push(category);
       if (conditions.indexOf(condition) < 0) {
         conditions.push(condition);
         rowsByCondition[condition] = {x:row[xi], values:Object.create(null)};
-        sourceRows[condition] = Object.create(null);
       }
       rowsByCondition[condition].values[category] = (rowsByCondition[condition].values[category] || 0) + value;
-      if (!sourceRows[condition][category]) sourceRows[condition][category] = row.slice();
+      if (!isFinite(value) || value < 0) fail('MS 组成值必须是非负有限数值');
     });
     var sourceSummary = spec.data.source_info && spec.data.source_info.ms_summary &&
       spec.data.source_info.ms_summary.source_summary || {};
@@ -490,151 +485,305 @@
       var bMean = conditions.reduce(function (sum, condition) { return sum + (rowsByCondition[condition].values[b] || 0); }, 0);
       return bMean - aMean || categories.indexOf(a) - categories.indexOf(b);
     });
-    table.rows = conditions.flatMap(function (condition) {
-      return categoryOrder.map(function (category) {
-        var source = sourceRows[condition][category] || sourceRows[condition][Object.keys(sourceRows[condition])[0]];
-        var row = source ? source.slice() : new Array(table.columns.length);
-        row[xi] = rowsByCondition[condition].x;
-        row[yi] = rowsByCondition[condition].values[category] || 0;
-        row[gi] = category;
-        return row;
-      });
-    });
-    var palette = global.FigPalette && global.FigPalette.get(prepared.paletteId || 'npg');
-    var colors = palette && palette.colors && palette.colors.length >= 12 ? palette.colors : [
-      '#4477AA','#EE6677','#228833','#CCBB44','#66CCEE','#AA3377',
-      '#332288','#88CCEE','#44AA99','#117733','#999933','#DDCC77'
-    ];
-    var hatches = ['/', '\\', 'x', '.', '-', '|'];
-    var paletteLength = palette && palette.colors ? palette.colors.length : 0;
-    prepared.presentation = prepared.presentation || {};
-    prepared.presentation.series = prepared.presentation.series || {};
-    categoryOrder.forEach(function (category, i) {
-      var key = 'group|' + prepared.mapping.group + '|s:' + category;
-      var existing = prepared.presentation.series[key] || {};
-      if (category === unassigned || /^其他（各条件均 </.test(category)) {
-        prepared.presentation.series[key] = Object.assign({}, existing, {
-          stroke: category === unassigned ? '#777777' : '#B8B8B8'
+    return {categories:categoryOrder, conditions:conditions, values:rowsByCondition, unassigned:unassigned};
+  }
+
+  /* MS-only layout: physical point sizes, conservative CJK/Latin text bounds,
+     and explicit failure when the requested content cannot fit at print size. */
+  function msWidth(value, fs) {
+    return Array.from(String(value)).reduce(function (n, c) {
+      return n + (c.charCodeAt(0) >= 0x2E80 ? 1.05 : /[MW@%]/.test(c) ? 0.95 : /[ .,;:!|il']/.test(c) ? 0.35 : 0.65);
+    }, 0) * fs;
+  }
+
+  function msWrap(value, width, fs) {
+    var lines = [], line = '';
+    String(value).split(/\n/).forEach(function (paragraph) {
+      paragraph.split(/(\s+|(?=[\u2E80-\uFFFF]))/).filter(Boolean).forEach(function (word) {
+        if (line && msWidth(word, fs) <= width && msWidth(line + word, fs) > width) { lines.push(line.trim()); line = ''; }
+        Array.from(word).forEach(function (c) {
+          if (line && msWidth(line + c, fs) > width) { lines.push(line.trim()); line = ''; }
+          line += c;
         });
-      } else if (i >= paletteLength || categoryOrder.length > paletteLength) {
-        var generated = {stroke:colors[i % colors.length]};
-        if (i >= colors.length) generated.hatch = hatches[Math.floor(i / colors.length - 1) % hatches.length];
-        prepared.presentation.series[key] = Object.assign(generated, existing);
-      }
+      });
+      if (line.trim()) lines.push(line.trim());
+      line = '';
     });
-    var fragment = original(prepared, Object.assign({}, opts, {height_mm: opts.height_mm - 9}));
-    return '<g data-render="ms-composition">' + fragment + '<text x="' + fmt(W / 2) + '" y="' + fmt(H - 3 * u) +
-      '" text-anchor="middle" font-family="Arial, Microsoft YaHei, sans-serif" font-size="' + fmt(7 * u) + '">' + esc(note) + '</text></g>';
+    return lines;
+  }
+
+  function msContext(spec, opts) {
+    var meta = spec.data && spec.data.source_info && spec.data.source_info.ms_figure || {};
+    var preset = global.FigPresets && global.FigPresets.journal(spec.journalId || 'nature-single') || {};
+    var dpi = opts.dpi || 300, u = dpi / 72;
+    var c = {meta:meta, zh:meta.language === 'zh', u:u, W:opts.width_mm * dpi / 25.4, H:opts.height_mm * dpi / 25.4,
+      fs:(opts.fontSizePt || preset.base_font_pt || 7) * u,
+      font:opts.fontFamily || preset.font_family || 'Arial', lw:(preset.line_width_pt || 0.75) * u, out:[], warnings:[]};
+    if (!(c.W > 0 && c.H > 0)) fail('MS 图表需要正数物理尺寸');
+    if (meta.language && ['en','zh'].indexOf(meta.language) < 0) fail('language 必须是 en 或 zh');
+    var palette = global.FigPalette && global.FigPalette.get(spec.paletteId || 'okabe-ito');
+    c.colors = palette && palette.colors || ['#0072B2','#E69F00','#009E73','#D55E00','#CC79A7','#56B4E9','#F0E442','#666666'];
+    c.text = function (x, y, value, anchor, extra, color, rotated) {
+      var w = msWidth(value, c.fs), x0 = anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+      var box = rotated ? [x-c.fs*.68,y-c.fs*.32-w/2,c.fs*1.25,w] : [x0,y-c.fs,w,c.fs*1.25];
+      c.out.push('<text x="' + fmt(x) + '" y="' + fmt(y) + '" text-anchor="' + (anchor || 'middle') +
+        '" font-size="' + fmt(c.fs) + '" fill="' + (color || '#222222') + '" data-ms-text-box="' +
+        box.map(fmt).join(',') + '"' + (rotated ? ' transform="rotate(-90 '+fmt(x)+' '+fmt(y-c.fs*.32)+')"' : '') +
+        (extra || '') + '>' + esc(value) + '</text>');
+    };
+    c.line = function (x1, y1, x2, y2, color, extra) {
+      c.out.push('<line x1="' + fmt(x1) + '" y1="' + fmt(y1) + '" x2="' + fmt(x2) + '" y2="' + fmt(y2) +
+        '" stroke="' + (color || '#222222') + '" stroke-width="' + fmt(c.lw) + '"' + (extra || '') + '/>');
+    };
+    c.label = function (value) {
+      value = String(value);
+      if (c.zh || !/[\u2E80-\uFFFF]/.test(value)) return value;
+      if (meta.label_map && meta.label_map[value]) return meta.label_map[value];
+      if (value === (meta.unassigned_label || '未归类')) return 'Unassigned';
+      var merged = /^其他（各条件均 <([\d.]+)%）$/.exec(value);
+      if (merged) return 'Other (each <' + merged[1] + '%)';
+      var warning = 'Missing label_map: ' + value;
+      if (c.warnings.indexOf(warning) < 0) c.warnings.push(warning);
+      return value;
+    };
+    c.finish = function (kind, extra) {
+      return '<g data-render="' + kind + '" font-family="' + esc(c.font + ', Microsoft YaHei, sans-serif') +
+        '" data-ms-warnings="' + esc(JSON.stringify(c.warnings)) + '"' + (extra || '') + '>' +
+        (c.warnings.length ? '<desc>' + esc(c.warnings.join('; ')) + '</desc>' : '') + c.out.join('') + '</g>';
+    };
+    return c;
+  }
+
+  function msNotes(c, spec, defaults) {
+    var m = c.meta, info = spec.data.source_info || {}, notes = [];
+    function add(value) { if (typeof value === 'string' && value && notes.indexOf(value) < 0) notes.push(value); }
+    // Source notes and reporting labels are verbatim evidence, never machine translated.
+    if (spec.title) add(spec.title);
+    (m.figure_notes || []).concat(info.figure_notes || []).forEach(add);
+    var rule = m.report_rule || info.report_rule;
+    if (rule) add(rule.rule_label);
+    (defaults || []).forEach(add);
+    if (m.normalization_note) add(m.normalization_note);
+    if (m.library_name) add((c.zh ? '参考谱（候选）：' : 'Library reference (candidate): ') + m.library_name);
+    if (m.library_score !== undefined) add((c.zh ? '谱库分数 = ' : 'Library score = ') + m.library_score);
+    return notes.flatMap(function (note) { return msWrap(note, c.W - 8*c.u, c.fs); });
+  }
+
+  function msCaption(c, lines) {
+    lines.forEach(function (value, i) {
+      c.text(4*c.u, c.H - (lines.length-1-i)*c.fs*1.5 - c.fs*0.35, value, 'start', ' data-ms-caption="true"');
+    });
+  }
+
+  function msTicks(min, max) {
+    var target = (max-min)/5, mag = Math.pow(10,Math.floor(Math.log10(target))), ratio = target/mag;
+    var step = (ratio < 1.5 ? 1 : ratio < 3.5 ? 2 : ratio < 7.5 ? 5 : 10)*mag, values=[];
+    for (var x = Math.ceil(min/step)*step; x <= max+step*1e-8; x+=step) values.push(+x.toPrecision(8));
+    return values;
+  }
+
+  function renderComposition(original, spec, opts) {
+    var c = msContext(spec, opts), m = c.meta, fs = c.fs, u = c.u, p = prepareMSComposition(spec);
+    var horizontal = m.horizontal === true, categories = p.categories, conditions = p.conditions;
+    var raw = (spec.characterization.y_label || '').indexOf('a.u.') >= 0;
+    var notes = msNotes(c, spec, [m.caption || (c.zh ? (raw ? '峰面积不等于质量；未应用响应因子' : '峰面积百分比不等于质量分数或浓度；未应用响应因子') :
+      (raw ? 'Peak area is not mass; no response factors applied.' : 'Peak area % is not mass % or concentration; no response factors applied.'))]);
+    var legendWidth = c.W - 12*u, legend = [], legendY = 0;
+    categories.forEach(function (category, i) {
+      var lines = msWrap(c.label(category), legendWidth - 18*u, fs);
+      legend.push({category:category, lines:lines, y:legendY, i:i});
+      legendY += lines.length*fs*1.45;
+    });
+    // At double-column width the legend sits beside the plot; at single-column
+    // width it flows below it, keeping all category names at the preset size.
+    var side = c.W/u > 360;
+    if (side) {
+      legendWidth = Math.min(c.W*0.36, Math.max.apply(null, categories.map(function (s) { return msWidth(c.label(s),fs)+22*u; })));
+      legendY = 0;
+      legend.forEach(function (e) { e.lines=msWrap(c.label(e.category),legendWidth-20*u,fs); e.y=legendY; legendY+=e.lines.length*fs*1.45; });
+    }
+    var left = horizontal ? Math.max(43*u,Math.max.apply(null,conditions.map(function(s){return msWidth(s,fs); }))+25*u) : 43*u;
+    var right = c.W - (side ? legendWidth+10*u : 8*u), top = 9*u;
+    var bottom = c.H - notes.length*fs*1.5 - 40*u - (side ? 0 : legendY+8*u);
+    if (right-left < 45*u || bottom-top < 45*u || (side && legendY > bottom-top)) fail('MS 组成图空间不足，请增大图高/图宽以容纳图例与图注');
+    var total = Math.max.apply(null, conditions.map(function (s) { return categories.reduce(function (v,k){return v+(p.values[s].values[k]||0);},0); }));
+    var limit = Math.max(raw ? 1 : 100, total)*1.02, pw=right-left, ph=bottom-top;
+    var colors = c.colors, fills = [];
+    categories.forEach(function (category,i) {
+      var color = category === p.unassigned ? '#777777' : /^其他（各条件均 </.test(category) ? '#B8B8B8' : colors[i%colors.length];
+      var fill = color;
+      if (i >= colors.length && color !== '#777777' && color !== '#B8B8B8') {
+        var id='ms-hatch-'+Math.abs(hashCode(category+stableJson(spec)));
+        c.out.push('<defs><pattern id="'+id+'" width="'+fmt(5*u)+'" height="'+fmt(5*u)+'" patternUnits="userSpaceOnUse"><rect width="100%" height="100%" fill="'+color+'"/><path d="M0 0L'+fmt(5*u)+' '+fmt(5*u)+'" stroke="#222" stroke-opacity="0.55" stroke-width="'+fmt(0.5*u)+'"/></pattern></defs>');
+        fill='url(#'+id+')';
+      }
+      fills.push(fill);
+    });
+    c.line(left,top,left,bottom); c.line(left,bottom,right,bottom);
+    msTicks(0,limit).forEach(function (v) {
+      if (horizontal) { var x=left+v/limit*pw; c.line(x,bottom-3*u,x,bottom); c.text(x,bottom+fs*1.6,v); }
+      else { var y=bottom-v/limit*ph; c.line(left,y,left+3*u,y); c.text(left-5*u,y+fs*.32,v,'end'); }
+    });
+    var valueThreshold = m.value_label_min_pct === undefined ? null : m.value_label_min_pct;
+    conditions.forEach(function (condition, index) {
+      var band=(horizontal?ph:pw)/conditions.length, pos=(horizontal?top:left)+band*(index+.5), sum=0;
+      categories.forEach(function (category,i) {
+        var value=p.values[condition].values[category]||0, start=sum/limit, size=value/limit; sum+=value;
+        var x=horizontal?left+start*pw:pos-band*.32, y=horizontal?pos-band*.32:bottom-(start+size)*ph;
+        var w=horizontal?size*pw:band*.64, h=horizontal?band*.64:size*ph;
+        c.out.push('<rect x="'+fmt(x)+'" y="'+fmt(y)+'" width="'+fmt(w)+'" height="'+fmt(h)+'" fill="'+fills[i]+'" data-chart-part="series" data-ms-category="'+esc(category)+'" data-ms-value="'+fmt(value)+'"/>');
+        var label=+value.toFixed(!raw && c.W/u<=360 ? 0 : 1)+(raw?'':'%');
+        var rotated = w < msWidth(label,fs)+2*u && w >= fs*1.35 && h >= msWidth(label,fs)+2*u;
+        if (valueThreshold !== null && value >= valueThreshold) {
+          if (!((h >= fs*1.35 && w >= msWidth(label,fs)+2*u) || rotated)) fail('MS 组成值标签空间不足：'+condition+' / '+category+'；请提高 value_label_min_pct 或增大图宽/图高');
+          // White backing keeps print contrast independent of series colours.
+          var bw=rotated?fs*1.35:msWidth(label,fs)+2*u, bh=rotated?msWidth(label,fs)+2*u:fs*1.35;
+          c.out.push('<rect x="'+fmt(x+w/2-bw/2)+'" y="'+fmt(y+h/2-bh/2)+'" width="'+fmt(bw)+'" height="'+fmt(bh)+'" fill="white" fill-opacity="0.9"/>');
+          c.text(x+w/2,y+h/2+fs*.32,label,null,' data-ms-value-label="true"',null,rotated);
+        }
+      });
+      c.text(horizontal?left-6*u:pos,horizontal?pos+fs*.32:bottom+fs*1.6,condition,horizontal?'end':'middle');
+    });
+    var xlabel=c.zh?'条件':'Condition', ylabel=c.zh?(raw?'峰面积 (a.u.)':'峰面积 (%)'):(raw?'Peak area (a.u.)':'Peak area (%)');
+    c.text((left+right)/2,bottom+fs*3.5,horizontal?ylabel:xlabel);
+    c.out.push('<text transform="translate('+fmt(12*u)+' '+fmt((top+bottom)/2)+') rotate(-90)" text-anchor="middle" font-size="'+fmt(fs)+'">'+esc(horizontal?xlabel:ylabel)+'</text>');
+    legend.forEach(function (e) {
+      var x=side?right+10*u:6*u, y=(side?top+fs:bottom+fs*5.2)+e.y;
+      c.out.push('<rect x="'+fmt(x)+'" y="'+fmt(y-fs*.8)+'" width="'+fmt(9*u)+'" height="'+fmt(fs*.8)+'" fill="'+fills[e.i]+'"/>');
+      e.lines.forEach(function (s,j){c.text(x+14*u,y+j*fs*1.45,s,'start',' data-ms-legend="true" data-ms-category="'+esc(e.category)+'"');});
+    });
+    if (opts.legendCapture) opts.legendCapture.items=categories.map(function(category,i){return {label:c.label(category),style:{stroke:colors[i%colors.length]},fontFamily:c.font,fontSizePt:fs/u};});
+    msCaption(c,notes);
+    return c.finish('ms-composition');
   }
 
   function renderMS(spec, opts) {
     opts = opts || {};
-    var table = spec.data && spec.data.inline, map = spec.mapping || {}, ch = spec.characterization;
+    var table=spec.data && spec.data.inline, map=spec.mapping||{}, ch=spec.characterization;
     if (!table || !Array.isArray(table.columns) || !Array.isArray(table.rows) || !table.rows.length) fail('MS 图表需要非空 inline 数据');
-    var xi = table.columns.indexOf(map.x), yi = table.columns.indexOf(map.y), gi = table.columns.indexOf(map.group);
-    if (xi < 0 || yi < 0) fail('MS 图表 x/y 映射列不存在');
-    var meta = spec.data.source_info && spec.data.source_info.ms_figure || {};
-    var stick = ch.technique === 'MS stick', groups = [], max = 0;
-    table.rows.forEach(function (row) {
-      var x = row[xi], y = row[yi], label = gi < 0 ? map.y : String(row[gi]);
-      if (typeof x !== 'number' || !isFinite(x) || typeof y !== 'number' || !isFinite(y)) fail('MS x/y 必须是有限数值');
-      if (x < 0 || (!stick && y < 0)) fail('MS 质量/时间或 TIC 强度不能为负');
-      var group = groups.find(function (g) { return g.label === label; });
-      if (!group) { group = { label: label, points: [] }; groups.push(group); }
-      group.points.push([x, y]); max = Math.max(max, Math.abs(y));
+    var xi=table.columns.indexOf(map.x), yi=table.columns.indexOf(map.y), gi=table.columns.indexOf(map.group);
+    if (xi<0 || yi<0) fail('MS 图表 x/y 映射列不存在');
+    var c=msContext(spec,opts), m=c.meta, fs=c.fs, u=c.u, stick=ch.technique==='MS stick', groups=[], max=0;
+    table.rows.forEach(function(row) {
+      var x=row[xi], y=row[yi], label=gi<0?map.y:String(row[gi]);
+      if (typeof x!=='number' || !isFinite(x) || typeof y!=='number' || !isFinite(y)) fail('MS x/y 必须是有限数值');
+      if (x<0 || (!stick && y<0)) fail('MS 质量/时间或 TIC 强度不能为负');
+      var group=groups.find(function(g){return g.label===label;});
+      if (!group) {group={label:label,points:[]};groups.push(group);}
+      group.points.push([x,y]);max=Math.max(max,Math.abs(y));
     });
-    var dpi = opts.dpi || 300, u = dpi / 72, W = opts.width_mm * dpi / 25.4, H = opts.height_mm * dpi / 25.4;
-    if (!(W > 0 && H > 0)) fail('MS 图表需要正数物理尺寸');
-    var fs = (opts.fontSizePt || 8) * u, font = opts.fontFamily || 'Arial, Microsoft YaHei, sans-serif';
-    var colors = ['#3C5488', '#E64B35', '#00A087', '#4DBBD5', '#7E6148', '#8491B4'];
-    if (global.FigPalette && spec.paletteId) {
-      var palette = global.FigPalette.get(spec.paletteId);
-      if (palette && palette.colors && palette.colors.length) colors = palette.colors;
-    }
-    var longest = Math.max.apply(null, groups.map(function (g) { return g.label.length; }));
-    var right = stick ? 12 * u : Math.min(W * 0.35, Math.max(45 * u, longest * fs * 0.57 + 10 * u));
-    var left = 48 * u, top = 12 * u, bottom = H - 35 * u, pw = W - left - right, ph = bottom - top;
-    if (pw < 40 * u || ph < 40 * u) fail('MS 图表过小，请增大画布');
-    var axes = spec.axes || {}, fraction = ch.offset_each_series == null ? 0.35 : ch.offset_each_series;
-    if (!isFinite(fraction) || fraction < 0) fail('TIC 偏移比例必须为非负有限数值');
-    var all = [], ymin = 0, ymax = 0;
-    groups.forEach(function (g, index) {
-      g.points.sort(function (a, b) { return a[0] - b[0]; });
-      var positive = Math.max.apply(null, g.points.map(function (p) { return Math.max(0, p[1]); }));
-      var negative = Math.max.apply(null, g.points.map(function (p) { return Math.max(0, -p[1]); }));
-      g.points = g.points.map(function (p) {
-        var y = stick ? (p[1] >= 0 ? (positive ? p[1] / positive * 100 : 0) : p[1] / negative * 100) : p[1] + index * fraction * max;
-        var point = [p[0], y]; all.push(point); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); return point;
+    var fraction=ch.offset_each_series==null?.35:ch.offset_each_series, axes=spec.axes||{}, all=[];
+    if (!isFinite(fraction)||fraction<0) fail('TIC 偏移比例必须为非负有限数值');
+    groups.forEach(function(g,index) {
+      g.points.sort(function(a,b){return a[0]-b[0];});
+      var positive=Math.max.apply(null,g.points.map(function(p){return Math.max(0,p[1]);}));
+      var negative=Math.max.apply(null,g.points.map(function(p){return Math.max(0,-p[1]);}));
+      g.points=g.points.map(function(p){return [p[0],stick?(p[1]>=0?(positive?p[1]/positive*100:0):p[1]/negative*100):p[1]+index*fraction*max];});
+      all=all.concat(g.points);
+    });
+    var xs=all.map(function(p){return p[0];}), xmin=Math.min.apply(null,xs), xmax=Math.max.apply(null,xs), dx=xmax-xmin||1;
+    xmin=m.x_range?m.x_range[0]:axes.xMin==null?Math.max(0,xmin-dx*.025):axes.xMin;
+    xmax=m.x_range?m.x_range[1]:axes.xMax==null?xmax+dx*.025:axes.xMax;
+    if (!(xmax>xmin)) fail('MS x_range 必须递增');
+    var visible=all.filter(function(p){return p[0]>=xmin && p[0]<=xmax;});
+    if (!visible.length) fail('MS 裁剪范围内没有数据');
+    var negative=stick && visible.some(function(p){return p[1]<0;});
+    var ymin=negative?-105:0, ymax=stick?105:Math.max.apply(null,visible.map(function(p){return p[1];}))*1.08||1;
+    if (axes.yMin!=null && !(negative&&axes.yMin===0)) ymin=axes.yMin;
+    if (axes.yMax!=null) ymax=axes.yMax;
+    if (!(ymax>ymin) || (stick&&(ymin>0||ymax<0))) fail('MS 坐标范围无效；杆谱必须包含零');
+    var n=m.top_n===undefined?6:m.top_n;
+    if (!Number.isInteger(n)||n<0||n>20) fail('top_n 必须是 0–20 的整数（经验显示上限）');
+    var nominal=m.nominal_mass===true || (m.nominal_mass!==false && all.every(function(p){return Math.abs(p[0]-Math.round(p[0]))<1e-8;}));
+    var annotations=m.peak_labels||ch.peak_annotations||[], candidates=[];
+    if (stick) [false,true].forEach(function(down) {
+      if (down&&!negative) return;
+      visible.filter(function(p){return p[1]!==0 && (p[1]<0)===down && p[1]>=ymin && p[1]<=ymax;})
+        .sort(function(a,b){return Math.abs(b[1])-Math.abs(a[1])||a[0]-b[0];}).slice(0,n)
+        .forEach(function(p){candidates.push({x:p[0],y:p[1],label:String(nominal?Math.round(p[0]):+p[0].toFixed(2)),down:down});});
+    });
+    else annotations.forEach(function(pa,index) {
+      if (pa.x<xmin || pa.x>xmax) return;
+      var g=pa.run_label===undefined?groups[0]:groups.find(function(g){return g.label===pa.run_label;});
+      if (!g) fail('peak_labels.run_label 不存在：'+pa.run_label);
+      var p=g.points.reduce(function(a,b){return Math.abs(b[0]-pa.x)<Math.abs(a[0]-pa.x)?b:a;});
+      candidates.push({x:pa.x,y:p[1],label:m.numbered_labels?String(index+1):pa.label,source:pa.label,run:g.label,number:index+1,down:false});
+    });
+    var defaults=stick?[]:[(c.zh?'垂直偏移 = ':'Vertical offset = ')+fraction+' × '+(c.zh?'全局最大强度':'global max intensity')];
+    if (m.normalization_note===true) c.meta=Object.assign({},m,{normalization_note:stick?
+      (c.zh?'各谱基峰独立归一为 100%':'Each spectrum normalized independently to base peak = 100%.'):
+      (c.zh?'保留原始 TIC 强度；仅施加垂直偏移':'Raw TIC intensities retained; vertical offsets only.')});
+    var notes=msNotes(c,spec,defaults);
+    if (m.numbered_labels) {
+      var annotationRuns=Array.from(new Set(candidates.map(function(p){return p.run;})));
+      if (annotationRuns.length===1) notes=notes.concat(msWrap((c.zh?'峰标注：':'Peak labels: ')+c.label(annotationRuns[0]),c.W-8*u,fs));
+      candidates.forEach(function(p) {
+        notes=notes.concat(msWrap(p.number+'. '+(annotationRuns.length>1?c.label(p.run)+': ':'')+p.source,c.W-8*u,fs));
       });
-    });
-    var xs = all.map(function (p) { return p[0]; }), xmin = Math.min.apply(null, xs), xmax = Math.max.apply(null, xs);
-    var dx = xmax - xmin || 1;
-    xmin = axes.xMin == null ? Math.max(0, xmin - dx * 0.025) : axes.xMin;
-    xmax = axes.xMax == null ? xmax + dx * 0.025 : axes.xMax;
-    ymin = axes.yMin == null ? (ymin < 0 ? ymin * 1.4 : 0) : axes.yMin;
-    ymax = axes.yMax == null ? (ymax || 1) * (stick ? 1.4 : 1.08) : axes.yMax;
-    if (stick && all.some(function (p) { return p[1] < 0; }) && ymin === 0) ymin = -140;
-    if (!(xmax > xmin && ymax > ymin) || (stick && (ymin > 0 || ymax < 0))) fail('MS 坐标范围无效；杆谱必须包含零');
-    function sx(x) { return left + (x - xmin) / (xmax - xmin) * pw; }
-    function sy(y) { return bottom - (y - ymin) / (ymax - ymin) * ph; }
-    var out = [], labels = [];
-    function text(x, y, value, anchor, color, extra) {
-      out.push('<text x="' + fmt(x) + '" y="' + fmt(y) + '" font-size="' + fmt(fs) + '" text-anchor="' + (anchor || 'middle') + '" fill="' + (color || '#222222') + '"' + (extra || '') + '>' + esc(value) + '</text>');
     }
-    function line(x1, y1, x2, y2, color, extra) {
-      out.push('<line x1="' + fmt(x1) + '" y1="' + fmt(y1) + '" x2="' + fmt(x2) + '" y2="' + fmt(y2) + '" stroke="' + color + '" stroke-width="' + fmt(0.65 * u) + '"' + (extra || '') + '/>');
+    var longest=Math.max.apply(null,groups.map(function(g){return msWidth(c.label(g.label),fs);}));
+    var left=43*u, right=c.W-(stick?16*u:longest+14*u), pw=right-left;
+    if (pw<45*u) fail('MS 图表过窄，请增大图宽');
+    function sx(x){return left+(x-xmin)/(xmax-xmin)*pw;}
+    // Labels occupy reserved lanes outside the signal region. A leader keeps
+    // each nominal mass or compound attached to its actual observed peak.
+    var lanes=[[],[]], boxes=[];
+    candidates.sort(function(a,b){return a.x-b.x;}).forEach(function(p) {
+      var w=msWidth(p.label,fs)+fs*.5;
+      if(w>pw) fail('MS 峰标签过长，请用 numbered_labels 或增大图宽');
+      var x=Math.max(left+w/2,Math.min(right-w/2,sx(p.x))), side=p.down?1:0, lane=0;
+      while(lanes[side][lane] && lanes[side][lane].some(function(b){return Math.abs(b.x-x)<(b.w+w)/2+u;})) lane++;
+      if(!lanes[side][lane]) lanes[side][lane]=[];
+      var box={x:x,w:w,lane:lane,p:p};lanes[side][lane].push(box);boxes.push(box);
+    });
+    var top=9*u+lanes[0].length*fs*1.65;
+    var bottom=c.H-notes.length*fs*1.5-36*u-lanes[1].length*fs*1.65;
+    if(bottom-top<45*u) fail('MS 峰标签空间不足，请增大图高或用 numbered_labels/减少 top_n');
+    var ph=bottom-top;
+    function sy(y){return bottom-(y-ymin)/(ymax-ymin)*ph;}
+    var axisBottom=bottom+lanes[1].length*fs*1.65;
+    c.line(left,top,left,axisBottom);c.line(left,axisBottom,right,axisBottom);
+    if(stick) c.line(left,sy(0),right,sy(0),'#888888');
+    var xticks=msTicks(xmin,xmax);
+    if (stick && nominal) xticks=xticks.filter(Number.isInteger);
+    xticks.forEach(function(x){c.line(sx(x),axisBottom-3*u,sx(x),axisBottom);c.text(sx(x),axisBottom+fs*1.6,x);});
+    if(stick) [0,50,100,-50,-100].forEach(function(v) {
+      if(v<ymin||v>ymax) return;
+      c.line(left,sy(v),left+3*u,sy(v));c.text(left-5*u,sy(v)+fs*.32,Math.abs(v),'end');
+    });
+    var clip='ms-'+Math.abs(hashCode(stableJson(spec)));
+    c.out.push('<defs><clipPath id="'+clip+'"><rect x="'+fmt(left)+'" y="'+fmt(top)+'" width="'+fmt(pw)+'" height="'+fmt(ph)+'"/></clipPath></defs><g clip-path="url(#'+clip+')">');
+    groups.forEach(function(g,index) {
+      var color=c.colors[index%c.colors.length];
+      if(stick) g.points.forEach(function(p){c.line(sx(p[0]),sy(0),sx(p[0]),sy(p[1]),p[1]<0?c.colors[3%c.colors.length]:color,' data-ms-stick="true" data-mz="'+fmt(p[0])+'" data-abundance="'+fmt(p[1])+'"');});
+      else c.out.push('<polyline points="'+g.points.map(function(p){return fmt(sx(p[0]))+','+fmt(sy(p[1]));}).join(' ')+'" fill="none" stroke="'+color+'" stroke-width="'+fmt(c.lw)+'" data-ms-offset="'+fmt(index*fraction*max)+'"/>');
+    });
+    c.out.push('</g>');
+    if(!stick) {
+      var traceLabels=groups.map(function(g,index){return {g:g,i:index,y:sy(index*fraction*max)};}).sort(function(a,b){return a.y-b.y;});
+      traceLabels.forEach(function(e,i){e.y=Math.max(top+fs,Math.min(bottom-fs*.3,e.y));if(i)e.y=Math.max(e.y,traceLabels[i-1].y+fs*1.5);});
+      if(traceLabels[traceLabels.length-1].y>bottom) fail('TIC 运行标签空间不足，请增大图高或偏移比例');
+      traceLabels.sort(function(a,b){return a.i-b.i;}).forEach(function(e){c.text(right+6*u,e.y,c.label(e.g.label),'start',' data-ms-trace-label="true"',c.colors[e.i%c.colors.length]);});
     }
-    line(left, top, left, bottom, '#222222'); line(left, bottom, left + pw, bottom, '#222222');
-    if (stick) line(left, sy(0), left + pw, sy(0), '#888888');
-    var targetStep = (xmax - xmin) / 5, magnitude = Math.pow(10, Math.floor(Math.log10(targetStep)));
-    var ratio = targetStep / magnitude, step = (ratio < 1.5 ? 1 : ratio < 3.5 ? 2 : ratio < 7.5 ? 5 : 10) * magnitude;
-    for (var xv = Math.ceil(xmin / step) * step; xv <= xmax + step * 1e-8; xv += step) {
-      line(sx(xv), bottom, sx(xv), bottom + 3 * u, '#222222');
-      text(sx(xv), bottom + fs * 1.6, +xv.toPrecision(8));
-    }
-    if (stick) [0, 50, 100, -50, -100].forEach(function (value) {
-      if (value < ymin || value > ymax) return;
-      line(left - 3 * u, sy(value), left, sy(value), '#222222'); text(left - 5 * u, sy(value) + fs * 0.32, Math.abs(value), 'end');
+    var placed=[];
+    boxes.forEach(function(b) {
+      var p=b.p, y=p.down?bottom+(b.lane+1)*fs*1.65:top-(b.lane+.45)*fs*1.65;
+      if (stick) {
+        var near=visible.filter(function(q){return (q[1]<0)===p.down && Math.abs(sx(q[0])-b.x)<b.w/2+u;});
+        var edge=(p.down?Math.max:Math.min).apply(null,near.map(function(q){return sy(q[1]);}));
+        y=edge+(p.down?fs*1.3:-fs*.7);
+        while(placed.some(function(a){return Math.abs(a.x-b.x)<(a.w+b.w)/2+u && Math.abs(a.y-y)<fs*1.5;})) y+=p.down?fs*1.65:-fs*1.65;
+      }
+      if (y-fs<0 || y+fs*.3>c.H) fail('MS 峰标签空间不足，请增大图高或减少 top_n');
+      placed.push({x:b.x,y:y,w:b.w});
+      c.line(sx(p.x),sy(p.y),b.x,y+(p.down?-fs:fs*.3),'#777777',' data-ms-leader="true"');
+      c.text(b.x,y,p.label,null,' data-ms-peak-label="true" data-label-width="'+fmt(b.w)+'"');
     });
-    var clipId = 'ms-' + Math.abs(hashCode(stableJson(spec)));
-    out.push('<defs><clipPath id="' + clipId + '"><rect x="' + fmt(left) + '" y="' + fmt(top) + '" width="' + fmt(pw) + '" height="' + fmt(ph) + '"/></clipPath></defs><g clip-path="url(#' + clipId + ')">');
-    groups.forEach(function (g, index) {
-      var color = colors[index % colors.length];
-      if (stick) g.points.forEach(function (p) {
-        line(sx(p[0]), sy(0), sx(p[0]), sy(p[1]), color, ' data-ms-stick="true" data-mz="' + fmt(p[0]) + '" data-abundance="' + fmt(p[1]) + '"');
-      });
-      else out.push('<polyline points="' + g.points.map(function (p) { return fmt(sx(p[0])) + ',' + fmt(sy(p[1])); }).join(' ') + '" fill="none" stroke="' + color + '" stroke-width="' + fmt(0.7 * u) + '" data-ms-offset="' + fmt(index * fraction * max) + '"/>');
-    });
-    out.push('</g>');
-    if (!stick) groups.forEach(function (g, index) {
-      var p = g.points[g.points.length - 1];
-      text(left + pw + 5 * u, sy(p[1]) + fs * 0.3, g.label, 'start', colors[index % colors.length], ' data-ms-trace-label="true"');
-    });
-    var n = meta.top_n === undefined ? 6 : meta.top_n; // 经验默认值：最强 6 个 m/z 标签。
-    if (!Number.isInteger(n) || n < 0 || n > 20) fail('top_n 必须是 0–20 的整数（经验显示上限）');
-    var candidates = stick ? all.filter(function (p) { return p[1] !== 0 && p[0] >= xmin && p[0] <= xmax && p[1] >= ymin && p[1] <= ymax; })
-      .sort(function (a, b) { return Math.abs(b[1]) - Math.abs(a[1]) || a[0] - b[0]; }).slice(0, n)
-      .map(function (p) { return {x:p[0], y:p[1], label:String(+p[0].toFixed(2))}; })
-      : (ch.peak_annotations || []).map(function (pa) {
-        var nearest = all.reduce(function (a, b) { return Math.abs(b[0] - pa.x) < Math.abs(a[0] - pa.x) ? b : a; });
-        return {x:pa.x, y:nearest[1], label:pa.label || String(pa.x)};
-      });
-    candidates.forEach(function (p) {
-      var width = p.label.length * fs * 0.6 + fs * 0.6, sign = p.y < 0 ? 1 : -1;
-      var x = Math.max(left + width / 2, Math.min(left + pw - width / 2, sx(p.x)));
-      var near = all.filter(function (q) { return Math.abs(sx(q[0]) - x) < width / 2 && (q[1] < 0) === (p.y < 0); });
-      var y = (sign < 0 ? Math.min.apply(null, near.map(function (q) { return sy(q[1]); })) : Math.max.apply(null, near.map(function (q) { return sy(q[1]); }))) + sign * fs * 0.7;
-      if (!isFinite(y)) y = sy(p.y) + sign * fs;
-      while (labels.some(function (box) { return Math.abs(box.x - x) < (box.w + width) / 2 && Math.abs(box.y - y) < fs * 1.45; })) y += sign * fs * 1.5;
-      if (y - fs < 0 || y + fs * 0.4 > bottom) fail('MS 峰标签空间不足，请增大图高或减少 top_n');
-      labels.push({x:x, y:y, w:width});
-      if (!stick) line(sx(p.x), sy(p.y), x, y + (sign < 0 ? fs * 0.3 : -fs), '#777777');
-      text(x, y, p.label, 'middle', null, ' data-ms-peak-label="true" data-label-width="' + fmt(width) + '"');
-    });
-    text(left + pw / 2, H - fs * 0.3, ch.x_label || axes.xLabel || 'm/z');
-    var ylabel = stick ? (ch.y_label || 'Relative abundance (%)') : 'Intensity (a.u.; offset = ' + fraction + ' × max)';
-    out.push('<text transform="translate(' + fmt(13 * u) + ' ' + fmt(top + ph / 2) + ') rotate(-90)" text-anchor="middle" font-size="' + fmt(fs) + '">' + esc(ylabel) + '</text>');
-    return '<g data-render="ms-publication" font-family="' + esc(font) + '" data-ms-zero-y="' + fmt(sy(0)) + '">' + out.join('') + '</g>';
+    c.text((left+right)/2,bottom+lanes[1].length*fs*1.65+fs*3.5,stick?'m/z':c.zh?'保留时间 (min)':'Retention time (min)');
+    var ylabel=stick?(c.zh?'相对丰度 (%)':'Relative abundance (%)'):(c.zh?'强度 (a.u.)':'Intensity (a.u.)');
+    c.out.push('<text transform="translate('+fmt(12*u)+' '+fmt((top+bottom)/2)+') rotate(-90)" text-anchor="middle" font-size="'+fmt(fs)+'">'+esc(ylabel)+'</text>');
+    msCaption(c,notes);
+    return c.finish('ms-publication',' data-ms-zero-y="'+fmt(sy(0))+'" data-ms-nominal="'+nominal+'"');
   }
 
   function hashCode(value) {

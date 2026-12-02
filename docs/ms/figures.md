@@ -1,6 +1,6 @@
 # MS 发表图、类别组成与模块联动
 
-三张模板的固定 id：`tpl-gcms-tic-overlay`、`tpl-ms-stick`、`tpl-gcms-class-composition`。模板沿用 nature-single 期刊预设和 NPG 配色，数据仍是可编辑的 chart inline 表格；不改原始数据。
+三张模板的固定 id：`tpl-gcms-tic-overlay`、`tpl-ms-stick`、`tpl-gcms-class-composition`。模板默认 nature-single 期刊预设和 Okabe–Ito 色盲友好配色，数据仍是可编辑的 chart inline 表格；不改原始数据。
 
 ## 模板与绘图工具
 
@@ -8,15 +8,27 @@
 
 | 模板 | result 形状 | 参数与显示约定 |
 | --- | --- | --- |
-| TIC 叠放 | `{traces:[{run_label,chart:{columns:["rt_min","raw",...],rows:[...]}}]}`；单个 chromatogram 结果也可用 | `offset_fraction=0.35`；每条原始强度保留，偏移 = 运行序号 × 所有输入曲线最大强度 × 比例；在轴标题注明偏移，右端显示运行名。可传 `peak_labels:[{x,label}]`，不自动推断峰身份。 |
-| EI 杆谱 | gcms/spectrum 的 `query_peaks`，hrms 的 `mz/intensity` 或 `peaks:[{mz,intensity}]`；link/gcms-library 的 `spectrum` 也可用 | 每个 m/z 从零画独立竖杆，基峰归一为 100%；`top_n=6`，0 禁用标签。可传 `mirror_query_peaks:[[mz,intensity]]`，负向参考谱独立归一；它仍是用户提供的参考/候选。 |
-| 类别组成 | `gcms/composition` 的结果 | 保留输入数值的堆叠柱，不二次百分比归一；area basis 显示原始面积。显式表格默认 y 为面积百分比，须由调用方提供有意义的单位/条件标签。图内图注提醒面积百分比不等于质量分数或浓度。 |
+| TIC 叠放 | `{traces:[{run_label,chart:{columns:["rt_min","raw",...],rows:[...]}}]}`；单个 chromatogram 结果也可用 | `offset_fraction=0.35`；偏移 = 运行序号 × 所有输入曲线最大强度 × 比例，写入图注。运行名沿共同右边界标在各自基线上。`peak_labels:[{x,label,run_label?}]` 指定候选标注；不传 run_label 时绑定第一条曲线。密集峰用 `numbered_labels:true` 生成编号和图下注释表，保留重复 RT/候选。 |
+| EI 杆谱 | gcms/spectrum 的 `query_peaks`，hrms 的 `mz/intensity` 或 `peaks:[{mz,intensity}]`；link/gcms-library 的 `spectrum` 也可用 | 独立竖杆从零起，正负谱各自基峰 100%；`top_n=6` 为每侧标签数，0 禁用。`nominal_mass:true` 只把标签取整，不改变 m/z 数据；整数数据自动采用整数标签，HRMS 小数保留。`mirror_query_peaks:[[mz,intensity]]` 接受非负参考谱，在负侧绘制；`library_name`、`library_score` 写成候选参考谱图注，score 保留调用方量表，不冒充 NIST 分数。 |
+| 类别组成 | `gcms/composition` 的结果 | 不二次归一；area basis 显示原始面积。`horizontal:true` 切换横向；`value_label_min_pct:5` 标注至少 5 的所有段值，窄段内可旋转；确实容纳不下时明确报错，需提高阈值或增大物理尺寸，不静默漏标。图例与堆叠顺序一致，单栏图例在下方、双栏在右侧。 |
 
-类别组成路由参数 `merge_below_pct` 默认为 null，保持所有类别；图形工具缺省为 2%，将每个运行中均低于该阈值的类别合并为「其他（各条件均 <2%）」并在 summary/warnings 列出名称。此为**经验默认值，仅用于呈现**；未归类和合并组置于堆叠末端并用中性灰。图例按跨运行平均值降序，12 色后使用纹理区分重复颜色。
+类别组成路由参数 `merge_below_pct` 默认为 null，保持所有类别；图形工具缺省为 2%，将每个运行中均低于该阈值的类别合并为「其他（各条件均 <2%）」并在 summary/warnings 列出名称。此为**经验默认值，仅用于呈现**；未归类和合并组置于堆叠末端并用中性灰。其余按跨运行平均值降序，色板用尽后用纹理区分复用颜色。
 
-偏移比例 0.35、类别图合并阈值 2%、标签数 6、显示上限 20、字体/间距及 4 mm 页边距均为**经验默认值**，不代表仪器或期刊硬性规则；无法容纳的标签会明确报错，需增大图高或减少 top_n。镜像不改变匹配分数。参考依据见 [科学与显示依据](../references/ms/figures.md)。
+### 投稿样式、语言和图注
 
-类别图优先使用至少 12 个颜色后再重复，并为重复颜色叠加纹理；未归类与合并组固定为中性灰。阈值合并名称会保留在结果警告中。
+所有模板 `parameters.language` 默认 `"en"`，可选 `"zh"`。坐标轴和内置说明随之切换；用户类别和运行名不悄悄机翻。可传 `label_map:{"吡嗪类":"Pyrazines","脂肪酸":"Fatty acids"}`，仅用于显示，inline 原类别保留。英文模式下未映射的中文类别保留原文，MCP `warnings` 和 SVG 的 `data-ms-warnings`/`desc` 明示 `Missing label_map: 类别`；内置“未归类”和合并组有固定双语标签。
+
+`parameters.journal_id` 优先，其次文档 canvas 的期刊预设，最后 nature-single；从 `presets/journals.json` 取最终印刷尺寸下的 font_family、base_font_pt、line_width_pt。单/双栏都保留预设字号，不按图宽缩字；刻度朝内。图表默认没有顶部标题；已有 chart.title 作为第一条图注。画布尺寸由 `figure_create` 决定（例如 Nature 单栏 89 mm、双栏 183 mm）；选择 journal_id 不暗改现有画布。
+
+组成图的百分比段值在单栏显示为整数、双栏显示到一位小数（均为显示四舍五入，不改数据或阈值判断）；这是为保留印刷字号的呈现约定。图宽不足以放入所请求的全部段值时明确报错。
+
+`result.figure_notes`、`result.report_rule.rule_label` 和调用方 `parameters.figure_notes` 均作为图注逐行排版、自动折行，重复句子去重。源端报告规则和中文说明逐字保留，即使 language=en 也不机翻；投稿时由调用方明确提供英文原文。百分比科学提醒始终保留，不会被规则图注替换。图形层只展示规则，不执行 SI/top-N 分析筛选。
+
+TIC 和杆谱均支持 `x_range:[min,max]`；裁剪不会改变原始 inline 表格、归一分母或 TIC 全局偏移基准。TIC 的标注只显示范围内峰，带引线并避让；编号表放在图注区。`normalization_note` 接受明确字符串；传 true 时，TIC 说明保留原始强度及垂直偏移，杆谱说明各侧基峰独立归一为 100%，不隐式归一 TIC。
+
+偏移比例 0.35、类别图合并阈值 2%、标签数 6、显示上限 20、间距、段值显示精度及 4 mm 页边距均为**经验呈现默认值**，不代表仪器或期刊硬性规则；字体与线宽取期刊预设。无法容纳的标签会明确报错，需调整物理尺寸、阈值或 top_n。镜像不改变匹配分数。参考依据见 [科学与显示依据](../references/ms/figures.md)。
+
+类别图默认使用 Okabe–Ito 八色并为复用色叠加纹理；可显式覆盖 palette_id，未归类与合并组固定为中性灰。阈值合并名称会保留在结果警告中。
 
 渲染实现在 `app/chart-render.js`，只按显式 technique 选择 MS 分支，旧图仍走原渲染器。浏览器预览与 bridge 均加载此适配器，再调用 canonical `FigRender.toSVG` 和原 SVG/PDF/PNG 导出链路。
 

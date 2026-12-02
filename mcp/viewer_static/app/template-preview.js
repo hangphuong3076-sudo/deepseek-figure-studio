@@ -1688,8 +1688,12 @@
   };
   PREVIEW['gcms-class-composition'] = function (template) {
     var s = G.barStacked();
-    s.characterization = template.characterization;
-    return kernelPreview(s, FOOTER_LOCAL_CHART, template);
+    s = applyOverridesForPreview(applyTemplateDefaults(s, template), template);
+    s.paletteId = template.palette_default;
+    LAST_SPEC = s;
+    // Render this caption-bearing MS thumbnail on a larger physical canvas.
+    var fragment = localKernel(s, 2);
+    return frame('<g data-preview-renderer="FigData.renderChartSVG">' + fitRenderedSVG(fragment) + '</g>', FOOTER_LOCAL_CHART, 'FigData.renderChartSVG');
   };
 
   function tagTemplate(markup, template) {

@@ -2127,14 +2127,50 @@ def tool_figure_ms_figure(a):
     p = a.get("parameters", {})
     if not isinstance(p, dict):
         raise ToolError("MS 图表 parameters 必须是对象")
-    allowed = ({"offset_fraction", "peak_labels"} if template_id == "tpl-gcms-tic-overlay" else
-               {"top_n", "mirror_query_peaks"} if template_id == "tpl-ms-stick" else
-               {"merge_below_pct"} if template_id == "tpl-gcms-class-composition" else set())
+    allowed = {"language", "label_map", "figure_notes", "journal_id"} | (
+               {"offset_fraction", "peak_labels", "numbered_labels", "normalization_note", "x_range"} if template_id == "tpl-gcms-tic-overlay" else
+               {"top_n", "mirror_query_peaks", "nominal_mass", "library_name", "library_score", "normalization_note", "x_range"} if template_id == "tpl-ms-stick" else
+               {"merge_below_pct", "horizontal", "value_label_min_pct"})
     if set(p) - allowed:
         raise ToolError("当前 MS 模板不支持参数：%s" % "、".join(sorted(set(p) - allowed)))
+    p = {"language": "en", **p}
+    if p["language"] not in ("en", "zh"):
+        raise ToolError("language 必须是 en 或 zh")
+    if not isinstance(p.get("label_map", {}), dict) or any(
+            not isinstance(k, str) or not isinstance(v, str) or not v.strip()
+            for k, v in p.get("label_map", {}).items()):
+        raise ToolError("label_map 必须是 category → 非空英文标签的对象")
+    if not isinstance(p.get("figure_notes", []), list) or any(not isinstance(v, str) for v in p.get("figure_notes", [])):
+        raise ToolError("figure_notes 必须是字符串数组")
+    for key in ("horizontal", "numbered_labels", "nominal_mass"):
+        if key in p and not isinstance(p[key], bool):
+            raise ToolError(key + " 必须是布尔值")
+    if "x_range" in p and (not isinstance(p["x_range"], list) or len(p["x_range"]) != 2 or any(
+            isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in p["x_range"]) or
+            not 0 <= p["x_range"][0] < p["x_range"][1]):
+        raise ToolError("x_range 必须是非负递增 [min,max]")
+    if "value_label_min_pct" in p and (isinstance(p["value_label_min_pct"], bool) or
+            not isinstance(p["value_label_min_pct"], (int, float)) or not math.isfinite(p["value_label_min_pct"]) or
+            not 0 <= p["value_label_min_pct"] <= 100):
+        raise ToolError("value_label_min_pct 必须是 0–100 的有限数值")
+    if "normalization_note" in p and not isinstance(p["normalization_note"], (str, bool)):
+        raise ToolError("normalization_note 必须是字符串或布尔值")
+    for key in ("journal_id", "library_name"):
+        if key in p and not isinstance(p[key], str):
+            raise ToolError(key + " 必须是字符串")
+    if "library_score" in p and (isinstance(p["library_score"], bool) or not isinstance(p["library_score"], (int, float)) or not math.isfinite(p["library_score"])):
+        raise ToolError("library_score 必须是有限数值（保留调用方量表）")
+    journal_id = p.get("journal_id") or doc.get("canvas", {}).get("journal_preset_id") or "nature-single"
+    journal = _journal_preset(journal_id)
+    if not journal:
+        raise ToolError("未找到期刊预设：" + journal_id)
     result = a.get("result", {})
     if not isinstance(result, dict) or result.get("requires_confirmation"):
         raise ToolError("请提供已确认的 MS 分析结果")
+    if not isinstance(result.get("figure_notes", []), list) or any(not isinstance(v, str) for v in result.get("figure_notes", [])):
+        raise ToolError("result.figure_notes 必须是字符串数组")
+    if result.get("report_rule") is not None and not isinstance(result["report_rule"], dict):
+        raise ToolError("result.report_rule 必须是对象")
     if template_id == "tpl-gcms-class-composition":
         source_params = (result.get("summary") or {}).get("parameters") or {}
         if "merge_below_pct" not in p:
@@ -2198,7 +2234,9 @@ def tool_figure_ms_figure(a):
                 source_params.get("unassigned_label", "未归类"))
         except (TypeError, ValueError) as exc:
             raise ToolError(str(exc)) from exc
-    meta = {"template_id": template_id, "top_n": p.get("top_n", 6)}
+    meta = {**p, "template_id": template_id, "top_n": p.get("top_n", 6),
+            "figure_notes": list(result.get("figure_notes", [])) + p.get("figure_notes", []),
+            "report_rule": result.get("report_rule")}
     if template_id == "tpl-gcms-class-composition":
         meta["merge_below_pct"] = p["merge_below_pct"]
     if isinstance(meta["top_n"], bool) or not isinstance(meta["top_n"], int) or not 0 <= meta["top_n"] <= 20:
@@ -2212,12 +2250,18 @@ def tool_figure_ms_figure(a):
                 raise ToolError("镜像参考谱需要非负有限 [m/z,intensity]")
         data["rows"].extend([[x, -y] for x, y in mirror])
         meta["mirror"] = True
+    if template_id == "tpl-ms-stick" and "nominal_mass" not in p:
+        # QGD nominal scans carry small instrument offsets; do not round HRMS.
+        spectrum_source = result.get("spectrum", result)
+        meta["nominal_mass"] = (spectrum_source.get("nominal_mass") is True or
+                                all(abs(row[0] - round(row[0])) < 1e-8 for row in data["rows"]))
     summary = {"template": template_id, "parameters": {**p, "top_n": meta["top_n"]} if template_id == "tpl-ms-stick" else p,
                "source_summary": result.get("summary"), "defaults_basis": "经验默认值：TIC 最大强度偏移比例 0.35、杆谱最强标签数 6、显示上限 20",
                "warnings": list(result.get("warnings", []))}
     data["source_info"] = {**data.get("source_info", {}), "ms_figure": meta, "ms_summary": summary}
     _require_template_applicable(template_id)
-    built = bcall("presets.template_from_stats", template_id=template_id, data=data, palette_id=a.get("palette_id"))
+    built = bcall("presets.template_from_stats", template_id=template_id, data=data,
+                  journal_id=journal_id, palette_id=a.get("palette_id"))
     charts = [e for e in built.get("elements", []) if e.get("type") == "chart"]
     if len(charts) != 1:
         raise ToolError("MS 模板未生成唯一图表")
@@ -2226,6 +2270,9 @@ def tool_figure_ms_figure(a):
     element["transform"] = a.get("transform") or {"x": 4, "y": 4, "w": doc["canvas"]["width_mm"] - 8,
                                                    "h": doc["canvas"]["height_mm"] - 8, "rotation": 0}
     spec = element["chart"]
+    spec["journalId"] = journal_id
+    element["style"] = {**element.get("style", {}), "fontFamily": journal["font_family"],
+                        "fontSizePt": journal["base_font_pt"], "strokeWidthPt": journal["line_width_pt"]}
     spec["mapping"] = {"x": data["columns"][0], "y": data["columns"][1]}
     if needed == 3:
         spec["mapping"]["group"] = data["columns"][2]
@@ -2239,13 +2286,15 @@ def tool_figure_ms_figure(a):
         if not isinstance(annotations, list) or any(not isinstance(v, dict) or not isinstance(v.get("x"), (int, float)) or isinstance(v.get("x"), bool) or not math.isfinite(v["x"]) or not isinstance(v.get("label"), str) for v in annotations):
             raise ToolError("peak_labels 必须是 [{x:有限数值,label:字符串}]")
         spec["characterization"]["peak_annotations"] = annotations
-        summary["parameters"] = {"offset_fraction": offset, "peak_labels": annotations}
+        summary["parameters"] = {**p, "offset_fraction": offset, "peak_labels": annotations}
     if template_id == "tpl-gcms-class-composition":
         basis = result.get("summary", {}).get("parameters", {}).get("basis", "area_pct_reported")
         spec["axes"]["yLabel"] = "Peak area (a.u.)" if basis == "area" else "Peak area (%)"
         # A raw-area result must never acquire a percent label through the template.
         spec["characterization"]["y_label"] = spec["axes"]["yLabel"]
-        meta["caption"] = ("峰面积不等于质量；未应用响应因子" if basis == "area" else "峰面积百分比不等于质量分数或浓度；未应用响应因子")
+        meta["caption"] = (("峰面积不等于质量；未应用响应因子" if basis == "area" else "峰面积百分比不等于质量分数或浓度；未应用响应因子")
+                           if p["language"] == "zh" else ("Peak area is not mass; no response factors applied." if basis == "area" else
+                           "Peak area % is not mass % or concentration; no response factors applied."))
         meta["merged_categories"] = explicit_merged or (result.get("summary") or {}).get("merged_categories", [])
         meta["unassigned_label"] = (result.get("summary") or {}).get("parameters", {}).get("unassigned_label", "未归类")
         if p["merge_below_pct"] is not None:
@@ -2255,6 +2304,12 @@ def tool_figure_ms_figure(a):
                 "展示时将 %s 合并为「其他（各条件均 <%s%%）」；仅用于呈现" %
                 ("、".join(explicit_merged), format(p["merge_below_pct"], "g")))
         summary["warnings"].append(meta["caption"])
+    if p["language"] == "en":
+        labels = {str(row[2]) for row in data["rows"]} if needed == 3 else set()
+        for label in sorted(labels):
+            if (any("\u2e80" <= c <= "\uffff" for c in label) and label not in p.get("label_map", {}) and
+                    label != meta.get("unassigned_label", "未归类") and not label.startswith("其他（各条件均 <")):
+                summary["warnings"].append("Missing label_map: " + label)
     # Render before adding: invalid geometry or label crowding cannot create a broken canvas chart.
     _render_svg({**doc, "elements": [element], "panels": []})
     out, _ = _apply_ops_with_history(doc, [{"op": "add_element", "element": element}], "创建 MS 发表图", "template")

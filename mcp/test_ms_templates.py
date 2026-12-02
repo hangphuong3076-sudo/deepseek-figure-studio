@@ -6,10 +6,22 @@ import xml.etree.ElementTree as ET
 from test_templates_r7 import PRELUDE, node_json
 
 
-def render(template, data, extra=""):
+def render(template, data, extra="", width=160, height=100):
     return node_json(PRELUDE + "\nrequire('./viewer_static/app/chart-render.js');\n" +
         "const d=%s; const mapping={x:d.columns[0],y:d.columns[1]}; if(d.columns.length===3) mapping.group=d.columns[2]; const b=FigPresets.templateFromStats(%s,d,{mapping}); const s=b.elements.find(e=>e.type==='chart').chart;" % (json.dumps(data), json.dumps(template)) +
-        extra + "console.log(JSON.stringify({spec:s,svg:FigData.renderChartSVG(s,{width_mm:160,height_mm:100,dpi:100})}));")
+        extra + "console.log(JSON.stringify({spec:s,svg:FigData.renderChartSVG(s,{width_mm:%s,height_mm:%s,dpi:100})}));" % (width, height))
+
+
+def assert_label_boxes(case, svg, width, height, selector=".//text[@data-ms-peak-label='true']"):
+    boxes = [tuple(map(float, e.get("data-ms-text-box").split(","))) for e in ET.fromstring(svg).findall(selector)]
+    for i, (x, y, w, h) in enumerate(boxes):
+        case.assertGreaterEqual(x, -0.01)
+        case.assertGreaterEqual(y, -0.01)
+        case.assertLessEqual(x + w, width * 100 / 25.4 + 0.01)
+        case.assertLessEqual(y + h, height * 100 / 25.4 + 0.01)
+        for bx, by, bw, bh in boxes[i + 1:]:
+            case.assertFalse(x < bx + bw and bx < x + w and y < by + bh and by < y + h,
+                             "Overlapping print labels: %s %s" % ((x, y, w, h), (bx, by, bw, bh)))
 
 
 class MSTemplateTests(unittest.TestCase):
@@ -52,7 +64,7 @@ class MSTemplateTests(unittest.TestCase):
     def test_composition_caption_and_raw_totals_preserved(self):
         r = render("tpl-gcms-class-composition", {"columns": ["Condition", "Area", "Category"],
             "rows": [["300", 60, "A"], ["300", 40, "B"], ["320", 20, "A"], ["320", 80, "B"]]})
-        self.assertIn("不等于质量分数", r["svg"])
+        self.assertIn("Peak area % is not mass %", r["svg"])
         self.assertEqual(r["spec"]["chartType"], "bar_stacked")
         for condition in ("300", "320"):
             self.assertEqual(sum(r[1] for r in r["spec"]["data"]["inline"]["rows"] if r[0] == condition), 100)
@@ -69,12 +81,13 @@ console.log(JSON.stringify(charts.map((s,i)=>before[i]===FigData.renderChartSVG(
 """)
         self.assertEqual(r, [True] * 4)
 
-    def test_large_composition_legend_has_distinct_color_variants(self):
+    def test_large_composition_legend_distinguishes_reused_palette_by_hatch(self):
         r = render("tpl-gcms-class-composition", {"columns": ["Condition", "Area", "Category"],
             "rows": [["300 °C", 100 / 12, "Class %02d" % i] for i in range(12)]})
         bars = ET.fromstring(r["svg"]).findall(".//rect[@data-chart-part='series']")
         self.assertEqual(len(bars), 12)
         self.assertEqual(len({b.get("fill") for b in bars}), 12)
+        self.assertIn('stroke-opacity="0.55"', r["svg"])
 
     def test_composition_merge_greys_and_reuse_texture(self):
         data = {"columns":["Condition","Area","Category"],"rows":[
@@ -84,7 +97,7 @@ console.log(JSON.stringify(charts.map((s,i)=>before[i]===FigData.renderChartSVG(
         merged = render("tpl-gcms-class-composition", data,
             "s.data.source_info=s.data.source_info||{}; s.data.source_info.ms_figure={merge_below_pct:2,unassigned_label:'未归类'};")
         root = ET.fromstring(merged["svg"])
-        self.assertIn("其他（各条件均 <2%）", "".join(root.itertext()))
+        self.assertIn("Other (each &lt;2%)", merged["svg"])
         fills = {bar.get("fill") for bar in root.findall(".//rect[@data-chart-part='series']")}
         self.assertIn("#777777", fills)
         self.assertIn("#B8B8B8", fills)
@@ -94,6 +107,115 @@ console.log(JSON.stringify(charts.map((s,i)=>before[i]===FigData.renderChartSVG(
         reused = render("tpl-gcms-class-composition", many,
             "s.data.source_info=s.data.source_info||{}; s.data.source_info.ms_figure={merge_below_pct:2};")
         self.assertIn('stroke-opacity="0.55"', reused["svg"])
+
+    def test_tic_named_and_numbered_cluster_labels_crop_and_trace_binding(self):
+        data = {"columns": ["RT", "TIC", "Run"], "rows": [
+            [x, y, run] for run in ("260 oil", "300 oil")
+            for x, y in ((5.439, 100), (22.7, 200), (22.8, 180), (23, 220), (23.1, 160), (25, 10))]}
+        labels = [{"x": x, "label": name, "run_label": "300 oil"} for x, name in (
+            (22.7, "Hexadecanoic acid"), (22.8, "Methyl hexadecanoate"), (23, "Octadecanoic acid"), (23.1, "Unsaturated fatty acid"))]
+        for numbered in (False, True):
+            meta = {"peak_labels": labels, "numbered_labels": numbered, "x_range": [22.6, 23.2],
+                    "normalization_note": "Raw intensities; no normalization."}
+            r = render("tpl-gcms-tic-overlay", data,
+                       "s.data.source_info={ms_figure:%s};" % json.dumps(meta), width=89, height=170)
+            root = ET.fromstring(r["svg"])
+            self.assertEqual(len(root.findall(".//text[@data-ms-peak-label='true']")), 4)
+            self.assertEqual(len(root.findall(".//line[@data-ms-leader='true']")), 4)
+            trace = root.findall(".//polyline")[1]
+            vertices = {tuple(map(float, pair.split(","))) for pair in trace.get("points").split()}
+            for line in root.findall(".//line[@data-ms-leader='true']"):
+                self.assertIn((float(line.get("x1")), float(line.get("y1"))), vertices)
+            self.assertIn("no normalization", r["svg"])
+            if numbered:
+                self.assertIn("1. Hexadecanoic acid", r["svg"])
+                self.assertEqual([e.text for e in root.findall(".//text[@data-ms-peak-label='true']")], ["1", "2", "3", "4"])
+            assert_label_boxes(self, r["svg"], 89, 170)
+            assert_label_boxes(self, r["svg"], 89, 170, ".//text[@data-ms-text-box]")
+
+    def test_tic_and_stick_axis_and_builtin_note_language(self):
+        for template, data in (("tpl-ms-stick", {"columns": ["mz", "I"], "rows": [[43, 100]]}),
+                               ("tpl-gcms-tic-overlay", {"columns": ["RT", "I", "Run"], "rows": [[1, 1, "A"], [2, 2, "A"]]})):
+            for language in ("en", "zh"):
+                r = render(template, data, "s.data.source_info={ms_figure:{language:%s,normalization_note:true}};" % json.dumps(language))
+                text = "".join(ET.fromstring(r["svg"]).itertext())
+                if template == "tpl-ms-stick":
+                    self.assertIn("相对丰度" if language == "zh" else "Relative abundance", text)
+                    self.assertIn("基峰独立归一" if language == "zh" else "normalized independently", text)
+                else:
+                    self.assertIn("保留时间" if language == "zh" else "Retention time", text)
+                    self.assertIn("保留原始 TIC" if language == "zh" else "Raw TIC intensities", text)
+
+    def test_nominal_mass_and_mirror_labels_independent_base_peaks_and_note(self):
+        r = render("tpl-ms-stick", {"columns": ["mz", "Intensity"], "rows": [
+            [93.9, 40], [94.1, 20], [95.2, 30], [94, -300], [95, -600]]},
+            "s.data.source_info={ms_figure:{nominal_mass:true,top_n:3,library_name:'User EI library',library_score:87.4,normalization_note:true}};",
+            width=89, height=105)
+        root = ET.fromstring(r["svg"])
+        self.assertEqual({e.text for e in root.findall(".//text[@data-ms-peak-label='true']")}, {"94", "95"})
+        self.assertIn('data-abundance="100"', r["svg"])
+        self.assertIn('data-abundance="-100"', r["svg"])
+        self.assertIn("score = 87.4", r["svg"])
+        self.assertIn("User EI library", r["svg"])
+        assert_label_boxes(self, r["svg"], 89, 105, ".//text[@data-ms-text-box]")
+
+    def test_composition_bilingual_map_notes_horizontal_values_and_legend_order(self):
+        data = {"columns": ["Condition", "Area", "Category"], "rows": [
+            ["300", 60, "吡嗪类"], ["300", 35, "酸类"], ["300", 5, "未归类"]]}
+        for language in ("en", "zh"):
+            for horizontal in (False, True):
+                meta = {"language": language, "horizontal": horizontal, "value_label_min_pct": 10,
+                        "label_map": {"吡嗪类": "Pyrazines", "酸类": "Acids"},
+                        "figure_notes": ["Percent basis: all integrated area.", "Kept share: 83%."],
+                        "report_rule": {"rule_label": "User rule: top 50 peaks"}}
+                r = render("tpl-gcms-class-composition", data, "s.data.source_info={ms_figure:%s};" % json.dumps(meta), width=89, height=125)
+                root = ET.fromstring(r["svg"])
+                self.assertIn("吡嗪类" if language == "zh" else "Pyrazines", "".join(root.itertext()))
+                self.assertIn("峰面积" if language == "zh" else "Peak area (%)", "".join(root.itertext()))
+                self.assertIn("Kept share: 83%", r["svg"])
+                self.assertIn("User rule: top 50 peaks", r["svg"])
+                self.assertEqual([e.text for e in root.findall(".//text[@data-ms-value-label='true']")], ["60%", "35%"])
+                bars = root.findall(".//rect[@data-chart-part='series']")
+                legend = root.findall(".//text[@data-ms-legend='true']")
+                self.assertEqual([e.get("data-ms-category") for e in bars], [e.get("data-ms-category") for e in legend])
+                assert_label_boxes(self, r["svg"], 89, 125, ".//text[@data-ms-text-box]")
+
+    def test_missing_english_category_is_preserved_and_warned(self):
+        r = render("tpl-gcms-class-composition", {"columns": ["x", "y", "group"], "rows": [[300, 100, "用户类别"]]})
+        root = ET.fromstring(r["svg"])
+        self.assertEqual(json.loads(root.get("data-ms-warnings")), ["Missing label_map: 用户类别"])
+        self.assertIn("用户类别", "".join(root.itertext()))
+
+    def test_segment_threshold_never_silently_drops_requested_values(self):
+        data = {"columns": ["x", "y", "group"], "rows": [
+            [str(i), value, category] for i in range(5) for category, value in
+            (("A", 39.6), ("B", 10.1), ("C", 5.1), ("D", 45.2))]}
+        r = render("tpl-gcms-class-composition", data,
+                   "s.data.source_info={ms_figure:{value_label_min_pct:5}};", width=89, height=120)
+        root = ET.fromstring(r["svg"])
+        self.assertEqual(len(root.findall(".//text[@data-ms-value-label='true']")), 20)
+        self.assertEqual({e.text for e in root.findall(".//text[@data-ms-value-label='true']")}, {"40%", "10%", "5%", "45%"})
+        self.assertEqual(r["spec"]["data"]["inline"]["rows"], data["rows"])
+        assert_label_boxes(self, r["svg"], 89, 120, ".//text[@data-ms-text-box]")
+        wide = render("tpl-gcms-class-composition", data,
+                      "s.data.source_info={ms_figure:{value_label_min_pct:5}};", width=183, height=120)
+        self.assertIn("39.6%", wide["svg"])
+        crowded = {**data, "rows": [[r[0] + " long run", r[1], r[2]] for r in data["rows"]]}
+        with self.assertRaisesRegex(AssertionError, "组成值标签空间不足"):
+            render("tpl-gcms-class-composition", crowded,
+                   "s.data.source_info={ms_figure:{horizontal:true,value_label_min_pct:5}};", width=89, height=120)
+
+    def test_presets_at_single_double_width_and_title_as_caption(self):
+        for journal, width in (("nature-single", 89), ("nature-double", 183), ("acs-single", 85)):
+            r = render("tpl-ms-stick", {"columns": ["m/z", "I"], "rows": [[43, 1], [94, 2]]},
+                       "s.journalId=%s;s.title='Sample title';" % json.dumps(journal), width=width, height=95)
+            presets = json.loads((Path(__file__).parent.parent / "presets/journals.json").read_text("utf-8"))["presets"]
+            preset = next(p for p in presets if p["id"] == journal)
+            root = ET.fromstring(r["svg"])
+            self.assertIn(preset["font_family"], root.get("font-family"))
+            self.assertAlmostEqual(float(root.find(".//text").get("font-size")), preset["base_font_pt"] * 100 / 72, delta=.001)
+            self.assertAlmostEqual(float(root.find(".//line").get("stroke-width")), preset["line_width_pt"] * 100 / 72, delta=.001)
+            self.assertEqual([e.text for e in root.findall(".//text[@data-ms-caption='true']")], ["Sample title"])
 
     def test_new_previews_are_actual_ms_renders(self):
         result = node_json(PRELUDE + r"""

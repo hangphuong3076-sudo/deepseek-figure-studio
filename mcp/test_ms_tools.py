@@ -82,6 +82,46 @@ class MSToolTests(unittest.TestCase):
             args = {"doc": doc, "template_id": "tpl-ms-stick", "result": {"query_peaks": [[43, 10]]}, **patch_args}
             self.assertFalse(self.mcp.call("figure_ms_figure", args, succeed=False)["ok"])
 
+    def test_publication_parameters_notes_language_and_warning_through_mcp(self):
+        doc = self.mcp.call("figure_create", {"width_mm": 89, "height_mm": 145, "journal_id": "nature-single"})["doc"]
+        source = {"chart_rows": [[300, "吡嗪类", 80], [300, "酸类", 20]],
+                  "figure_notes": ["Percent basis: all integrated peak area.", "Kept share: 82%."],
+                  "report_rule": {"rule_label": "User-selected rule: top 50 peaks"}}
+        missing = self.mcp.call("figure_ms_figure", {"doc": doc, "template_id": "tpl-gcms-class-composition", "result": source})
+        self.assertIn("Missing label_map: 吡嗪类", missing["warnings"])
+        for language in ("en", "zh"):
+            built = self.mcp.call("figure_ms_figure", {"doc": doc, "template_id": "tpl-gcms-class-composition", "result": source,
+                "parameters": {"language": language, "label_map": {"吡嗪类": "Pyrazines", "酸类": "Acids"},
+                               "horizontal": True, "value_label_min_pct": 10}})
+            self.assertFalse(any("Missing label_map:" in w for w in built["warnings"]))
+            svg = self.mcp.call("figure_render", {"doc": built["doc"], "format": "svg"})["svg"]
+            self.assertIn("吡嗪类" if language == "zh" else "Pyrazines", svg)
+            self.assertIn("User-selected rule: top 50 peaks", svg)
+            self.assertIn("Kept share: 82%", svg)
+            self.assertIn('data-ms-value-label="true"', svg)
+        mirror = self.mcp.call("figure_ms_figure", {"doc": doc, "template_id": "tpl-ms-stick",
+            "result": {"query_peaks": [[43.1, 10], [94.1, 20]]}, "parameters": {
+                "nominal_mass": True, "mirror_query_peaks": [[43, 20], [94, 10]], "library_name": "User library",
+                "library_score": 88, "normalization_note": True, "journal_id": "acs-single"}})
+        svg = self.mcp.call("figure_render", {"doc": mirror["doc"], "format": "svg"})["svg"]
+        self.assertIn('data-ms-nominal="true"', svg)
+        self.assertIn('data-abundance="-100"', svg)
+        self.assertIn("User library", svg)
+        self.assertIn("score = 88", svg)
+        for fmt, magic in (("png", b"\x89PNG\r\n\x1a\n"), ("pdf", b"%PDF-")):
+            path = Path(self.temp.name) / ("publication-mirror." + fmt)
+            self.mcp.call("figure_export", {"doc": mirror["doc"], "format": fmt, "dpi": 300, "out_path": str(path)})
+            self.assertTrue(path.read_bytes().startswith(magic))
+
+    def test_new_options_reject_bad_shapes_before_document_change(self):
+        doc = self.mcp.call("figure_create", {})["doc"]
+        for parameters in ({"language": "fr"}, {"label_map": []}, {"label_map": {"A": ""}},
+                           {"figure_notes": "caption"}, {"x_range": [5, 1]}, {"x_range": [0, True]},
+                           {"nominal_mass": "yes"}, {"library_score": "88"}, {"journal_id": "unknown"}):
+            r = self.mcp.call("figure_ms_figure", {"doc": doc, "template_id": "tpl-ms-stick",
+                "result": {"query_peaks": [[43, 10]]}, "parameters": parameters}, succeed=False)
+            self.assertFalse(r["ok"], parameters)
+
     def test_ms_document_preserves_unsupported_export_failure(self):
         import copy
         doc = self.mcp.call("figure_create", {"width_mm": 160, "height_mm": 110})["doc"]
