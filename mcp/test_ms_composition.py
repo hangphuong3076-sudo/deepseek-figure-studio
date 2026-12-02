@@ -9,6 +9,18 @@ from ms import composition, dispatch
 
 
 class CompositionTests(unittest.TestCase):
+    def test_rule_caption_separates_verbatim_label_from_resolved_filters_once(self):
+        result = composition.compose([{"run_label": "A", "peaks": [{"area": 1, "similarity": 80}]}], {
+            "report_rule": {"rule_label": "Lab-selected SI >= 75 / top 50", "min_similarity": 75, "top_n_by_area": 50}})
+        for key, heading in (("figure_notes", "解析筛选参数："), ("figure_notes_en", "Resolved filters: ")):
+            notes = result[key]
+            self.assertEqual(sum("Lab-selected SI >= 75 / top 50" in n for n in notes), 1)
+            filters = [n for n in notes if n.startswith(heading)]
+            self.assertEqual(len(filters), 1)
+            self.assertNotIn("Lab-selected", filters[0])
+            self.assertIn("75", filters[0])
+            self.assertIn("50", filters[0])
+
     def test_rule_order_reasons_ties_denominators_echo_and_no_mutation(self):
         run = {"run_label": "A", "similarity_column": "SI", "similarity_scale": "0-100", "peaks": [
             {"row": 1, "rt_min": 1, "area": 40, "similarity": 74, "category": "排除SI"},
@@ -48,11 +60,19 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(result["kept_share_of_total"], {"缺SI": 60})
         self.assertTrue(any("未验证 SI 合格" in n for n in result["figure_notes"]))
         self.assertTrue(any("skip_rule" in n for n in result["warnings"]))
+        grouped = composition.compose(runs + [{**runs[0], "run_label": "也缺SI"}], {"report_rule": {
+            "min_similarity": 75, "on_missing_similarity": "skip_rule", "top_n_by_area": 1}})
+        skip_notes = [n for n in grouped["figure_notes"] if "未验证 SI 合格" in n]
+        self.assertEqual(len(skip_notes), 1)
+        self.assertIn("缺SI", skip_notes[0])
+        self.assertIn("也缺SI", skip_notes[0])
+        self.assertEqual(sum("skip_rule" in n for n in grouped["warnings"]), 2)
         # An existing but empty column excludes each missing score, even under skip_rule.
         runs[0]["similarity_column"] = "SI"
         result = composition.compose(runs, {"report_rule": {"min_similarity": 75, "on_missing_similarity": "skip_rule"}})
         self.assertEqual(result["kept_share_of_total"], {"缺SI": 0})
         self.assertEqual([p["reasons"] for p in result["excluded_peaks"]], [["missing_similarity"]] * 2)
+        self.assertFalse(any("skip_rule" in n for n in result["figure_notes"] + result["figure_notes_en"]))
 
     def test_mixed_runs_missing_si_names_the_blocked_run(self):
         good = {"run_label": "有SI", "peaks": [{"area": 1, "similarity": 90}]}

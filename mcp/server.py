@@ -2129,7 +2129,7 @@ def tool_figure_ms_figure(a):
         raise ToolError("MS 图表 parameters 必须是对象")
     allowed = {"language", "label_map", "figure_notes", "journal_id", "allow_preview", "title", "x_label", "y_label"} | (
                {"offset_fraction", "peak_labels", "numbered_labels", "normalization_note", "x_range"} if template_id == "tpl-gcms-tic-overlay" else
-               {"top_n", "mirror_query_peaks", "nominal_mass", "library_name", "library_score", "normalization_note", "x_range",
+               {"top_n", "mirror_query_peaks", "nominal_mass", "library_name", "library_score", "normalization_note", "x_range", "peak_labels",
                 "run_label", "rt_min", "background_window", "query_name", "library_record_id", "score_scale"} if template_id == "tpl-ms-stick" else
                {"merge_below_pct", "horizontal", "value_label_min_pct"})
     if set(p) - allowed:
@@ -2150,6 +2150,11 @@ def tool_figure_ms_figure(a):
             isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in p["x_range"]) or
             not 0 <= p["x_range"][0] < p["x_range"][1]):
         raise ToolError("x_range 必须是非负递增 [min,max]")
+    if "peak_labels" in p and (not isinstance(p["peak_labels"], list) or any(
+            not isinstance(v, dict) or isinstance(v.get("x"), bool) or not isinstance(v.get("x"), (int, float)) or
+            not math.isfinite(v["x"]) or v["x"] < 0 or not isinstance(v.get("label"), str) or not v["label"].strip() or
+            ("down" in v and not isinstance(v["down"], bool)) for v in p["peak_labels"])):
+        raise ToolError("peak_labels 必须是 [{x:非负有限数值,label:非空字符串,down:可选布尔值}]")
     if "value_label_min_pct" in p and (isinstance(p["value_label_min_pct"], bool) or
             not isinstance(p["value_label_min_pct"], (int, float)) or not math.isfinite(p["value_label_min_pct"]) or
             not 0 <= p["value_label_min_pct"] <= 100):

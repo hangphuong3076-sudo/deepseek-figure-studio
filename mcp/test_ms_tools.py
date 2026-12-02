@@ -11,6 +11,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "py"))
 
 
 class MSToolTests(unittest.TestCase):
+    def test_stick_accepts_pinned_labels_on_both_sides_and_validates_them(self):
+        doc = self.mcp.call("figure_create", {"width_mm": 89, "height_mm": 170})["doc"]
+        args = {"doc": doc, "template_id": "tpl-ms-stick", "result": {"query_peaks": [[39, 10], [40, 11], [94, 100], [300, .01]]},
+                "parameters": {"top_n": 1, "mirror_query_peaks": [[39, 20], [94, 100]],
+                               "peak_labels": [{"x": 300, "label": "Weak pinned ion"}, {"x": 39, "label": "Pinned reference", "down": True}]}}
+        built = self.mcp.call("figure_ms_figure", args)
+        svg = self.mcp.call("figure_render", {"doc": built["doc"], "format": "svg"})["svg"]
+        self.assertIn("Weak pinned ion", svg)
+        self.assertIn("Pinned reference", svg)
+        for labels in ([{"x": 39, "label": "bad", "down": "yes"}], [{"x": True, "label": "bad"}],
+                       [{"x": 300, "label": ""}], [{"x": 301, "label": "No actual peak"}]):
+            self.assertFalse(self.mcp.call("figure_ms_figure", {**args, "parameters": {**args["parameters"], "peak_labels": labels}}, succeed=False)["ok"])
+
     def test_replicates_are_separate_and_mean_has_sample_sd_and_n_in_caption(self):
         runs=[{"run_label":name,"condition":300,"condition_unit":"°C","condition_label":"Temperature","peaks":[
             {"area":a,"category":"X"},{"area":b,"category":"Y"}]} for name,a,b in (("A",3,1),("B",1,3))]

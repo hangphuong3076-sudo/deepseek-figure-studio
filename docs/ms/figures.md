@@ -1,6 +1,6 @@
 # MS 发表图、类别组成与模块联动
 
-三张模板的固定 id：`tpl-gcms-tic-overlay`、`tpl-ms-stick`、`tpl-gcms-class-composition`。模板默认 nature-single 期刊预设和 Okabe–Ito 色盲友好配色，数据仍是可编辑的 chart inline 表格；不改原始数据。
+三张模板的固定 id：`tpl-gcms-tic-overlay`、`tpl-ms-stick`、`tpl-gcms-class-composition`。模板默认 nature-single 期刊预设；TIC/杆谱使用 Okabe–Ito，组成使用 Paul Tol Muted 色盲友好配色，数据仍是可编辑的 chart inline 表格；不改原始数据。
 
 ## 模板与绘图工具
 
@@ -28,11 +28,15 @@
 
 `parameters.title`、`x_label`、`y_label` 可编辑标题图注和轴标签，也兼容直接图表的 `characterization.title/y_label/x_label`。组成图轴标签用所提供的条件名及单位，例如 `HTL temperature (°C)`。已归一的多运行叠图显示 `Relative TIC (offset)`；单曲线不打印垂直偏移句。杆谱/镜像图支持 `run_label`、`rt_min`、`background_window`（明确窗口字符串）、`query_name`、`library_name`、`library_record_id`、`library_score`、`score_scale`；英文默认、`language:zh` 切换内置措辞。从 gcms/spectrum 结果自动提取 RT、SHA 和实际背景扫描时间窗；没有运行名时以 SHA 标记而不猜文件名。镜像明确向上为查询、向下为候选参考；缺失记录或量表写 not supplied，不编造。匹配分数绝不当作 NIST SI。
 
-TIC 和杆谱均支持 `x_range:[min,max]`；裁剪不会改变原始 inline 表格、归一分母或 TIC 全局偏移基准。TIC 的标注只显示范围内峰，带引线并避让；编号表放在图注区。`normalization_note` 接受明确字符串；传 true 时，TIC 说明保留原始强度及垂直偏移，杆谱说明各侧基峰独立归一为 100%，不隐式归一 TIC。
+TIC 和杆谱均支持 `x_range:[min,max]`，优先于自动取景；裁剪不会改变原始 inline 表格、归一分母或 TIC 全局偏移基准。杆谱/镜像在正负谱各自归一后，以任一谱达到基峰 0.1% 的点和固定标签共同确定范围，加 2.5% 余量并取整到友好边界/刻度。这是**经验显示阈值，不是 LOD 或去噪**；范围内的弱峰仍画出，范围外的点仍保留在原表。发生裁剪时，双语图注打印最终范围、自动/用户来源、阈值（自动时）和范围外点数；两侧范围始终共用。
+
+杆谱 `peak_labels:[{x,label,down?:false}]` 固定实际 m/z 的标签，`down:true` 指参考谱；额外添加到 top-N 标签，不挤掉各侧基峰。标签必须对应该侧真实非零峰；无匹配时报错，不标到邻峰。自动范围包含固定峰；显式 x_range 外的标签遵从用户裁剪不显示。近邻 m/z 标签按最终字号留空并逐级错开，保留所有已请求标签，空间不足时要求增加图高，不静默删基峰或固定标签。`top_n:0` 仍可关闭自动标签，固定标签独立保留。TIC 的标注只显示范围内峰，带引线并避让；编号表放在图注区。`normalization_note` 接受明确字符串；传 true 时，TIC 说明保留原始强度及垂直偏移，杆谱说明各侧基峰独立归一为 100%，不隐式归一 TIC。
 
 偏移比例 0.35、类别图合并阈值 2%、标签数 6、显示上限 20、间距、段值显示精度及 4 mm 页边距均为**经验呈现默认值**，不代表仪器或期刊硬性规则；字体与线宽取期刊预设。无法容纳的标签会明确报错，需调整物理尺寸、阈值或 top_n。镜像不改变匹配分数。参考依据见 [科学与显示依据](../references/ms/figures.md)。
 
-类别图默认使用 Okabe–Ito 八色并为复用色叠加纹理；可显式覆盖 palette_id，未归类与合并组固定为中性灰。阈值合并名称会保留在结果警告中。
+类别图默认使用现有 Paul Tol Muted 色板的九个彩色值，用尽后为复用色叠加纹理。任何色板中的中性/近中性色（8 位 RGB 最大与最小通道差 ≤24，经验呈现边界）均从真实类别颜色中排除；全灰色板退回 Okabe–Ito 七个彩色值。可显式覆盖 palette_id；未归类固定 #777777，展示合并组固定 #B8B8B8，两者不消耗真实类别色序。“含氮杂环（其他）”等真实类别照常用彩色，不能仅凭含“其他”就用灰色。图例色块与柱段共用最终颜色/纹理。阈值合并名称会保留在结果警告中。
+
+报告规则图注分两条：用户 rule_label 原文只打印一次，解析后的 SI 尺度、面积门槛和 top-N/并列规则另打印一次。中文相同 SI 跳过警告合并列出所有相关运行，重复积分警告合并保留各运行组数；逐运行 kept share 保留。详细原始 warnings 不变。旧项目中已经保存的自定义图注原文不会被重写，需从分析结果重新建图以更新图注措辞。
 
 渲染实现在 `app/chart-render.js`，只按显式 technique 选择 MS 分支，旧图仍走原渲染器。浏览器预览与 bridge 均加载此适配器，再调用 canonical `FigRender.toSVG` 和原 SVG/PDF/PNG 导出链路。
 

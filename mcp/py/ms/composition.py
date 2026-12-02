@@ -279,6 +279,11 @@ def compose(runs, options=None):
                 "warnings": warnings, "timings": {"total_s": perf_counter() - started}}}
     result["warnings"].extend(_duplicate_warnings(runs))
     if rule is not None:
+        skipped = [r["run_label"] for r in runs if rule["min_similarity"] is not None and
+                   rule["on_missing_similarity"] == "skip_rule" and not _has_similarity_column(r)]
+        if skipped:
+            notes = [n for n in notes if "已按 skip_rule 跳过本运行的相似度规则" not in n]
+            notes.append("警告：%s 缺少相似度列；按 skip_rule 跳过相似度筛选，未验证 SI 合格；其余规则仍执行" % "、".join(skipped))
         parts = []
         if rule["min_similarity"] is not None:
             parts.append("SI≥%g（尺度 %s）" % (rule["min_similarity"], rule["similarity_scale"]))
@@ -286,21 +291,24 @@ def compose(runs, options=None):
             parts.append("全部面积占比≥%g%%" % rule["min_area_pct"])
         if rule["top_n_by_area"] is not None:
             parts.append("按面积前 %d 峰（同面积按 RT 升序）" % rule["top_n_by_area"])
-            notes.extend(_duplicate_warnings(runs))
-        notes.insert(0, "报告规则（用户显式选择，无通用阈值）：%s%s" % (
-            (rule["rule_label"] + "；") if rule["rule_label"] else "", "；".join(parts) or "不筛选"))
+            duplicates = ["%s %d 组" % (r["run_label"], len(r["possible_duplicates"])) for r in runs
+                          if isinstance(r.get("possible_duplicates"), list) and r["possible_duplicates"]]
+            if duplicates:
+                notes.append("可能重复/重叠积分：%s（经验 RT 容差 0.002 min）；top-N 可能重复计数，未自动去重；详见 possible_duplicates" % "、".join(duplicates))
+        if rule["rule_label"]:
+            notes.insert(0, "报告规则（用户显式选择，无通用阈值）：" + rule["rule_label"])
+        notes.insert(1 if rule["rule_label"] else 0, "解析筛选参数：" + ("；".join(parts) or "不筛选"))
         basis_note = "百分比基准：%s；%s" % (
             "全部积分峰面积（of_total），筛选后不重归一" if rule["percent_basis"] == "of_total" else
             "保留峰重新归一化（renormalized），有效保留峰合计 100%", note)
         notes.append(basis_note)
-        for label, share in kept_share.items():
-            notes.append("%s：保留峰占全部积分面积 %.6g%%" % (label, share))
+        notes.append("保留峰占全部积分面积：" + "；".join("%s %.6g%%" % item for item in kept_share.items()))
         result["summary"]["basis_note"] = basis_note
     else:
         notes.append("报告规则：未设置，保留全部输入峰")
         notes.append(note)
         if p["basis"] != "area":
-            notes.extend("%s：保留峰占全部积分面积 %.6g%%" % (label, share) for label, share in kept_share.items())
+            notes.append("保留峰占全部积分面积：" + "；".join("%s %.6g%%" % item for item in kept_share.items()))
     notes.append("area % 不等于质量分数或浓度；未应用响应因子；谱库名称仅为候选")
     result.update({"report_rule": {**rule, "resolved_similarity_scales": resolved} if rule is not None else None,
                    "excluded_peaks": excluded, "kept_share_of_total": kept_share, "figure_notes": notes})
@@ -328,7 +336,9 @@ def _english_notes(result):
             parts.append("area >= %g%% of total" % rule["min_area_pct"])
         if rule.get("top_n_by_area") is not None:
             parts.append("top %d by area (ties: RT ascending)" % rule["top_n_by_area"])
-        notes.append("Reporting rule (user selected): " + "; ".join(filter(None, [rule.get("rule_label"), *parts])) + ".")
+        if rule.get("rule_label"):
+            notes.append("Reporting rule (user selected): " + rule["rule_label"])
+        notes.append("Resolved filters: " + ("; ".join(parts) or "none") + ".")
     basis = p.get("basis")
     if basis == "area":
         notes.append("Basis: original peak areas; no percentage conversion.")
@@ -341,7 +351,8 @@ def _english_notes(result):
             notes.append("%s: missing %s at source rows %s; excluded from numerical contributions." % (label, basis, ", ".join(map(str, rows))))
     if rule and rule.get("min_similarity") is not None:
         skipped = [label for label, scale in rule.get("resolved_similarity_scales", {}).items()
-                   if scale is None and rule.get("on_missing_similarity") == "skip_rule"]
+                   if scale is None and rule.get("on_missing_similarity") == "skip_rule" and
+                   any(w.startswith("警告：" + label + "：") and "已按 skip_rule" in w for w in result.get("warnings", []))]
         if skipped:
             notes.append("No SI column in %s: SI step skipped (skip_rule); SI eligibility NOT verified; other rules applied." % ", ".join(skipped))
     if any("重复/重叠" in w for w in result.get("warnings", [])):
