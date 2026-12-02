@@ -4065,6 +4065,10 @@
     var showAllFitLegend = char.fit_source === "fitted_in_app" &&
       fitView.legend_all_series === true;
     for (s = 0; s < series.length; s++) {
+      var publication = spec.data && spec.data.source_info && spec.data.source_info.xps_figures;
+      if (publication && (publication.legend_omitted || []).some(function (item) {
+        return series[s].key === stableSeriesKey("curve", "component", item.column);
+      })) continue;
       if (char.fit_source === "fitted_in_app" && !showAllFitLegend &&
           series[s].kind !== "fit" && series[s].kind !== "component") continue;
       legendItems.push({

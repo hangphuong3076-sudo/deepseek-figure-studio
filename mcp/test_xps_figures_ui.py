@@ -248,6 +248,61 @@ class XpsFiguresBrowserTest(unittest.TestCase):
                 for name in ('01', '02', '03', '04'):
                     self.assertIn(name, geometry['legendText'])
 
+    def test_o1s_english_chinese_threshold_provenance_and_fallback(self):
+        page = self.page()
+        ids = self.import_vamas(page, 1)
+        result = page.evaluate(r"""async ids => {
+          const id=ids.find(id=>/^o\s*1s/i.test(FigDoc.get(App.doc,id).chart.data.source_info.block_label));
+          const controller=PeakFitting.open(id,{prepareOnly:true});
+          await App.commit(controller.operations(await controller.prepare(null)));
+          const source=FigDoc.get(App.doc,id), c=source.chart;
+          // Exercise zero, the exact cutoff, and just above it with real fitted curves.
+          c.fit.components.forEach((item,i)=>{item.area_percent=[0,0.05,0.051,99.899][i];});
+          const original=JSON.stringify(source);
+          async function build(language) {
+            const result=await XpsFigures.build({chartIds:[id],includeSurvey:false,residual:true,...(language?{language}:{})});
+            return {warnings:result.warnings, figures:result.figures.map(f=>{
+              const chart=FigDoc.descendants(App.doc,f.id).find(e=>e.chart).chart;
+              const svg=FigExport.toSVGString(App.doc,{panel_id:f.id});
+              const dom=new DOMParser().parseFromString(svg,'image/svg+xml');
+              return {legend:dom.querySelector('[data-shared-legend="true"]').textContent,
+                curves:chart.characterization.curves.filter(c=>c.role==='component').map(c=>c.label),
+                provenance:chart.data.source_info.xps_figures};
+            })};
+          }
+          const en=await build(), zh=await build('zh');
+          const unchanged=original===JSON.stringify(FigDoc.get(App.doc,id));
+          const refs=FigPresets.peakReferences().templates.filter(t=>t.technique==='xps');
+          const labels=refs.flatMap(t=>(t.components||[]).map(c=>c.label_en));
+          const current=FigDoc.get(App.doc,id).chart;
+          const item=current.fit.components[2], old='Component: '+item.label;
+          item.label='Custom peak';
+          const column='Component: '+item.label;
+          current.data.inline.columns[current.data.inline.columns.indexOf(old)]=column;
+          current.characterization.curves.find(c=>c.column===old).column=column;
+          const fallback=await build();
+          return {en,zh,unchanged,labels,fallback};
+        }""", ids)
+        self.assertTrue(result['unchanged'])
+        self.assertTrue(all(result['labels']))
+        for label in result['labels']:
+            self.assertNotRegex(label, r'[\u3400-\u9fff]')
+        self.assertEqual(result['en']['warnings'], [])
+        for figure in result['en']['figures']:
+            self.assertNotRegex(figure['legend'], r'[\u3400-\u9fff]')
+            self.assertNotIn('Lattice O', figure['legend'])
+            self.assertNotIn('OH / defect O / C=O', figure['legend'])
+            self.assertIn('C–O', figure['legend'])
+            self.assertIn('Adsorbed H₂O', figure['legend'])
+            self.assertEqual(len(figure['curves']), 4, 'Legend filtering must preserve fitted curves')
+            self.assertEqual(figure['provenance']['legend_min_area_pct'], 0.05)
+            self.assertEqual([c['area_percent'] for c in figure['provenance']['legend_omitted']], [0, 0.05])
+        for figure in result['zh']['figures']:
+            self.assertIn('吸附水', figure['legend'])
+            self.assertIn('晶格氧 (M–O)', figure['curves'])
+        self.assertEqual(result['fallback']['warnings'], ['Missing label_en: Custom peak'])
+        self.assertIn('Custom peak', result['fallback']['figures'][0]['legend'])
+
     def test_layouts_unfitted_and_invalid_input_are_atomic(self):
         page = self.page()
         result = page.evaluate(r"""async () => {

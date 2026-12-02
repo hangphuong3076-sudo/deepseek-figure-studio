@@ -8,6 +8,7 @@
   var RESIDUAL_GAP_FRACTION = 0.15;
   var SURVEY_LABEL_HEADROOM = 0.15;
   var COLOR_HUE_STEP_DEG = 137.508;
+  var LEGEND_MIN_AREA_PCT = 0.05; // 经验默认值；只影响图例，不删除测量值或拟合曲线。
   var COMPONENT_COLORS = ["#4C72B0", "#DD8452", "#55A868", "#937860", "#B59A00", "#158A9C", "#343D8B"];
   var DOUBLET_COLORS = ["#7B2CBF", "#E0008A", "#984EA3", "#5D237A"];
   function copy(x) { return JSON.parse(JSON.stringify(x)); }
@@ -53,9 +54,6 @@
     var s = info(el);
     return s.elements || s.provenance && s.provenance.elements;
   }
-  function compactLabel(label) {
-    return String(label).replace(/（[^）]*）|\([^)]*\)/g, "").trim();
-  }
   function styleChart(el, colors, residual) {
     var c = el.chart, ch = c.characterization;
     el.style = Object.assign({}, el.style, {fontFamily:"Arial", fontSizePt:FONT_PT});
@@ -72,7 +70,7 @@
     styles["raw|" + c.mapping.y + "|s:" + c.mapping.y] = {
       stroke:"#555B61", marker:"circle", markerFill:"hollow", markerSizePt:2, strokeWidthPt:0.3};
     (ch.curves || []).forEach(function (curve) {
-      curve.label = compactLabel(curve.label || curve.column);
+      curve.label = curve.label || curve.column;
       styles["curve|" + curve.role + "|s:" + curve.column] = curve.role === "component"
         ? {stroke:colors[curve.label], strokeWidthPt:0.9}
         : curve.role === "fit" ? {stroke:"#C44E52", strokeWidthPt:1.25}
@@ -123,7 +121,7 @@
     charts.forEach(function (el) {
       (el.chart.characterization.curves || []).forEach(function (cu) {
         if (cu.role !== "component") return;
-        var label = compactLabel(cu.label || cu.column);
+        var label = cu.label || cu.column;
         if (colors[label]) return;
         var spin = /\d\s*\/\s*2|[₁₃₅₇]\/₂/.test(label);
         var list = spin ? DOUBLET_COLORS : COMPONENT_COLORS, index = spin ? doublet++ : normal++;
@@ -193,6 +191,23 @@
   }
   async function build(options) {
     options = options || {};
+    var language = options.language || "en", warnings = [];
+    if (["en", "zh"].indexOf(language) < 0) throw new Error("language 必须是 en 或 zh");
+    var references = global.FigPresets.peakReferences().templates.filter(function (t) { return t.technique === "xps"; });
+    function translate(label, fit) {
+      if (language === "zh") return label;
+      var own = (fit.spec && fit.spec.components || []).find(function (c) { return c.label === label; });
+      var template = references.find(function (t) { return t.id === (fit.spec || {}).template_id; });
+      var candidates = (template ? template.components || [] : []).concat(references.reduce(function (all, t) {
+        return all.concat(t.components || []);
+      }, [])).slice().sort(function (a, b) { return b.label.length - a.label.length; });
+      var ref = candidates.find(function (c) { return label === c.label || label.indexOf(c.label + " ") === 0; });
+      if (own && own.label_en) return own.label_en;
+      if (ref && ref.label_en) return ref.label_en + label.slice(ref.label.length);
+      var warning = "Missing label_en: " + label;
+      if (warnings.indexOf(warning) < 0) warnings.push(warning);
+      return label;
+    }
     var app = global.App, doc = app && app.doc;
     if (!doc || !Array.isArray(options.chartIds) || !options.chartIds.length) throw new Error("请指定 XPS 图表 chartIds");
     var samples = [], byHash = {}, regions = {}, order = [];
@@ -249,12 +264,32 @@
     if (options.includeSurvey !== false && surveys.length) append([makeSurvey(surveys)], "XPS survey", "survey", []);
     order.forEach(function (key) {
       var members = samples.filter(function (s) { return !!regions[key][s.hash]; });
-      var originals = members.map(function (s) { return regions[key][s.hash]; }), colors = palette(originals);
+      var originals = members.map(function (s) { return regions[key][s.hash]; });
+      var prepared = originals.map(function (source) {
+        var el = copy(source), c = el.chart, fit = c.fit || {}, omitted = [];
+        (c.characterization.curves || []).forEach(function (cu) {
+          if (cu.role !== "component") return;
+          var component = (fit.components || []).find(function (item) { return cu.column === "Component: " + item.label; });
+          var label = component ? component.label : cu.label || cu.column;
+          cu.label = translate(label, fit);
+          var ci = c.data.inline.columns.indexOf(cu.column), xi = c.data.inline.columns.indexOf(c.mapping.x);
+          var drawn = ci >= 0 && c.data.inline.rows.filter(function (row) {
+            return typeof row[xi] === "number" && isFinite(row[xi]) && typeof row[ci] === "number" && isFinite(row[ci]);
+          }).length >= 2;
+          if (!drawn || !component || !(component.area_percent > LEGEND_MIN_AREA_PCT)) {
+            omitted.push({column:cu.column, label:cu.label, area_percent:component ? component.area_percent : null,
+              reason:!drawn ? "not_drawn" : !component ? "area_unavailable" : "area_below_threshold"});
+          }
+        });
+        c.data.source_info = c.data.source_info || {};
+        c.data.source_info.xps_figures = {region:key, source_chart_id:source.id, language:language,
+          legend_min_area_pct:LEGEND_MIN_AREA_PCT, legend_omitted:omitted};
+        return el;
+      }), colors = palette(prepared);
       function narrow(si) {
-        var charts = originals.map(function (source) {
+        var charts = prepared.map(function (source) {
           var el = copy(source); styleChart(el, colors, si);
-          el.chart.data.source_info = el.chart.data.source_info || {};
-          el.chart.data.source_info.xps_figures = {kind:si ? "si" : "region", region:key, source_chart_id:source.id};
+          el.chart.data.source_info.xps_figures.kind = si ? "si" : "region";
           return el;
         });
         unifyY(charts);
@@ -264,14 +299,14 @@
       narrow(false);
       if (options.residual === true) narrow(true);
     });
-    if (!figures.length) return {figures:[]};
+    if (!figures.length) return {figures:[], warnings:warnings};
     operations.push({op:"set_canvas", canvas:{width_mm:Math.max(doc.canvas.width_mm, FIGURE_WIDTH_MM), height_mm:y, dpi:300}});
     var check = global.FigOps.validateAll(operations, doc);
     if (!check.ok) throw new Error(check.errors.join("；"));
     var saved = await app.commit(operations, {label:"生成 XPS 投稿组图", source:"user"});
     if (!saved || !saved.applied) throw new Error("XPS 投稿组图未写入");
     app.select(figures.map(function (f) { return f.id; }));
-    return {figures:figures};
+    return {figures:figures, warnings:warnings};
   }
   global.XpsFigures = {build:build};
 })(typeof globalThis !== "undefined" ? globalThis : this);

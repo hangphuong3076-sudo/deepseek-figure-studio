@@ -105,6 +105,7 @@
       "components": [
         {
           "label": "C=C (sp²)",
+          "label_en": "C=C (sp²)",
           "center_eV": [
             284.3,
             284.8
@@ -118,6 +119,7 @@
         },
         {
           "label": "C–C / C–H (sp³)",
+          "label_en": "C–C / C–H (sp³)",
           "center_eV": [
             284.8,
             285.4
@@ -131,6 +133,7 @@
         },
         {
           "label": "C–O (羟基 / 醚 / 环氧)",
+          "label_en": "C–O (hydroxyl / ether / epoxy)",
           "center_eV": [
             286.1,
             286.8
@@ -144,6 +147,7 @@
         },
         {
           "label": "C=O (羰基)",
+          "label_en": "C=O (carbonyl)",
           "center_eV": [
             287.4,
             288.1
@@ -156,6 +160,7 @@
         },
         {
           "label": "O–C=O (羧基 / 酯)",
+          "label_en": "O–C=O (carboxyl / ester)",
           "center_eV": [
             288.5,
             289.3
@@ -168,6 +173,7 @@
         },
         {
           "label": "π–π* 卫星峰",
+          "label_en": "π–π* satellite",
           "center_eV": [
             290.3,
             291.8
@@ -292,6 +298,7 @@
       "components": [
         {
           "label": "金属氮化物 M–N",
+          "label_en": "Metal nitride M–N",
           "center_eV": [
             396.6,
             397.4
@@ -311,6 +318,7 @@
         },
         {
           "label": "吡啶氮 (pyridinic N)",
+          "label_en": "Pyridinic N",
           "center_eV": [
             398.3,
             398.9
@@ -323,6 +331,7 @@
         },
         {
           "label": "金属–氮 (M–Nx)",
+          "label_en": "Metal–N (M–Nx)",
           "center_eV": [
             399.0,
             399.8
@@ -343,6 +352,7 @@
         },
         {
           "label": "吡咯氮 (pyrrolic N)",
+          "label_en": "Pyrrolic N",
           "center_eV": [
             399.9,
             400.6
@@ -356,6 +366,7 @@
         },
         {
           "label": "石墨氮 (graphitic / quaternary N)",
+          "label_en": "Graphitic / quaternary N",
           "center_eV": [
             400.9,
             401.9
@@ -368,6 +379,7 @@
         },
         {
           "label": "氧化氮 (N–O)",
+          "label_en": "Oxidized N (N–O)",
           "center_eV": [
             402.0,
             405.0
@@ -405,6 +417,7 @@
       "components": [
         {
           "label": "晶格氧 (M–O)",
+          "label_en": "Lattice O",
           "center_eV": [
             529.0,
             530.5
@@ -419,6 +432,7 @@
         },
         {
           "label": "羟基 / 缺陷氧 / C=O",
+          "label_en": "OH / defect O / C=O",
           "center_eV": [
             531.0,
             532.0
@@ -432,6 +446,7 @@
         },
         {
           "label": "C–O",
+          "label_en": "C–O",
           "center_eV": [
             532.3,
             533.4
@@ -444,6 +459,7 @@
         },
         {
           "label": "吸附水",
+          "label_en": "Adsorbed H₂O",
           "center_eV": [
             533.5,
             534.8
@@ -484,6 +500,7 @@
       "components": [
         {
           "label": "金属硫化物 S²⁻",
+          "label_en": "Metal sulfide S²⁻",
           "center_eV": [
             161.0,
             162.6
@@ -498,6 +515,7 @@
         },
         {
           "label": "C–S–C",
+          "label_en": "C–S–C",
           "center_eV": [
             163.5,
             164.2
@@ -511,6 +529,7 @@
         },
         {
           "label": "氧化硫 (C–SOx / 硫酸根)",
+          "label_en": "Oxidized S (C–SOx / sulfate)",
           "center_eV": [
             167.5,
             169.5
@@ -764,6 +783,7 @@
       "components": [
         {
           "label": "Pt⁰ 金属",
+          "label_en": "Pt⁰ metal",
           "center_eV": [
             70.8,
             71.3
@@ -784,6 +804,7 @@
         },
         {
           "label": "Pt²⁺（PtO / Pt(OH)₂）",
+          "label_en": "Pt²⁺ (PtO / Pt(OH)₂)",
           "center_eV": [
             72.1,
             73.0
@@ -803,6 +824,7 @@
         },
         {
           "label": "Pt⁴⁺（PtO₂）",
+          "label_en": "Pt⁴⁺ (PtO₂)",
           "center_eV": [
             74.1,
             75.6
@@ -849,6 +871,7 @@
       "components": [
         {
           "label": "Pd⁰ 金属",
+          "label_en": "Pd⁰ metal",
           "center_eV": [
             334.8,
             335.6
@@ -869,6 +892,7 @@
         },
         {
           "label": "Pd²⁺（PdO）",
+          "label_en": "Pd²⁺ (PdO)",
           "center_eV": [
             336.2,
             337.2
@@ -888,6 +912,7 @@
         },
         {
           "label": "Pd²⁺–Cl（PdCl₂ 等前驱体残留）",
+          "label_en": "Pd²⁺–Cl (PdCl₂ / precursor residue)",
           "center_eV": [
             337.6,
             338.3
@@ -907,6 +932,7 @@
         },
         {
           "label": "Pd⁴⁺（PdO₂，暂定）",
+          "label_en": "Pd⁴⁺ (PdO₂, tentative)",
           "center_eV": [
             337.5,
             338.6
@@ -953,6 +979,7 @@
       "components": [
         {
           "label": "Ru⁰ 金属",
+          "label_en": "Ru⁰ metal",
           "center_eV": [
             460.9,
             461.8
@@ -972,6 +999,7 @@
         },
         {
           "label": "RuO₂ / RuO₂·xH₂O",
+          "label_en": "RuO₂ / RuO₂·xH₂O",
           "center_eV": [
             462.2,
             463.0
@@ -991,6 +1019,7 @@
         },
         {
           "label": "Ru³⁺（RuCl₃ 等）",
+          "label_en": "Ru³⁺ (RuCl₃ etc.)",
           "center_eV": [
             463.0,
             463.6
@@ -1010,6 +1039,7 @@
         },
         {
           "label": "RuO₂ 卫星峰",
+          "label_en": "RuO₂ satellite",
           "center_eV": [
             465.1,
             465.9
@@ -1058,6 +1088,7 @@
       "components": [
         {
           "label": "Ru⁰ 3d",
+          "label_en": "Ru⁰ 3d",
           "center_eV": [
             279.6,
             280.3
@@ -1078,6 +1109,7 @@
         },
         {
           "label": "RuO₂ 3d",
+          "label_en": "RuO₂ 3d",
           "center_eV": [
             280.4,
             281.0
@@ -1097,6 +1129,7 @@
         },
         {
           "label": "RuO₂ 卫星峰",
+          "label_en": "RuO₂ satellite",
           "center_eV": [
             282.3,
             282.9
@@ -1116,6 +1149,7 @@
         },
         {
           "label": "C=C (sp²)",
+          "label_en": "C=C (sp²)",
           "center_eV": [
             284.1,
             284.8
@@ -1133,6 +1167,7 @@
         },
         {
           "label": "C–C / C–H",
+          "label_en": "C–C / C–H",
           "center_eV": [
             284.8,
             285.4
@@ -1149,6 +1184,7 @@
         },
         {
           "label": "C–O",
+          "label_en": "C–O",
           "center_eV": [
             286.1,
             286.8
@@ -1166,6 +1202,7 @@
         },
         {
           "label": "C=O",
+          "label_en": "C=O",
           "center_eV": [
             287.4,
             288.1
@@ -1183,6 +1220,7 @@
         },
         {
           "label": "O–C=O",
+          "label_en": "O–C=O",
           "center_eV": [
             288.5,
             289.3
@@ -1228,6 +1266,7 @@
       "components": [
         {
           "label": "Ir⁰ 金属",
+          "label_en": "Ir⁰ metal",
           "center_eV": [
             60.6,
             61.0
@@ -1248,6 +1287,7 @@
         },
         {
           "label": "IrO₂（无水，Ir⁴⁺）",
+          "label_en": "IrO₂ (anhydrous, Ir⁴⁺)",
           "center_eV": [
             61.4,
             62.2
@@ -1268,6 +1308,7 @@
         },
         {
           "label": "Ir³⁺ / 水合 IrOx",
+          "label_en": "Ir³⁺ / hydrated IrOx",
           "center_eV": [
             62.2,
             62.8
@@ -1288,6 +1329,7 @@
         },
         {
           "label": "IrO₂ 卫星峰",
+          "label_en": "IrO₂ satellite",
           "center_eV": [
             62.9,
             63.5
@@ -1334,6 +1376,7 @@
       "components": [
         {
           "label": "Rh⁰ 金属",
+          "label_en": "Rh⁰ metal",
           "center_eV": [
             306.7,
             307.6
@@ -1354,6 +1397,7 @@
         },
         {
           "label": "Rh³⁺（Rh₂O₃）",
+          "label_en": "Rh³⁺ (Rh₂O₃)",
           "center_eV": [
             308.2,
             309.4
@@ -1373,6 +1417,7 @@
         },
         {
           "label": "Rh³⁺–Cl（RhCl₃）",
+          "label_en": "Rh³⁺–Cl (RhCl₃)",
           "center_eV": [
             309.7,
             310.3
@@ -1420,6 +1465,7 @@
       "components": [
         {
           "label": "Au⁰ 金属",
+          "label_en": "Au⁰ metal",
           "center_eV": [
             83.8,
             84.2
@@ -1440,6 +1486,7 @@
         },
         {
           "label": "Au⁺",
+          "label_en": "Au⁺",
           "center_eV": [
             84.9,
             86.0
@@ -1461,6 +1508,7 @@
         },
         {
           "label": "Au³⁺",
+          "label_en": "Au³⁺",
           "center_eV": [
             85.7,
             87.0
@@ -1797,6 +1845,7 @@
       "components": [
         {
           "label": "S 2s（含硫化物时）",
+          "label_en": "S 2s (with sulfides)",
           "center_eV": [
             226.8,
             227.4
@@ -1816,6 +1865,7 @@
         },
         {
           "label": "Mo₂C / Mo⁰（Mo–C）",
+          "label_en": "Mo₂C / Mo⁰ (Mo–C)",
           "center_eV": [
             227.6,
             228.6
@@ -1838,6 +1888,7 @@
         },
         {
           "label": "Mo⁴⁺（MoO₂ / MoS₂）",
+          "label_en": "Mo⁴⁺ (MoO₂ / MoS₂)",
           "center_eV": [
             229.2,
             229.9
@@ -1858,6 +1909,7 @@
         },
         {
           "label": "Mo⁵⁺",
+          "label_en": "Mo⁵⁺",
           "center_eV": [
             231.4,
             232.0
@@ -1877,6 +1929,7 @@
         },
         {
           "label": "Mo⁶⁺（MoO₃）",
+          "label_en": "Mo⁶⁺ (MoO₃)",
           "center_eV": [
             232.5,
             233.3
@@ -1924,6 +1977,7 @@
       "components": [
         {
           "label": "W⁰ / WC / W₂C",
+          "label_en": "W⁰ / WC / W₂C",
           "center_eV": [
             31.1,
             32.0
@@ -1945,6 +1999,7 @@
         },
         {
           "label": "W⁴⁺（WO₂ / WS₂）",
+          "label_en": "W⁴⁺ (WO₂ / WS₂)",
           "center_eV": [
             32.4,
             33.2
@@ -1964,6 +2019,7 @@
         },
         {
           "label": "W⁵⁺",
+          "label_en": "W⁵⁺",
           "center_eV": [
             34.0,
             34.8
@@ -1983,6 +2039,7 @@
         },
         {
           "label": "W⁶⁺（WO₃）",
+          "label_en": "W⁶⁺ (WO₃)",
           "center_eV": [
             35.5,
             36.3
@@ -2032,6 +2089,7 @@
       "components": [
         {
           "label": "Ti⁰ 金属",
+          "label_en": "Ti⁰ metal",
           "center_eV": [
             453.6,
             454.2
@@ -2053,6 +2111,7 @@
         },
         {
           "label": "TiC / Ti₃C₂Tx（Ti–C）",
+          "label_en": "TiC / Ti₃C₂Tx (Ti–C)",
           "center_eV": [
             454.8,
             455.2
@@ -2072,6 +2131,7 @@
         },
         {
           "label": "TiN / Ti²⁺",
+          "label_en": "TiN / Ti²⁺",
           "center_eV": [
             454.9,
             455.6
@@ -2093,6 +2153,7 @@
         },
         {
           "label": "Ti³⁺（Ti₂O₃）",
+          "label_en": "Ti³⁺ (Ti₂O₃)",
           "center_eV": [
             456.9,
             457.5
@@ -2113,6 +2174,7 @@
         },
         {
           "label": "Ti⁴⁺（TiO₂）",
+          "label_en": "Ti⁴⁺ (TiO₂)",
           "center_eV": [
             458.3,
             459.0
@@ -2210,6 +2272,7 @@
       "components": [
         {
           "label": "Sn⁰ 金属",
+          "label_en": "Sn⁰ metal",
           "center_eV": [
             484.7,
             485.3
@@ -2230,6 +2293,7 @@
         },
         {
           "label": "Sn²⁺/Sn⁴⁺（SnO / SnO₂）",
+          "label_en": "Sn²⁺/Sn⁴⁺ (SnO / SnO₂)",
           "center_eV": [
             486.0,
             487.0
@@ -2277,6 +2341,7 @@
       "components": [
         {
           "label": "Bi⁰ 金属",
+          "label_en": "Bi⁰ metal",
           "center_eV": [
             156.6,
             157.2
@@ -2296,6 +2361,7 @@
         },
         {
           "label": "Bi³⁺（Bi₂O₃）",
+          "label_en": "Bi³⁺ (Bi₂O₃)",
           "center_eV": [
             158.6,
             160.0
@@ -2337,6 +2403,7 @@
       "components": [
         {
           "label": "金属碳化物 M–C",
+          "label_en": "Metal carbide M–C",
           "center_eV": [
             281.6,
             283.6
@@ -2376,6 +2443,7 @@
         },
         {
           "label": "C=C (sp²)",
+          "label_en": "C=C (sp²)",
           "center_eV": [
             284.1,
             284.8
@@ -2394,6 +2462,7 @@
         },
         {
           "label": "C–C / C–H (sp³ / 外来碳)",
+          "label_en": "C–C / C–H (sp³ / adventitious C)",
           "center_eV": [
             284.8,
             285.4
@@ -2411,6 +2480,7 @@
         },
         {
           "label": "C–O / C–N",
+          "label_en": "C–O / C–N",
           "center_eV": [
             286.0,
             286.8
@@ -2430,6 +2500,7 @@
         },
         {
           "label": "C=O",
+          "label_en": "C=O",
           "center_eV": [
             287.4,
             288.1
@@ -2447,6 +2518,7 @@
         },
         {
           "label": "O–C=O",
+          "label_en": "O–C=O",
           "center_eV": [
             288.5,
             289.3
@@ -2464,6 +2536,7 @@
         },
         {
           "label": "碳酸盐 CO₃²⁻",
+          "label_en": "Carbonate CO₃²⁻",
           "center_eV": [
             288.7,
             289.9
@@ -2500,6 +2573,7 @@
         },
         {
           "label": "π–π* 卫星峰",
+          "label_en": "π–π* satellite",
           "center_eV": [
             290.3,
             291.8
@@ -2516,6 +2590,7 @@
         },
         {
           "label": "K 2p（K⁺）",
+          "label_en": "K 2p (K⁺)",
           "center_eV": [
             292.2,
             293.4
@@ -2665,6 +2740,7 @@
       "components": [
         {
           "label": "C–C/C=C（合并主峰）",
+          "label_en": "C–C/C=C (284.8 eV)",
           "center_eV": [
             284.8,
             284.8
@@ -2684,6 +2760,7 @@
         },
         {
           "label": "C–O（C–OH/C–O–C）",
+          "label_en": "C–O (C–OH/C–O–C)",
           "center_eV": [
             286.0,
             286.5
@@ -2703,6 +2780,7 @@
         },
         {
           "label": "C=O",
+          "label_en": "C=O",
           "center_eV": [
             287.6,
             288.3
@@ -2722,6 +2800,7 @@
         },
         {
           "label": "O–C=O",
+          "label_en": "O–C=O",
           "center_eV": [
             288.6,
             289.1
@@ -2741,6 +2820,7 @@
         },
         {
           "label": "CO₃²⁻/O–C=O",
+          "label_en": "CO₃²⁻/O–C=O",
           "center_eV": [
             288.7,
             289.9
@@ -2777,6 +2857,7 @@
         },
         {
           "label": "K 2p（K⁺）",
+          "label_en": "K 2p (K⁺)",
           "center_eV": [
             292.2,
             293.4
@@ -2914,6 +2995,7 @@
       "components": [
         {
           "label": "金属磷化物 M–P",
+          "label_en": "Metal phosphide M–P",
           "center_eV": [
             128.0,
             129.8
@@ -2933,6 +3015,7 @@
         },
         {
           "label": "P–C",
+          "label_en": "P–C",
           "center_eV": [
             129.8,
             132.0
@@ -2952,6 +3035,7 @@
         },
         {
           "label": "P–O（C–O–P）",
+          "label_en": "P–O (C–O–P)",
           "center_eV": [
             132.0,
             133.6
@@ -2972,6 +3056,7 @@
         },
         {
           "label": "磷酸盐 PO₄³⁻",
+          "label_en": "Phosphate PO₄³⁻",
           "center_eV": [
             133.0,
             134.5
@@ -3011,6 +3096,7 @@
       "components": [
         {
           "label": "B–C（B₄C / 取代 B）",
+          "label_en": "B–C (B₄C / substitutional B)",
           "center_eV": [
             187.0,
             189.2
@@ -3030,6 +3116,7 @@
         },
         {
           "label": "BC₃",
+          "label_en": "BC₃",
           "center_eV": [
             189.2,
             190.6
@@ -3047,6 +3134,7 @@
         },
         {
           "label": "BC₂O",
+          "label_en": "BC₂O",
           "center_eV": [
             190.4,
             191.8
@@ -3064,6 +3152,7 @@
         },
         {
           "label": "BCO₂ / B–O–C",
+          "label_en": "BCO₂ / B–O–C",
           "center_eV": [
             191.8,
             193.3
@@ -3102,6 +3191,7 @@
       "components": [
         {
           "label": "金属氟化物 / 吸附 F⁻",
+          "label_en": "Metal fluoride / adsorbed F⁻",
           "center_eV": [
             683.8,
             685.5
@@ -3120,6 +3210,7 @@
         },
         {
           "label": "半离子 C–F",
+          "label_en": "Semi-ionic C–F",
           "center_eV": [
             685.8,
             688.0
@@ -3139,6 +3230,7 @@
         },
         {
           "label": "共价 C–F",
+          "label_en": "Covalent C–F",
           "center_eV": [
             687.6,
             689.6
@@ -3183,6 +3275,7 @@
       "components": [
         {
           "label": "金属氯化物",
+          "label_en": "Metal chloride",
           "center_eV": [
             198.2,
             199.3
@@ -3201,6 +3294,7 @@
         },
         {
           "label": "C–Cl",
+          "label_en": "C–Cl",
           "center_eV": [
             199.8,
             200.8
@@ -3240,6 +3334,7 @@
       "components": [
         {
           "label": "C=C (sp²)",
+          "label_en": "C=C (sp²)",
           "center_eV": [
             284.1,
             284.8
@@ -3257,6 +3352,7 @@
         },
         {
           "label": "C–C / C–H",
+          "label_en": "C–C / C–H",
           "center_eV": [
             284.8,
             285.4
@@ -3273,6 +3369,7 @@
         },
         {
           "label": "C–CF（与氟化碳相邻的碳）",
+          "label_en": "C–CF (C adjacent to fluorinated C)",
           "center_eV": [
             285.5,
             286.9
@@ -3291,6 +3388,7 @@
         },
         {
           "label": "C–F（半离子 / 共价）",
+          "label_en": "C–F (semi-ionic / covalent)",
           "center_eV": [
             287.5,
             290.5
@@ -3310,6 +3408,7 @@
         },
         {
           "label": "CF₂",
+          "label_en": "CF₂",
           "center_eV": [
             291.7,
             292.8
@@ -3329,6 +3428,7 @@
         },
         {
           "label": "CF₃",
+          "label_en": "CF₃",
           "center_eV": [
             293.4,
             295.2
@@ -3367,6 +3467,7 @@
       "components": [
         {
           "label": "K 2p（K⁺）",
+          "label_en": "K 2p (K⁺)",
           "center_eV": [
             292.2,
             293.4
@@ -3393,6 +3494,7 @@
         },
         {
           "label": "C 1s 高结合能尾部（碳酸根/π–π*）",
+          "label_en": "C 1s high-BE tail (carbonate / π–π*)",
           "center_eV": [
             288.7,
             291.8
@@ -3439,6 +3541,7 @@
       "components": [
         {
           "label": "Ca 2p",
+          "label_en": "Ca 2p",
           "center_eV": [
             346.5,
             348.3
