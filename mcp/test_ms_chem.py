@@ -8,6 +8,7 @@ import math
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from time import perf_counter
 
@@ -205,6 +206,93 @@ class FormulaTests(unittest.TestCase):
 
 
 class LibraryTests(unittest.TestCase):
+    def test_lenient_optional_fields_and_strict(self):
+        for value in ('', '-1', 'Z artifact', 'Like tag compound', 'mass 42', 'NaN'):
+            for field, target in [('EXACTMASS', 'exact_mass'), ('MW', 'mw'),
+                                  ('RETENTIONINDEX', 'ri'), ('RETENTIONTIME', 'rt_min')]:
+                with self.subTest(value=value, field=field):
+                    text = 'Name: 合成\n%s: %s\nNum Peaks: 1\n43 100' % (field, value)
+                    result = library.load_msp(text)
+                    self.assertIsNone(result['records'][0][target])
+                    self.assertEqual(result['records'][0]['metadata'][field], value)
+                    self.assertEqual(result['summary']['counts']['optional_numeric_invalid'][target], 1)
+                    with self.assertRaises(ValueError):
+                        library.load_msp(text, strict=True)
+
+    def test_lenient_bad_records_recover_all_formats(self):
+        good = 'Name: 好记录\nNum Peaks: 1\n43 100'
+        bad = ['Formula: C\nNum Peaks: 1\n43 10', 'Name: 空峰\nNum Peaks: 1',
+               'Name: 峰数不符\nNum Peaks: 2\n43 10', 'Name: 坏峰行\nNum Peaks: 1\nno peaks']
+        result = library.load_msp('\n\n'.join(bad+[good]))
+        self.assertEqual(result['diagnostics']['records_seen'], 5)
+        self.assertEqual(result['diagnostics']['records_skipped'], 4)
+        self.assertEqual(sum(result['diagnostics']['skip_reasons'].values()), 4)
+        self.assertEqual(result['records'][0]['name'], '好记录')
+        for parser, record in [
+            (library.load_massbank, 'CH$NAME: 好记录\nCH$EXACT_MASS: \nPK$NUM_PEAK: 1\nPK$PEAK: m/z int\n43 10\n//\n'),
+            (library.load_jcamp, '##TITLE=好记录\n##DATA TYPE=MASS SPECTRUM\n##EXACTMASS=Like tag compound\n##NPOINTS=1\n##PEAK TABLE=(XY..XY)\n43 10\n##END=\n')]:
+            missing_name = '\n'.join(line for line in record.splitlines()
+                                     if not line.startswith(('CH$NAME:', '##TITLE=')))+'\n'
+            wrong_count = record.replace('PK$NUM_PEAK: 1','PK$NUM_PEAK: 2').replace('##NPOINTS=1','##NPOINTS=2')
+            broken = [missing_name,record.replace('43 10',''),wrong_count,record.replace('43 10','bad peak')]
+            result = parser(''.join(broken)+record)
+            self.assertEqual(result['diagnostics']['records_seen'], 5)
+            self.assertEqual(result['diagnostics']['records_skipped'], 4)
+            self.assertIsNone(result['records'][0]['exact_mass'])
+            self.assertEqual(result['diagnostics']['optional_numeric_invalid']['exact_mass'], 1)
+            with self.assertRaises(ValueError):
+                parser(record, strict=True)
+        with tempfile.TemporaryDirectory() as temp:
+            text = good.replace('Num Peaks:', 'EXACTMASS: \nNum Peaks:')
+            library.load(text=text,data_dir=temp)
+            with self.assertRaises(ValueError):
+                library.load(text=text,data_dir=temp,strict=True)
+
+    def test_sparse_prefilter_exact_synthetic_and_cache(self):
+        rng = np.random.default_rng(1202)
+        records = []
+        for i in range(500):
+            masses = np.sort(rng.choice(np.arange(20, 201), size=18, replace=False))
+            records.append({'id':str(i), 'name':'合成%04d'%i,
+                            'peaks':np.column_stack((masses,rng.uniform(1,100,18))).tolist()})
+        loaded = {'records':records}
+        queries = [records[i]['peaks'] for i in (5, 90, 200)]
+        for mode in ('identity', 'similarity'):
+            for q in queries:
+                fast = library.match(q,loaded, mode=mode)
+                exact = library.match(q,loaded,mode=mode,exhaustive=True)
+                self.assertTrue(fast['summary']['parameters']['prefilter_used'])
+                self.assertEqual([h['id'] for h in fast['hits']], [h['id'] for h in exact['hits']])
+                np.testing.assert_allclose([h['score'] for h in fast['hits']], [h['score'] for h in exact['hits']])
+        fallback = library.match(queries[0],loaded,ion_tol_da=0.6)
+        self.assertFalse(fallback['summary']['parameters']['prefilter_used'])
+        # A zero-overlap prefilter tie must retain the public name tie-break.
+        reversed_names = {'records':list(reversed(records))}
+        self.assertEqual([h['name'] for h in library.match([[999,10]],reversed_names)['hits']],
+                         [h['name'] for h in library.match([[999,10]],reversed_names,exhaustive=True)['hits']])
+        with tempfile.TemporaryDirectory() as temp:
+            a = library.load(text=SYNTHETIC_MSP,data_dir=temp)
+            library.match(queries[0],a)
+            caches = list(Path(temp).rglob('*.npz'))
+            self.assertEqual(len(caches), 1)
+            mtime = caches[0].stat().st_mtime_ns
+            b = library.load(text=SYNTHETIC_MSP,data_dir=temp)
+            self.assertTrue(library.match(queries[0],b)['summary']['counts']['index_cache_hit'])
+            self.assertEqual(caches[0].stat().st_mtime_ns,mtime)
+            c = library.load(text=SYNTHETIC_MSP.replace('31 100','31 90'),data_dir=temp)
+            library.match(queries[0],c)
+            self.assertNotEqual(a['sha256'],c['sha256'])
+            self.assertEqual(len(list(Path(temp).rglob('*.npz'))),2)
+            with patch.object(library,'INDEX_VERSION','synthetic-next-index'):
+                d = library.load(text=SYNTHETIC_MSP,data_dir=temp)
+                library.match(queries[0],d)
+            self.assertEqual(len(list(Path(temp).rglob('*.npz'))),3)
+        batch = library.match_many(queries,loaded)
+        self.assertEqual(len(batch['results']),3)
+        fractional = {'records':[{'name':'同名义箱','peaks':[[43.1,10],[43.2,20],[57.1,5]]}]}
+        index,_ = library._index(fractional,fractional['records'])
+        self.assertAlmostEqual(float(index['matrix'].multiply(index['matrix']).sum()),1)
+
     def test_msp_metadata_quotes_cache_and_hash(self):
         with tempfile.TemporaryDirectory() as temp:
             first = library.load(text=SYNTHETIC_MSP, data_dir=temp)
@@ -444,6 +532,10 @@ class RouteTests(unittest.TestCase):
             loaded = ms.dispatch("chem/library/load", {"text": SYNTHETIC_MSP}, ctx)
             body = {"library_sha256": loaded["sha256"], "query_peaks": [[31, 100], [45, 40], [46, 20], [29, 50]], "centroided": True}
             self.assertTrue(ms.dispatch("chem/library/match", body, ctx)["hits"])
+            batch = ms.dispatch('chem/library/match-batch', {'library_sha256':loaded['sha256'],
+                'queries':[body['query_peaks']]*2,'centroided':True},ctx)
+            self.assertEqual(len(batch['results']),2)
+            json.dumps(batch,allow_nan=False)
             body["centroided"] = False
             with self.assertRaisesRegex(ValueError, "质心"):
                 ms.dispatch("chem/library/match", body, ctx)

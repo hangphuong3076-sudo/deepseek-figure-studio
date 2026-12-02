@@ -7,21 +7,25 @@ import hashlib
 import json
 import math
 import re
+from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 from time import perf_counter
 
 import numpy as np
+from scipy import sparse
 
 from . import NotFound, chem
 
 
-PARSER_VERSION = "ms-library/1"
+PARSER_VERSION = "ms-library/2"
+INDEX_VERSION = "nominal-stein-scott/2"
 SCORE_SOURCE = "https://doi.org/10.1016/1044-0305(94)87009-8"
 NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 
 
 def _numeric(value, name):
-    match = re.search(NUMBER, str(value))
+    match = re.fullmatch(NUMBER, str(value).strip())
     if not match:
         raise ValueError("谱库字段 %s 缺少数值：%s" % (name, value))
     return chem.finite(match[0], name, nonnegative=True)
@@ -37,30 +41,57 @@ def _pairs(line):
     return [[float(tokens[i]), float(tokens[i + 1])] for i in range(0, len(tokens), 2)]
 
 
-def _record(metadata, peaks, expected=None):
+def _record(metadata, peaks, expected=None, diagnostics=None, strict=False):
     if expected is not None and len(peaks) != expected:
         raise ValueError("谱库峰数不符：声明 %d，实际 %d" % (expected, len(peaks)))
     normalized = {re.sub(r"[\s_#-]", "", k).lower(): v for k, v in metadata.items()}
     def field(*keys):
         return next((normalized[k] for k in keys if k in normalized), None)
     name = field("name", "title", "ch$name", "recordtitle")
-    if not name:
+    if not name or not str(name).strip():
         raise ValueError("谱库条目缺少 Name/TITLE/CH$NAME")
     result = {"name": name, "formula": field("formula", "molecularformula", "ch$formula", "molform"),
               "mw": None, "exact_mass": None, "cas": field("cas", "casno", "casregistryno"),
-              "ri": None, "peaks": chem.peak_array(peaks).tolist(), "metadata": metadata}
+              "ri": None, "rt_min": None, "peaks": chem.peak_array(peaks).tolist(), "metadata": metadata}
     for target, keys in [("mw", ("mw", "molecularweight", "molecularweightvalue")),
                           ("exact_mass", ("ch$exactmass", "exactmass")),
-                          ("ri", ("ri", "retentionindex", "retentionindices", "kovatsri", "kovatsindex"))]:
+                          ("ri", ("ri", "retentionindex", "retentionindices", "kovatsri", "kovatsindex")),
+                          ("rt_min", ("retentiontime", "rt", "retentiontimemin"))]:
         value = field(*keys)
         if value is not None:
-            result[target] = _numeric(value, target)
+            try:
+                result[target] = _numeric(value, target)
+            except ValueError:
+                if strict:
+                    raise
+                if diagnostics is not None:
+                    diagnostics["optional_numeric_invalid"][target] += 1
     if result["ri"] is None:
         for key, value in metadata.items():
             if key.upper() in ("COMMENTS", "COMMENT", "AC$CHROMATOGRAPHY"):
                 match = re.search(r"(?:\bRI\b|RETENTION[_ ]INDEX|KOVATS[_ ](?:RI|INDEX))\s*[:= ]\s*(" + NUMBER + ")", str(value), re.I)
                 if match:
-                    result["ri"] = chem.finite(match[1], "RI", nonnegative=True)
+                    try:
+                        result["ri"] = chem.finite(match[1], "RI", nonnegative=True)
+                    except ValueError:
+                        if strict:
+                            raise
+                        if diagnostics is not None:
+                            diagnostics["optional_numeric_invalid"]["ri"] += 1
+    for key, value in metadata.items():
+        if key.upper() == "AC$CHROMATOGRAPHY":
+            for label, raw in re.findall(r"(?:^|;\s*)RETENTION_(INDEX|TIME)\s+([^;]*)", value, re.I):
+                target = "ri" if label.upper() == "INDEX" else "rt_min"
+                # RI numeric values were handled by the comment-compatible path above.
+                if target == "ri" and re.fullmatch(NUMBER, raw.strip()):
+                    continue
+                try:
+                    result[target] = _numeric(raw, target)
+                except ValueError:
+                    if strict:
+                        raise
+                    if diagnostics is not None:
+                        diagnostics["optional_numeric_invalid"][target] += 1
     if result["cas"] is None:
         links = metadata.get("CH$LINK", "")
         match = re.search(r"\bCAS\s+(\d+-\d+-\d+)", links)
@@ -69,58 +100,101 @@ def _record(metadata, peaks, expected=None):
     return result
 
 
-def _pack(records, format_name, started):
+def _diagnostics():
+    return {"records_seen": 0, "records_skipped": 0, "skip_reasons": Counter(),
+            "skip_examples": [], "optional_numeric_invalid": Counter()}
+
+
+def _accept(records, metadata, peaks, expected, diagnostics, strict, error=None):
+    diagnostics["records_seen"] += 1
+    try:
+        if error:
+            raise ValueError(error)
+        records.append(_record(metadata.copy(), peaks, expected, diagnostics, strict))
+    except ValueError as exc:
+        if strict:
+            raise
+        reason = str(exc).split("：", 1)[0]
+        diagnostics["records_skipped"] += 1
+        diagnostics["skip_reasons"][reason] += 1
+        if len(diagnostics["skip_examples"]) < 5:
+            diagnostics["skip_examples"].append({"record": diagnostics["records_seen"],
+                "name": metadata.get("Name", metadata.get("TITLE", metadata.get("CH$NAME"))), "reason": str(exc)})
+
+
+def _pack(records, format_name, started, diagnostics, strict):
     if not records:
-        raise ValueError("谱库没有可用谱图")
+        raise ValueError("谱库没有可用谱图：" + json.dumps(diagnostics, ensure_ascii=False))
     for index, record in enumerate(records):
         record["id"] = str(index)
     return {"schema": PARSER_VERSION, "format": format_name, "records": records,
-            "summary": chem.summary("library-load", {"format": format_name},
-                {"records": len(records), "peaks": sum(len(r["peaks"]) for r in records)},
-                ["仅加载用户提供的谱库；来源、许可、离子化方式和 RI 色谱条件需用户确认"], started)}
+            "strict": strict, "diagnostics": diagnostics,
+            "summary": chem.summary("library-load", {"format": format_name, "strict": strict},
+                {"records": len(records), "peaks": sum(len(r["peaks"]) for r in records), **diagnostics},
+                _load_warnings(diagnostics), started)}
 
 
-def load_msp(text):
+def _load_warnings(diagnostics):
+    warnings = ["仅加载用户提供的谱库；来源、许可、离子化方式和 RI 色谱条件需用户确认"]
+    for field, count in diagnostics["optional_numeric_invalid"].items():
+        warnings.append("可选数值字段 %s 有 %d 个空值、负值或非数值，已置为 null；原文保留在 metadata" % (field, count))
+    if diagnostics["records_skipped"]:
+        warnings.append("已跳过 %d 条无效记录；原因计数及前五例见 diagnostics" % diagnostics["records_skipped"])
+    return warnings
+
+
+def load_msp(text, strict=False):
     started = perf_counter()
     records, metadata, peaks = [], {}, []
-    expected, reading = None, False
+    expected, reading, error = None, False, None
+    diagnostics = _diagnostics()
     def finish():
         if metadata:
-            if expected is None:
-                raise ValueError("MSP 条目缺少 Num Peaks")
-            records.append(_record(metadata.copy(), peaks[:], expected))
+            _accept(records, metadata, peaks[:], expected, diagnostics, strict,
+                    error or ("MSP 条目缺少 Num Peaks" if expected is None else None))
     for line in text.splitlines():
         line = line.strip().lstrip("\ufeff")
         if not line:
+            if reading:
+                finish()
+                metadata, peaks, expected, reading, error = {}, [], None, False, None
             continue
         match = re.match(r"^([A-Za-z][^:]*):\s*(.*)$", line)
         if match:
             key, value = match.groups()
             if key.strip().lower() == "name" and metadata:
                 finish()
-                metadata, peaks, expected, reading = {}, [], None, False
+                metadata, peaks, expected, reading, error = {}, [], None, False, None
             # NIST exports may append NIST# to the CAS# line after a semicolon.
             if re.sub(r"[\s#]", "", key).lower() == "cas":
                 value = value.split(";", 1)[0]
             metadata[key.strip()] = value.strip()
             if re.sub(r"\s", "", key).lower() in ("numpeaks", "numpeak"):
-                expected = chem.integer(value.strip(), "Num Peaks", 1)
                 reading = True
+                try:
+                    expected = chem.integer(value.strip(), "Num Peaks", 1)
+                except ValueError as exc:
+                    error = str(exc)
         elif reading:
-            peaks.extend(_pairs(line))
+            try:
+                peaks.extend(_pairs(line))
+            except ValueError as exc:
+                error = error or str(exc)
         else:
-            raise ValueError("MSP 峰表之前有无法解析的内容：%s" % line)
+            metadata.setdefault("_unparsed", line)
+            error = error or ("MSP 峰表之前有无法解析的内容：%s" % line)
     finish()
-    return _pack(records, "msp", started)
+    return _pack(records, "msp", started, diagnostics, strict)
 
 
-def load_massbank(text):
+def load_massbank(text, strict=False):
     started = perf_counter()
     records = []
+    diagnostics = _diagnostics()
     for block in re.split(r"(?m)^//\s*$", text):
         if not block.strip():
             continue
-        metadata, peaks, expected, reading = {}, [], None, False
+        metadata, peaks, expected, reading, error = {}, [], None, False, None
         last_key = None
         for line in block.splitlines():
             line = line.strip().lstrip("\ufeff")
@@ -132,7 +206,8 @@ def load_massbank(text):
             if reading:
                 values = line.split()
                 if len(values) not in (2, 3) or any(re.fullmatch(NUMBER, x) is None for x in values):
-                    raise ValueError("MassBank 峰表需要 m/z、绝对强度及可选相对强度：%s" % line)
+                    error = error or ("MassBank 峰表需要 m/z、绝对强度及可选相对强度：%s" % line)
+                    continue
                 peaks.append([float(values[0]), float(values[1])])
             else:
                 match = re.match(r"([^:]+):\s*(.*)", line)
@@ -140,19 +215,22 @@ def load_massbank(text):
                     if last_key == "PK$ANNOTATION":
                         metadata[last_key] += "\n" + line
                         continue
-                    raise ValueError("MassBank 元数据行无法解析：%s" % line)
+                    error = error or ("MassBank 元数据行无法解析：%s" % line)
+                    continue
                 key, value = match.groups()
                 metadata[key] = metadata.get(key, "") + ("; " if key in metadata else "") + value
                 last_key = key
                 if key == "PK$NUM_PEAK":
-                    expected = chem.integer(value, "PK$NUM_PEAK", 1)
-        if expected is None:
-            raise ValueError("MassBank 条目缺少 PK$NUM_PEAK")
-        records.append(_record(metadata, peaks, expected))
-    return _pack(records, "massbank", started)
+                    try:
+                        expected = chem.integer(value, "PK$NUM_PEAK", 1)
+                    except ValueError as exc:
+                        error = error or str(exc)
+        _accept(records, metadata, peaks, expected, diagnostics, strict,
+                error or ("MassBank 条目缺少 PK$NUM_PEAK" if expected is None else None))
+    return _pack(records, "massbank", started, diagnostics, strict)
 
 
-def load_jcamp(text):
+def load_jcamp(text, strict=False):
     """JCAMP-DX MS discrete (XY..XY) AFFN/PAC peak tables, including LINK children.
 
     ASDF compressed tables and continuous/NTUPLES data require a reader/centroiding
@@ -160,19 +238,26 @@ def load_jcamp(text):
     """
     started = perf_counter()
     records, metadata, peaks = [], {}, []
-    reading = False
+    reading, error = False, None
+    diagnostics = _diagnostics()
     def finish():
         if not metadata:
             return
         kind = metadata.get("DATA TYPE", "").upper()
         if kind == "LINK":
             return
-        if "MASS SPECTRUM" not in kind or "CONTINUOUS" in kind:
-            raise ValueError("JCAMP 必须是离散 MASS SPECTRUM 峰表；轮廓谱须先质心化")
-        xf = chem.finite(metadata.get("XFACTOR", 1), "XFACTOR", positive=True)
-        yf = chem.finite(metadata.get("YFACTOR", 1), "YFACTOR", positive=True)
-        expected = chem.integer(metadata["NPOINTS"], "NPOINTS", 1) if "NPOINTS" in metadata else None
-        records.append(_record(metadata.copy(), [[x * xf, y * yf] for x, y in peaks], expected))
+        problem = error
+        xf, yf, expected = 1, 1, None
+        try:
+            if "MASS SPECTRUM" not in kind or "CONTINUOUS" in kind:
+                raise ValueError("JCAMP 必须是离散 MASS SPECTRUM 峰表；轮廓谱须先质心化")
+            xf = chem.finite(metadata.get("XFACTOR", 1), "XFACTOR", positive=True)
+            yf = chem.finite(metadata.get("YFACTOR", 1), "YFACTOR", positive=True)
+            expected = chem.integer(metadata["NPOINTS"], "NPOINTS", 1) if "NPOINTS" in metadata else None
+        except ValueError as exc:
+            problem = problem or str(exc)
+        _accept(records, metadata, [[x * xf, y * yf] for x, y in peaks], expected,
+                diagnostics, strict, problem)
     for raw in text.splitlines():
         line = raw.split("$$", 1)[0].strip().lstrip("\ufeff")
         if not line:
@@ -180,33 +265,41 @@ def load_jcamp(text):
         if line.startswith("##"):
             match = re.fullmatch(r"##([^=]+)=(.*)", line)
             if not match:
-                raise ValueError("JCAMP 标签缺少 =：%s" % line)
+                metadata.setdefault("_unparsed", line)
+                error = error or ("JCAMP 标签缺少 =：%s" % line)
+                continue
             key, value = match[1].strip().upper(), match[2].strip()
             if key == "TITLE" and metadata:
                 finish()
-                metadata, peaks = {}, []
+                metadata, peaks, error = {}, [], None
             if key == "END":
                 finish()
-                metadata, peaks, reading = {}, [], False
+                metadata, peaks, reading, error = {}, [], False, None
                 continue
             reading = False
             if key in ("XYDATA", "NTUPLES", "DATA TABLE"):
-                raise ValueError("此谱库接口不支持 JCAMP 轮廓/NTUPLES；请先读取并质心化")
+                error = error or "此谱库接口不支持 JCAMP 轮廓/NTUPLES；请先读取并质心化"
             if key == "PEAK TABLE":
                 if value.replace(" ", "").upper() != "(XY..XY)":
-                    raise ValueError("JCAMP 谱库仅支持 (XY..XY) 峰表")
+                    error = error or "JCAMP 谱库仅支持 (XY..XY) 峰表"
                 reading = True
             metadata[key] = value
         elif reading:
-            peaks.extend(_pairs(line))
+            try:
+                peaks.extend(_pairs(line))
+            except ValueError as exc:
+                error = error or str(exc)
         else:
-            raise ValueError("JCAMP 数据位于峰表之外：%s" % line)
+            metadata.setdefault("_unparsed", line)
+            error = error or ("JCAMP 数据位于峰表之外：%s" % line)
     finish()
-    return _pack(records, "jcamp", started)
+    return _pack(records, "jcamp", started, diagnostics, strict)
 
 
-def load(source=None, data_dir=None, *, path=None, text=None, format=None):
+def load(source=None, data_dir=None, *, path=None, text=None, format=None, strict=False):
     started = perf_counter()
+    if not isinstance(strict, bool):
+        raise ValueError("strict 必须是布尔值")
     if source is not None:
         if path is not None or text is not None:
             raise ValueError("source 与 path/text 不能同时提供")
@@ -238,10 +331,10 @@ def load(source=None, data_dir=None, *, path=None, text=None, format=None):
     result, cache_hit = None, False
     if cache_path is not None and cache_path.exists():
         cached = json.loads(cache_path.read_text(encoding="utf-8"))
-        if cached.get("schema") == PARSER_VERSION and cached.get("format") == format:
+        if cached.get("schema") == PARSER_VERSION and cached.get("format") == format and cached.get("strict") == strict:
             result, cache_hit = cached, True
     if result is None:
-        result = parsers[format](decoded)
+        result = parsers[format](decoded, strict=strict)
         result["sha256"] = sha256
         if cache_path is not None:
             cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -249,8 +342,11 @@ def load(source=None, data_dir=None, *, path=None, text=None, format=None):
     result["cache_hit"] = cache_hit
     result["summary"] = chem.summary("library-load", {"format": format, "sha256": sha256,
         "path": str(path) if path is not None else None, "parser_version": PARSER_VERSION},
-        {"records": len(result["records"]), "cache_hit": cache_hit},
-        ["仅加载用户谱库；许可、离子化方式和 RI 的柱型及温度程序需人工确认"], started)
+        {"records": len(result["records"]), "cache_hit": cache_hit, **result["diagnostics"]},
+        _load_warnings(result["diagnostics"]), started)
+    result["summary"]["parameters"]["strict"] = strict
+    if data_dir is not None:
+        result["_data_dir"] = str(Path(data_dir).resolve())
     return result
 
 
@@ -260,18 +356,30 @@ def load_cached(data_dir, sha256):
     path = Path(data_dir) / "ms_library_cache" / (sha256 + ".json")
     if not path.is_file():
         raise NotFound("谱库缓存不存在，请重新加载用户谱库")
-    result = json.loads(path.read_text(encoding="utf-8"))
+    return _read_cached(str(path.resolve()), path.stat().st_mtime_ns, path.stat().st_size)
+
+
+@lru_cache(maxsize=4)
+def _read_cached(path, modified, size):
+    result = json.loads(Path(path).read_text(encoding="utf-8"))
     if result.get("schema") != PARSER_VERSION:
         raise ValueError("谱库缓存版本过旧，请重新加载")
+    result["_data_dir"] = str(Path(path).parent.parent)
     return result
 
 
 def _alignment(query, reference, tolerance):
     possible = []
-    for i, mz in enumerate(query[:, 0]):
-        start = np.searchsorted(reference[:, 0], mz - tolerance, side="left")
-        end = np.searchsorted(reference[:, 0], mz + tolerance, side="right")
-        possible.extend((abs(mz - reference[j, 0]), i, j) for j in range(start, end))
+    starts = np.searchsorted(reference[:, 0], query[:, 0] - tolerance, side="left")
+    ends = np.searchsorted(reference[:, 0], query[:, 0] + tolerance, side="right")
+    present = ends > starts
+    indices = starts[present]
+    # No conflicts: nominal centroid spectra need neither Python edge sorting
+    # nor greedy bookkeeping, and have exactly the same one-to-one alignment.
+    if np.all(ends-starts <= 1) and (len(indices) < 2 or np.all(np.diff(indices) > 0)):
+        return list(zip(np.flatnonzero(present).tolist(), indices.tolist()))
+    for i in np.flatnonzero(present):
+        possible.extend((abs(query[i, 0] - reference[j, 0]), int(i), j) for j in range(starts[i], ends[i]))
     used_q, used_r, matches = set(), set(), []
     for _, i, j in sorted(possible):
         if i not in used_q and j not in used_r:
@@ -306,8 +414,55 @@ def _scores(query, reference, tolerance):
             "composite": composite, "matched_peaks": len(pairs)}
 
 
-def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, ion_tol_da=0.5):
+def _index(library, records):
+    """Cache normalized m/z³ I^.6 rows; JSON never contains runtime objects."""
+    if isinstance(library, dict) and "_index" in library:
+        return library["_index"], True
+    arrays = [chem.peak_array(r["peaks"]) for r in records]
+    key = {"schema": PARSER_VERSION, "index": INDEX_VERSION, "mz_exponent": 3,
+           "intensity_exponent": 0.6, "records": len(records)}
+    digest = library.get("sha256") if isinstance(library, dict) else None
+    cache = None
+    if digest and library.get("_data_dir"):
+        suffix = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
+        cache = Path(library["_data_dir"]) / "ms_library_cache" / (digest + "." + suffix + ".npz")
+    hit = cache is not None and cache.exists()
+    if hit:
+        matrix = sparse.load_npz(cache).tocsr()
+    else:
+        values, bins, offsets = [], [], [0]
+        width = int(max(a[:, 0].max() for a in arrays)) + 2
+        for a in arrays:
+            masses = np.rint(a[:, 0]).astype(int)
+            weights = (a[:, 0]/a[:, 0].max())**3 * (a[:, 1]/a[:, 1].max())**0.6
+            weights /= np.linalg.norm(weights)
+            values.extend(weights)
+            bins.extend(masses)
+            offsets.append(len(values))
+        matrix = sparse.csr_matrix((values, bins, offsets), shape=(len(records), width))
+        matrix.sum_duplicates()
+        # Fractional reference masses can collapse to one nominal bin; normalize
+        # after that collapse so every prefilter row remains a unit vector.
+        norms = np.sqrt(np.asarray(matrix.multiply(matrix).sum(axis=1)).ravel())
+        matrix = (sparse.diags(1/norms) @ matrix).tocsr()
+        if cache is not None:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            sparse.save_npz(cache, matrix)
+    name_order = np.argsort([r["name"] for r in records], kind="stable")
+    name_rank = np.empty(len(records), dtype=int)
+    name_rank[name_order] = np.arange(len(records))
+    index = {"matrix": matrix, "arrays": arrays, "name_rank": name_rank,
+             "ri": np.array([np.nan if r.get("ri") is None else r["ri"] for r in records])}
+    if isinstance(library, dict):
+        library["_index"] = index
+    return index, hit
+
+
+def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, ion_tol_da=0.5,
+          prefilter_k=200, exhaustive=False):
     started = perf_counter()
+    if not isinstance(exhaustive, bool):
+        raise ValueError("exhaustive 必须是布尔值")
     if mode not in ("identity", "similarity"):
         raise ValueError("mode 必须为 identity 或 similarity")
     query = chem.peak_array(query_peaks)
@@ -320,13 +475,36 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
     records = library.get("records") if isinstance(library, dict) else library
     if not isinstance(records, list) or not records:
         raise ValueError("library 必须包含非空 records")
-    hits, filtered = [], 0
-    for record in records:
-        scores = _scores(query, chem.peak_array(record["peaks"]), tolerance)
+    k = max(top, chem.integer(prefilter_k, "prefilter_k", 1))
+    index, cache_hit = _index(library, records)
+    eligible = np.ones(len(records), dtype=bool)
+    penalties = np.ones(len(records))
+    if ri is not None:
+        delta = np.abs(index["ri"] - ri)
+        penalties = np.where(np.isnan(delta), 1, np.exp(-0.5 * (delta/ri_tol)**2))
+        if mode == "identity":
+            eligible = np.isnan(delta) | (delta <= ri_tol)
+    candidates = np.flatnonzero(eligible)
+    filtered = int(np.count_nonzero(~eligible))
+    fast = not exhaustive and tolerance <= 0.5 and len(candidates) > k
+    if fast:
+        matrix = index["matrix"]
+        # shortcut: nominal bins select candidates, exact tolerance is applied below;
+        # use exhaustive=True when exhaustive rank guarantees are required.
+        weights = (query[:, 0]/query[:, 0].max())**3 * (query[:, 1]/query[:, 1].max())**0.6
+        bins = np.rint(query[:, 0]).astype(int)
+        vector = np.zeros(matrix.shape[1])
+        valid = bins < len(vector)
+        np.add.at(vector, bins[valid], weights[valid])
+        norm = np.linalg.norm(vector)
+        forward = np.square(matrix @ (vector/norm if norm else vector)) * penalties
+        # Stable ordering also makes equal-prefilter-score truncation reproducible.
+        candidates = candidates[np.lexsort((index["name_rank"][candidates], -forward[candidates]))[:k]]
+    hits = []
+    for idx in candidates:
+        record = records[idx]
+        scores = _scores(query, index["arrays"][idx], tolerance)
         delta_ri = abs(chem.finite(record["ri"], "谱库 RI", nonnegative=True) - ri) if ri is not None and record.get("ri") is not None else None
-        if mode == "identity" and delta_ri is not None and delta_ri > ri_tol:
-            filtered += 1
-            continue
         penalty = math.exp(-0.5 * (delta_ri / ri_tol)**2) if delta_ri is not None else 1.0
         spectral_score = scores["composite"] if mode == "identity" else scores["weighted_dot"]
         score = spectral_score * penalty
@@ -334,21 +512,37 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
         status = "low confidence" if score < 0.7 or scores["matched_peaks"] < 3 else "supported by RI" if delta_ri is not None and delta_ri <= ri_tol else "tentative"
         hits.append({"id": record.get("id"), "name": record["name"], "formula": record.get("formula"),
                      "cas": record.get("cas"), "ri": record.get("ri"), "ri_delta": delta_ri,
+                     "mw": record.get("mw"), "exact_mass": record.get("exact_mass"),
                      "ri_penalty": penalty, "score": score, "status": status,
                      "status_label": {"tentative": "暂定候选", "supported by RI": "RI 支持的候选", "low confidence": "低置信度候选"}[status],
                      **scores})
     hits.sort(key=lambda hit: (-hit["score"], hit["name"]))
     gap = hits[0]["score"] - hits[1]["score"] if len(hits) > 1 else None
-    ambiguity = {"candidate_count": len(hits), "top1_top2_score_gap": gap,
+    ambiguity = {"candidate_count": int(np.count_nonzero(eligible)), "scored_candidates": len(hits), "top1_top2_score_gap": gap,
                  "ambiguous": len(hits) > 1 and gap < 0.05}
     for hit in hits[:top]:
         hit["ambiguity"] = dict(ambiguity)
     warnings = [chem.EMPIRICAL, "相似度分数不是鉴定概率，也不等同于商业 NIST Match Factor",
                 "EI 及其他离子化条件、能量、RI 柱型和温度程序须匹配；缺失 RI 的条目不能获得 RI 支持"]
+    if fast:
+        warnings.append("名义质量前向点积预筛仅对前 %d 条精算；复合分数全局排名无普遍保证，需穷举时设 exhaustive=true" % k)
     return {"hits": hits[:top], "ambiguity": ambiguity,
             "summary": chem.summary("library-" + mode, {"top": top, "mode": mode, "ri": ri,
                 "ri_tol": ri_tol, "ion_tol_da": tolerance, "mz_exponent": 3, "intensity_exponent": 0.6,
+                "prefilter_k": k, "exhaustive": exhaustive, "prefilter_used": fast, "index_version": INDEX_VERSION,
                 "score_definition": "squared-cosine-with-valid-neighbor-pairs",
                 "score_source": SCORE_SOURCE, "confidence_min_score": 0.7, "confidence_min_matched_peaks": 3,
                 "ambiguity_gap_threshold": 0.05, "library_sha256": library.get("sha256") if isinstance(library, dict) else None},
-                {"library_records": len(records), "ri_filtered": filtered, "returned": min(top, len(hits))}, warnings, started)}
+                {"library_records": len(records), "ri_filtered": filtered, "scored_candidates": len(hits),
+                 "index_cache_hit": cache_hit, "returned": min(top, len(hits))}, warnings, started)}
+
+
+def match_many(queries, library, **parameters):
+    """One parameter set and one shared index for a batch of centroid spectra."""
+    started = perf_counter()
+    if not isinstance(queries, list) or not queries:
+        raise ValueError("queries 必须是非空质谱数组")
+    results = [match(query, library, **parameters) for query in queries]
+    return {"results": results, "summary": chem.summary("library-match-batch", results[0]["summary"]["parameters"],
+        {"queries": len(queries), "library_records": len(library["records"] if isinstance(library, dict) else library)},
+        [chem.EMPIRICAL, "批次共用一套参数；候选不代表鉴定，预筛限制见每条 summary"], started)}

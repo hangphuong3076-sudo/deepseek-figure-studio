@@ -105,6 +105,15 @@ def agilent_bytes():
 
 
 class ChromatographyTests(unittest.TestCase):
+    def test_resolved_narrow_peaks_have_no_arbitrary_rt_separation_floor(self):
+        rt = np.linspace(0,1,2001)
+        signal = 10 + 100*np.exp(-.5*((rt-.49)/.003)**2) + 90*np.exp(-.5*((rt-.51)/.003)**2)
+        result = gc.detect_peaks(rt,signal,p=params(baseline_method='none',smooth_window=0))
+        self.assertEqual(len(result['peaks']),2)
+        np.testing.assert_allclose([p['rt_min'] for p in result['peaks']],[.49,.51],atol=.0005)
+        # The former 0.03 min default discarded a fully resolved neighboring peak.
+        self.assertEqual(len(gc.detect_peaks(rt,signal,p=params(min_distance_min=.03,baseline_method='none',smooth_window=0))['peaks']),1)
+
     def test_tic_bpc_union_eic_ppm_and_empty_scans(self):
         scans = store.validate_scans({"rt_min": [0, 1, 2], "ms_level": [1]*3, "polarity": [1]*3,
             "centroided": [True]*3, "offsets": [0, 2, 2, 4], "mz": [100, 100.0006, 99, 100], "intensity": [2, 3, 4, 5]})
@@ -159,6 +168,25 @@ class ChromatographyTests(unittest.TestCase):
             gc.peak_spectrum(scans, **args)
         args["centroid_confirmed"] = True
         self.assertEqual(len(gc.peak_spectrum(scans, **args)["query_peaks"]), 2)
+
+    def test_rt_spectrum_background_outside_wide_peak(self):
+        """A broad analyte must not be removed as its own local background."""
+        with tempfile.TemporaryDirectory() as temp:
+            rt = np.linspace(0, 4, 801)
+            profile = 1000*np.exp(-0.5*((rt-2)/0.12)**2)
+            scans = scans_from_matrix(rt, np.column_stack((10+profile, 20+profile/2)), [43,57])
+            sha = 'e'*64
+            store.capture({'source':{'sha256':sha},'ms_scans':scans},temp)
+            body = {'sha256':sha, 'confirmed':True, 'rt_min':2}
+            by_rt = dispatch('gcms/spectrum',body,{'data_dir':temp})
+            id_body = {k:v for k,v in body.items() if k!='rt_min'}
+            by_id = dispatch('gcms/spectrum',{**id_body,'peak_id':0}, {'data_dir':temp})
+            np.testing.assert_allclose(by_rt['query_peaks'],by_id['query_peaks'])
+            self.assertGreater(by_rt['query_peaks'][0][1],980)
+            self.assertLess(by_rt['background_boundary_indices'][0],370)
+            original = gc.peak_spectrum(scans,apex=400,start=398,end=402,apex_scans=2,
+                background_scans=3,background_gap_scans=2,bin_da=.1,centroid_confirmed=False)
+            self.assertLess(original['query_peaks'][0][1],40)
 
     def test_ri_programmed_kovats_and_range(self):
         alkanes = [{"carbon": 8, "rt_min": 2}, {"carbon": 9, "rt_min": 4}, {"carbon": 10, "rt_min": 7}]

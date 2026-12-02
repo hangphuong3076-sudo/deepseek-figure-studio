@@ -44,3 +44,31 @@
 ## 未能验证的来源
 
 IUPAC Gold Book `R05360`（网页/plain/PDF）及 1993 色谱建议原文链接均被 403 或浏览工具访问失败；未将其列为已读原文，RI 主公式依据已读 NIST 页面。ASTM 字段全文付费未读。USP 网页工具失败已以上述官方 PDF 标准库下载核实；不是从搜索摘要记忆引用。SciPy latest 文档访问失败后使用已打开的 1.14.0 官方文档。部分 ChemStation 文档不解释的页脚/采集标志不作推断。
+
+## 二期参考比较与提谱修正（2026-12-02）
+
+11. [SciPy linear_sum_assignment](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.linear_sum_assignment.html)，已直接打开。
+    原文短摘：“Solve the linear sum assignment problem.” 本项目构造容差内 RT
+    距离与未匹配虚拟列，虚拟代价大于全部合法距离之和，因而先最大匹配数、再最小
+    总 |ΔRT|。容差 0.05 min、分位数报告及不拟合面积尺度属于工程定义，均为经验
+    默认值，不是厂商一致性标准。IQR=q3−q1，分位数使用 NumPy 默认线性插值。
+
+12. [Shimadzu LabSolutions CL 1.40 Data Acquisition & Processing Theory Guide,
+    225-45843](https://www.shimadzu.com/an/ivd/O/225-45843.pdf)，官方 PDF 已直接打开，
+    2022-06-06，页 2–6。短摘：“Area (uV∙sec), Height (uV)”。文档解释了按宽度/
+    斜率寻找起止，以及重叠峰的垂直分割、基线分割和肩峰处理。**这是 LabSolutions
+    CL 的资料，不是这批 GCMSsolution 方法文件的直接证据**；不能把其默认参数
+    或电压强度单位移植到 MS TIC。本次分钟/秒关系由实际面积/峰高比较支持，具体
+    GCMSsolution 积分边界、基线和处理设置未解码，60 倍关系仅为时间单位解释，
+    不是对所有峰的拟合校正。保留用户导出面积，不替换、不归一化成质量含量。
+
+13. 两个算法修正采用独立合成真值：两个窄高斯峰（中心相差 0.02 min，σ=0.003 min）
+    已有独立局部极大值，固定 0.03 min 距离会误删一个，因此默认去掉该额外过滤，
+    显著度门槛不变；显式用户间距仍有效。宽高斯峰的侧翼背景必须在完整检测峰外，
+    否则近峰顶窗口会把分析物本身作为背景扣除。数值为测试构造与经验设置，不是
+    在五份真实文件上拟合的阈值。仍不做共洗脱组分解卷积。
+
+14. [NIST SP 811, chapter 5, units outside SI](https://www.nist.gov/pml/special-publication-811/nist-guide-si-chapter-5-units-outside-si)，
+    用于时间单位换算：1 min=60 s；扫描求和与积分的关系另依实际采样间隔。
+    本数据间隔 0.2 s，故未乘步长的扫描强度和约为 counts·min 面积的 300 倍；
+    这与秒/分钟的 60 倍不是同一个量。

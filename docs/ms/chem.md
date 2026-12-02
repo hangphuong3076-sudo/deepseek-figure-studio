@@ -154,18 +154,19 @@ Uniqueness is only relative to supplied bounds/adducts, never proof of a structu
 
 ### User libraries (`library`)
 
-`load_msp(text)`, `load_massbank(text)`, `load_jcamp(text)` return
-`{schema,format,records,summary}`; each record contains
-`id,name,formula,mw,exact_mass,cas,ri,peaks,metadata`. Original metadata retains
+`load_msp(text, strict=False)`, `load_massbank(text, strict=False)`,
+`load_jcamp(text, strict=False)` return
+`{schema,format,records,diagnostics,summary}`; each record contains
+`id,name,formula,mw,exact_mass,cas,ri,rt_min,peaks,metadata`. Original metadata retains
 licence, source conditions and derivatization notes. MassBank CH$FORMULA can
 describe a parent while peaks describe a derivative: do not silently assign it
 to a molecular ion. No licensed NIST/Wiley library is supplied.
 
-`load(source=None,data_dir=None,*,path=None,text=None,format=None)` accepts
+`load(source=None,data_dir=None,*,path=None,text=None,format=None,strict=False)` accepts
 one explicit path or text, auto-detects msp/massbank/jcamp unless format is
 given, and caches under `<data_dir>/ms_library_cache/<sha256>.json`.
 SHA-256 hashes original source bytes. Cache reuse checks parser schema and
-format; returned data adds `sha256,cache_hit`. Byte input must be UTF-8/BOM;
+format and strictness; returned data adds `sha256,cache_hit`. Byte input must be UTF-8/BOM;
 convert legacy encodings explicitly first. A positional `Path` is a file;
 a positional string is text. `load_cached(data_dir,sha256)` loads by cache ID.
 
@@ -177,9 +178,20 @@ JCAMP: discrete MS AFFN/PAC `(XY..XY)`, factors and LINK children; compressed
 ASDF, continuous spectra and NTUPLES are explicitly rejected. See references
 for the exact supported format subset.
 
+解析器 `ms-library/2` 默认宽容处理可选 MW、EXACTMASS、RI、RT：空值、负值
+（包括未知值 −1）、非纯数值均置为 null，原文保留在 metadata；
+`diagnostics.optional_numeric_invalid` 按规范字段名计数，summary.counts 和 warnings
+同步报告。缺名、缺峰、声明峰数不符、坏峰行只跳过当前记录；
+`records_seen/records_skipped/skip_reasons/skip_examples` 提供完整计数和前五个例子。
+没有任何可用谱图时仍抛出含诊断的 ValueError。`strict=True` 对无效数值或坏记录立即
+报错，不能借宽容模式缓存绕过；旧 schema 要求重新加载。JCAMP 不支持的压缩/连续
+记录遵循同一跳过/严格报错策略，不会部分解释其数据。
+
 ```python
 match(query_peaks, library, top=5, mode="identity",
-      ri=None, ri_tol=None, ion_tol_da=0.5)
+      ri=None, ri_tol=None, ion_tol_da=0.5,
+      prefilter_k=200, exhaustive=False)
+match_many(queries, library, **parameters)
 ```
 
 Input must already be centroided and background/deconvolution corrected.
@@ -207,6 +219,62 @@ record identity fields, score gap and status:
 otherwise `"supported by RI"` if RI within tolerance, else `"tentative"`.
 `status_label` supplies Chinese display text. Status thresholds and gap<.05
 ambiguity cutoff are **empirical**; no status is “identified”.
+
+默认 `ion_tol_da≤0.5` 且可用记录多于 K 时，按名义质量箱构建预先加权、按行归一化
+的 CSR 矩阵，稀疏矩阵乘向量得到全库前向点积分数。先应用 RI 过滤/惩罚，再选
+`max(top,prefilter_k)` 条，逐条使用原来的精确质量容差、复合/反向/邻峰比值公式。
+K=200 是 **经验默认值**。`ion_tol_da>0.5` 或 `exhaustive=True` 使用全库精算。
+名义预筛不更改最终精算的 Da 容差，但复合项与前向点积不同，**有限 K 不具有所有
+输入的全局排名保证**；需保证时明确指定 exhaustive。`prefilter_used`、
+`scored_candidates`、`index_cache_hit` 和限制警告随 summary 返回；歧义的分差只基于
+已精算候选，不应解释为全库后验概率。
+
+矩阵缓存为 `<data_dir>/ms_library_cache/<library_sha256>.<parameter_hash>.npz`，
+键包括解析器、索引版本、指数和记录数；原始库内容变化或权重/索引版本变化会失效。
+同一已加载库在内存复用峰数组和索引，按 SHA 加载 JSON 也按文件修改时间/大小复用。
+加载后的 records 视为只读；修改谱图应重新 load，不能保留旧 SHA 后原位修改。
+
+`POST /api/ms/chem/library/match-batch` 接受
+`{"library_sha256":"<sha>","centroided":true,"queries":[[[43,100],[57,50]],[[43,90],[57,40]]],"top":5}`，
+可选参数与 match 相同，整个批次使用同一套参数。返回 `{results:[match结果,...],summary}`；
+每项保留自己的候选、歧义、完整有效参数和计时。`chem/validate` 支持
+`operation:"library/match-batch"` 的输入预检。
+
+### 二期谱库实测（2026-12-02，仅汇总数值）
+
+MS-DIAL 外部 EI 库 28,220/28,220 条载入，跳过 0；总计 1,697,515 个有效峰。
+EXACTMASS 空值 1,222、非数值 110，共 1,332 个 null；RI 的负哨兵 102 个；
+RT 的负哨兵 23,090 个。原始元数据均保留，不能把未知量补成零。
+
+500 条随机合成库在三份查询、identity/similarity 两模式下前五名与穷举一致，
+另测零重叠时的名称排序。真实库等间距抽取 2,000 条，20 份等间距选择的实际
+参考 RT 提谱查询（覆盖五份运行）前五名 20/20 与穷举一致；可选真实测试另用
+单运行 20 份检测峰谱验证。**这些是样本召回验证，不是有限 K 的普遍排名证明**。
+
+Ryzen 9 9950X3D、Windows、同一 Python 环境，28,220 条全库，K=200，top=5，
+使用 71 份真实查询：批量路由在新进程复用磁盘索引需 2.818 s（包含 JSON 库读取与
+索引加载），同进程复用需 1.447 s，结果 JSON 序列化约 0.002 s。热查询中位数
+0.01757 s、P95 0.02287 s，但一次暂停达到 0.16835 s；冷进程首条含索引初始化
+0.922 s。因此批次低于 10 s，典型单条低于 0.1 s，**所有单条均低于 0.1 s 的
+硬上限未达成**。缓存读入和查询分开计时，未隐藏初始化或尾延迟。
+
+481 份参考 RT 谱均成功提取。峰检测/积分使用 GC-MS 文档默认值；提谱另明确设
+`spectrum_bin_da=1.0`，依据已验证采集质量偏离整数≤0.2 Da 的名义质谱精度，
+避免默认 0.1 Da 网格把同一名义离子拆成多箱。其余提谱参数为默认五扫描平均和
+峰外侧翼背景，库容差 0.5 Da，无 RI 约束。不是逐文件调参。
+
+保守名称规范化仅做大小写/标点、去分号后的仪器说明、根名与逗号后取代基换序，
+不外查同义词、不删除化学位点或推断异构体。名称一致：top-1 **6/481（1.25%）**、
+top-5 **7/481（1.46%）**。其中含明确 TMS 衍生物候选，排除此类名称混淆后为
+**5/481（1.04%）** 与 **6/481（1.25%）**；同名且同分子式为 0/481。
+名称可在未明确衍生化的库中直接规范化找到的参考只有 27/481，属于保守的字面
+覆盖率，无法反推全部同义词覆盖率。库中同名条目的分子式也存在母体/离子/衍生物
+或错误元数据问题，不能将名称相同宣称为经谱学证实的同一化合物。
+
+更弱的检查：任意 top-1/top-5 分子式相符 **51/481、88/481**；
+MW（缺失时用 exact_mass）与用户表分子量差≤0.5 Da 为 **135/481、164/481**。
+此 0.5 Da 是经验核对窗，不等于结构相符。未提供 NIST 原始参考谱，没有定量的
+去卷积纯度或独立鉴定真值；结果仅报告检索候选与上述一致性指标。
 
 ### Isotope labelling (`labeling`)
 

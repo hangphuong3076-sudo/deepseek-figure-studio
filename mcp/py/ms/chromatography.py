@@ -11,17 +11,19 @@ from scipy.sparse.linalg import spsolve
 from scipy.stats import norm
 
 
-ENGINE_VERSION = "gcms/1.0.0"
+ENGINE_VERSION = "gcms/1.1.0"
 # 经验默认值 (empirical defaults); users must confirm the resolved parameter set.
+# No universal minimum RT separation: prominence selects resolved maxima; a
+# user-specified distance can deliberately suppress narrow neighboring peaks.
 _COMMON = dict(kind="tic", ions=[], tolerance=0.5, tolerance_unit="Da",
                smooth_window=7, smooth_order=2, baseline_method="als",
                baseline_lambda=10000000.0, baseline_p=0.001, baseline_iterations=10,
-               min_snr=5.0, min_prominence=0.0, min_distance_min=0.03,
+               min_snr=5.0, min_prominence=0.0, min_distance_min=0.0,
                boundary_fraction=0.01, noise_range_min=None,
                apex_scans=2, background_scans=3, background_gap_scans=2,
                spectrum_bin_da=0.1, centroid_confirmed=False,
                alignment_tolerance=0.1, alignment_axis="rt", ri_method="programmed",
-               max_points=2000, max_peaks=200)
+               max_points=2000, max_peaks=200, rt_tolerance_min=0.05)
 TEMPLATES = {
     "gcms-product-screen": dict(_COMMON),
     "gcms-istd-quant": dict(_COMMON, kind="eic", ions=[], tolerance=0.5),
@@ -70,7 +72,7 @@ def parameters(template, overrides):
     p["ions"] = vector(p["ions"], "ions").tolist()
     if any(x <= 0 for x in p["ions"]):
         raise ValueError("提取离子 m/z 必须大于零")
-    for k in ("tolerance", "min_snr", "min_prominence", "min_distance_min", "alignment_tolerance"):
+    for k in ("tolerance", "min_snr", "min_prominence", "min_distance_min", "alignment_tolerance", "rt_tolerance_min"):
         p[k] = number(p[k], k, 0)
     for k in ("baseline_lambda", "spectrum_bin_da"):
         p[k] = number(p[k], k, 0, strict=True)
