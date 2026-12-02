@@ -26,7 +26,7 @@ E1947 是二维色谱协议，E2077 是质谱协议；没有质量数组的二�
 | `baseline_method` | `als` | 非对称最小二乘；`none` 表示不扣基线 |
 | `baseline_lambda`, `baseline_p`, `baseline_iterations` | `10000000`, `0.001`, `10` | ALS 二阶差分惩罚、正残差权重、迭代次数 |
 | `min_snr`, `min_prominence` | `5`, `0` | 峰高与 prominence 均须达到 max(min_prominence, min_snr×σ, 浮点下限) |
-| `min_distance_min` | `0.03` | 按真实 RT 的峰顶最小间距；近峰保留较高者 |
+| `min_distance_min` | `0` | 默认不额外抑制已通过显著度门槛的局部极大值；显式设置正值时近峰保留较高者 |
 | `boundary_fraction` | `0.01` | 从峰顶向两侧搜索至 max(峰高×该比例, σ)，相邻峰不跨谷底 |
 | `noise_range_min` | `null` | 用户无峰噪声区间 `[起点,终点]`，至少 3 扫描；null 使用全曲线差分 |
 | `apex_scans` | `2` | 平均峰顶 ±2 扫描，限制在检测峰起止内 |
@@ -36,6 +36,7 @@ E1947 是二维色谱协议，E2077 是质谱协议；没有质量数组的二�
 | `alignment_axis`, `alignment_tolerance` | `rt`, `0.1` | rt 单位 min，ri 单位指数；切换 ri 必须由用户另选合适容差 |
 | `ri_method` | `programmed` | 程序升温 van den Dool–Kratz；`isothermal` 为 Kovats，须给死时间 |
 | `max_points`, `max_peaks` | `2000`, `200` | 色谱/质谱点上限与表分页大小；分别允许 4–10000、1–1000 |
+| `rt_tolerance_min` | `0.05` | 单运行参考比较的 RT 半窗，单位 min；经验默认值 |
 
 `gcms-istd-quant` 继承上述设置，仅将 `kind` 改为 `eic`；`ions:[]` 刻意留空，必须由用户选择定量离子、内标、浓度单位和实测响应因子。`gcms-ri-calibration` 继承筛查设置，仅将 `min_snr` 改为 `10`；烷烃碳数/RT 和温度模式不自动填写。未知参数名、非法窗口、NaN、负容差均拒绝。
 
@@ -46,7 +47,7 @@ SG 和 ALS 按扫描序号工作；扫描间隔不均匀时警告，但宽度与
 现有 HTTP 分发器封装成功响应为 `{"ok":true,"result":{...}}`。下文示例只列 `result`；参数错误由 HTTP 返回 4xx。每份成功结果（包括确认预览和验证）均包含：
 
 ```json
-{"summary":{"template":"gcms-product-screen","parameters":{"kind":"tic","request":{"sha256":"<64位小写摘要>"}},"engine_version":"gcms/1.0.0","counts":{"scans":2001},"warnings":[],"defaults_basis":"所有工作流阈值、窗口、容差与图表上限均为经验默认值 (empirical defaults)，需用户确认","timings":{"total_s":0.02}}}
+{"summary":{"template":"gcms-product-screen","parameters":{"kind":"tic","request":{"sha256":"<64位小写摘要>"}},"engine_version":"gcms/1.1.0","counts":{"scans":2001},"warnings":[],"defaults_basis":"所有工作流阈值、窗口、容差与图表上限均为经验默认值 (empirical defaults)，需用户确认","timings":{"total_s":0.02}}}
 ```
 
 `summary.parameters` 实际返回表中全部解析参数，并在 `request` 中保留本次路由的输入（标样、校准值、样本清单等），使一次批次只有一套参数；不是仅返回示例中的 kind。`total_s` 包括路由内加载和计算，不包括 HTTP 传输和 JSON 序列化。`warnings` 同步到 summary；每峰的局部警告保留在峰记录里。
@@ -59,7 +60,7 @@ SG 和 ALS 按扫描序号工作；扫描间隔不均匀时警告，但宽度与
 
 返回 `{"valid":true,"errors":[],"warnings":[],"scan_count":2001,"point_count":6003,"mass_range":[43,91],"rt_range_min":[0,10],"polarities":[1],"centroided":true,"units":{"rt":"min","mass":"m/z"},"requires_confirmation":true,"summary":{...}}`。
 
-检查时间递增、扫描数、MS1、质量范围、空扫描、极性、轮廓/质心状态、平滑窗口和 EIC 离子。`operation` 可取 chromatogram/peaks/spectrum/ri/quant/series；spectrum 要求质心状态确认；ri 需 `alkanes` 和等温时的 `dead_time_min`；quant 需下文 `quantification` 的模式与关键字段；series 的 RI 预检可用当前样本的 `alkanes`，实际执行逐样本校验。缓存缺失返回 404，结构问题明确报错，不伪造 valid。
+检查时间递增、扫描数、MS1、质量范围、空扫描、极性、轮廓/质心状态、平滑窗口和 EIC 离子。`operation` 可取 chromatogram/peaks/spectrum/ri/quant/series/compare-reference；spectrum 要求质心状态确认；ri 需 `alkanes` 和等温时的 `dead_time_min`；quant 需下文 `quantification` 的模式与关键字段；series 的 RI 预检可用当前样本的 `alkanes`，实际执行逐样本校验。缓存缺失返回 404，结构问题明确报错，不伪造 valid。
 
 预检不做滤波、峰检测或模型拟合；只读已有缓存和数组元数据/范围（首次缓存加载仍执行共享 store 的完整数组验证与排序，非字面零 CPU）。它无法从当前缓存恢复柱相、温度程序及导入时的全部元数据警告，UI 必须同时展示原 `dataset.acquisition`/`dataset.warnings`。
 
@@ -93,13 +94,35 @@ SG 和 ALS 按扫描序号工作；扫描间隔不均匀时警告，但宽度与
 {"sha256":"<sha>","confirmed":true,"peak_id":0,"parameters":{"apex_scans":2,"background_scans":3,"background_gap_scans":2,"spectrum_bin_da":0.1}}
 ```
 
-或给 `rt_min:3.0`，与 `peak_id` 二选一。峰模式按相同参数重新检测取得峰起止，再平均峰顶 ±n 扫描；RT 模式选最近实测扫描，并将其 ±n 范围作为前景边界。背景来自前景/峰起止外的侧翼窗口。RT 超出采集范围、没有任何背景或质心状态未确认时拒绝；一侧背景可用时允许仅用该侧，返回实际下标供复核。
+或给 `rt_min:3.0`，与 `peak_id` 二选一。峰模式按相同参数重新检测取得峰起止，再平均峰顶 ±n 扫描；RT 模式选最近实测扫描，在同参数检出峰中找到包含该扫描的峰，使用其完整起止取得峰外背景。没有包含峰时使用局部窗口并明确警告可能扣除宽峰信号。`background_boundary_indices` 报告实际边界；RT 超出采集范围、没有任何背景或质心状态未确认时拒绝；一侧背景可用时允许仅用该侧，返回实际下标供复核。
 
 ```json
 {"rt_min":3.0,"apex_index":600,"query_peaks":[[43.0,100.0],[57.0,50.0]],"centroided":true,"foreground_indices":[598,599,600,601,602],"background_indices":[543,544,545,655,656,657],"negative_bins_clipped":2,"omitted_points":0,"warnings":["质谱为扫描均值减侧翼背景均值，负值截为零；共洗脱组分未解卷积"],"summary":{...}}
 ```
 
 `query_peaks` 的形状严格为 **`list[[m/z:number, intensity:number], ...]`**，按 m/z 升序，只含正净强度，可直接传给 codex-3 计划的 `library.match(query_peaks=result["query_peaks"], ...)`。前景和背景均按实际扫描数取平均，每扫描未出现的箱算零。超过 max_points 时仅保留最强离子并重新按 m/z 排序，`omitted_points` 报告截断；匹配调用方应检查该字段。返回质心状态来自缓存或用户 `centroid_confirmed:true` 的明确确认，不意味着本模块进行了质心化。
+
+### gcms/compare-reference
+
+```json
+{"sha256":"<sha>","confirmed":true,"reference_peaks":[{"rt_min":3.02,"area":1200,"height":100,"name":"用户导出候选"}],"parameters":{"rt_tolerance_min":0.05}}
+```
+
+使用同一 TIC 检测/积分流程，全量峰参与比较，不受 max_peaks 分页限制。容差内先
+最大化一对一匹配数量，再最小化总绝对 ΔRT；同一引擎峰不能重复满足两条参考。
+返回 `matches`（每行包含 reference_index/reference/engine_peak 或 null/
+delta_rt_min/area_ratio/height_ratio/engine_candidates_within_tolerance）、
+`unmatched_reference`、`unmatched_engine`、`statistics` 和通用 summary。
+`statistics` 包括匹配率、带符号及绝对 ΔRT、面积比和峰高比分布的
+n/median/q1/q3/iqr/min/max；无有效值为 null。比值方向始终 **引擎/参考**，
+参考面积/峰高缺失或为零时相应比值为 null。不会拟合换算因子或改变参考数值。
+参考名称标为「GCMSsolution NIST 检索结果（用户导出）」；RT 相符不等于同物质。
+
+1.1.0 的两项修正有独立合成依据：去掉默认 0.03 min 距离过滤，以免删除间隔
+0.02 min、σ=0.003 min 的两个已分离局部峰；显式设置的间距仍尊重。RT 提谱改用
+完整检测峰的外侧背景，避免宽峰被自己的近峰顶扫描扣除。宽高斯峰合成回归中，
+原局部窗口净强度小于 40，峰外背景后大于 980（真值 1000，含五扫描平均）。
+没有调整 SG、ALS、显著度或边界比例以追随 GCMSsolution；未实现共洗脱解卷积。
 
 ### gcms/ri
 
@@ -148,6 +171,54 @@ SG 和 ALS 按扫描序号工作；扫描间隔不均匀时警告，但宽度与
 一批一个请求、一个 summary、一套参数，逐样本处理后输出一张对齐表。按输入样本顺序建立固定参考：同一样本先处理大面积峰，与容差内最近可用参考配对，每组每样本至多一个峰，不允许 RT 逐样本漂移链式扩大容差。多个可用组时在 `ambiguities` 记录，避免把相近 RT 等同于同物质。absent/null 表示未检出，不表示浓度为零或物质不存在。
 
 可设 `alignment_axis:ri`，由用户明确提供指数容差（例如 5）及每个 run 的 `alkanes` 和等温时 `dead_time_min`；RI 未被标样覆盖时拒绝该批，不退回 RT。RT 不提供非线性漂移校正。`max_peaks` 与 offset 用于对齐行分页，所有样本仍使用全量检测峰计算。
+
+## 二期真实数据评估（2026-12-02，仅汇总数值）
+
+直接用 openpyxl 读取原始导出表，独立于产品导入器；标注版另行核对，RT、面积、
+峰高均一致，但名称、分子式和分子量有少量人工修改，因此本次以原始导出的 NIST
+候选字段为比较基准。每份缓存 8100 扫描、间隔 0.2 s。使用上表默认 TIC 参数，
+RT 比较容差 0.05 min。无跨运行对齐或组分汇总。
+
+| 运行温度 / °C | 参考峰 | 引擎峰 | 匹配 | 匹配率 | 未匹配参考 / 引擎 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 260 | 98 | 146 | 87 | 88.78% | 11 / 59 |
+| 280 | 91 | 156 | 87 | 95.60% | 4 / 69 |
+| 300 | 89 | 158 | 80 | 89.89% | 9 / 78 |
+| 320 | 100 | 167 | 94 | 94.00% | 6 / 73 |
+| 340 | 103 | 166 | 97 | 94.17% | 6 / 69 |
+
+合计 445/481（92.52%）。匹配 ΔRT 中位数 −0.000333 min，q1/q3
+−0.001333/0.000667 min，IQR 0.002000 min，范围 −0.019667 至 0.048667 min。
+36 条未匹配参考中，22 条在 RT 容差内与别的参考竞争同一引擎峰，14 条落在已积分
+区间但无足够近的独立峰顶；这支持共洗脱/肩峰未分离的解释，不等于其组分已经
+确定。额外引擎峰不自动当作假阳性，因为参考导出表不是完整真值。去掉距离过滤
+并未改变这五份数据的计数，剩余限制不能靠调小间距修复。
+
+| 运行温度 / °C | 面积比中位数 [q1,q3] | 峰高比中位数 [q1,q3] |
+| --- | --- | --- |
+| 260 | 0.019385 [0.015132,0.029004] | 1.05577 [0.95860,1.21917] |
+| 280 | 0.018787 [0.016303,0.026578] | 1.05867 [0.99794,1.23345] |
+| 300 | 0.018154 [0.016186,0.024597] | 1.02649 [0.99420,1.14048] |
+| 320 | 0.026999 [0.020813,0.038567] | 1.25443 [1.14744,1.49255] |
+| 340 | 0.024858 [0.020949,0.031378] | 1.18017 [1.10361,1.39206] |
+
+比值均为引擎/参考，面积分母为用户原值，尚未作单位换算。汇总面积比中位数
+0.021707，IQR 0.013817；峰高比中位数 1.12229，IQR 0.27310。参考面积/引擎
+counts·min 面积中位数 46.068，q1/q3=32.024/57.439，并非恒定比例。
+峰高相差不超过 10% 的 174 对仅用于诊断，其该比值中位数 56.293，
+q1/q3=50.855/61.472。结合峰高近同量级和参考有效峰宽，数据支持参考面积以秒
+而引擎以分钟积分，即时间单位因子 60；不支持未乘步长的扫描和因子 300，也不
+支持因子 1。**这是数据推断，不是已解码的厂商处理元数据**。即使换算为秒，
+引擎/参考面积中位数仍为 1.3024，说明 ALS 基线、边界和重叠分割差异显著，
+不能用一个拟合比例掩盖。未改变基线模型以逼近厂商结果；面积 % 不代表质量 %
+或浓度。
+
+8100 扫描缓存的路由计算中位数范围：chromatogram 0.0644–0.0727 s，peaks
+0.0709–0.0746 s，spectrum（RT，含检测峰边界）0.0636–0.0776 s；每路由重复
+3 次，含缓存查找与验证，不含 HTTP/JSON。共享 store 已有四项 LRU，首次加载约
+0.083–0.103 s，重复约 0.0001 s，不是重复调用瓶颈，因此未请求修改 store.py。
+这些数值是共享 Windows 主机测量，不是实时延迟承诺。谱库召回/速度另见
+[chem.md](chem.md)。完整逐峰匹配、双向未匹配清单和谱图只保存在任务指定外部目录。
 
 ## 二期 UI 接入
 

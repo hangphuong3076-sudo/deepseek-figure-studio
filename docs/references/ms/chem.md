@@ -253,3 +253,34 @@ Natural isotope source variation, mass convention, fragmentation and response
 calibration are systematic/model uncertainties; residuals measure model-data
 disagreement and are not statistical confidence intervals. Noise confidence
 intervals are not calculated in this phase.
+
+## Phase 2: lenient import and sparse prefilter (2026-12-02)
+
+11. [SciPy CSR dot documentation](https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.csr_matrix.dot.html),
+    opened directly. Excerpt: “Ordinary dot product.” The cached CSR rows contain
+    nominal-mass weights m/z³ I^0.6 with row L2 normalization; matrix-vector dot
+    squared supplies the candidate prefilter. It does not change the published
+    weight exponents or the exact score conventions in item 9. Rounding to nominal
+    bins and K=200 are **经验默认值**, not Stein–Scott guarantees. Because the
+    composite includes a separate neighbor term, finite-K rank recall is an
+    empirical property tested against exhaustive scoring, not a theorem.
+
+12. [MS-DIAL MSP spectral kit v1, Zenodo 10951913](https://zenodo.org/records/10951913),
+    Tsugawa (2024-04-10), DOI 10.5281/zenodo.10951913, opened directly. File listing
+    excerpt: “GCMS DB-Public-KovatsRI-VS3.msp”; MD5
+    `34c20f2d8fbfb21c53b44e7ebab6b1ad`, 23.1 MB. The supplied local file has
+    23,075,883 bytes and SHA-256
+    `a1035f8d6c4e717e5fe086f11baadb5f5d44bec3d98d68c7415a1295ae304a70`.
+    Used only from the specified external temporary-library path, never bundled.
+    The record is CC-BY-4.0; individual metadata licences must still be checked
+    (including CC BY-SA). Derivative spectra and parent/ion formula metadata
+    prevent treating name or formula agreement as chemical validation.
+
+13. [MassBank record format](https://github.com/MassBank/MassBank-documentation/blob/dev/MassBankRecordFormat.md)
+    was opened again to verify field context. Existing MSP/MassBank/JCAMP format
+    sources above define structure, not our recovery policy. Empty, negative or
+    nonnumeric optional metadata becoming null, per-record skipping, five error
+    examples and strict=True are this project's explicit import policy.
+    Raw values are preserved. The observed real-library failure counts and
+    speed/recall measurements are evaluations, not external standards; see
+    [chem.md](../../ms/chem.md). No missing mass/RI was inferred or repaired.

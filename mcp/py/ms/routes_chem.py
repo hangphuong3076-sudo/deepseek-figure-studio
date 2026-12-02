@@ -102,7 +102,7 @@ def search_route(body, ctx):
 @route("chem/library/load")
 def library_load_route(body, ctx):
     loaded = library.load(data_dir=ctx["data_dir"], path=body.get("path"),
-        text=body.get("text"), format=body.get("format"))
+        text=body.get("text"), format=body.get("format"), strict=body.get("strict", False))
     # The full in-memory library is available to Python; HTTP keeps peak arrays in its cache.
     return {"sha256": loaded["sha256"], "format": loaded["format"], "cache_hit": loaded["cache_hit"],
             "record_count": len(loaded["records"]),
@@ -115,10 +115,22 @@ def library_match_route(body, ctx):
     query = _spectrum(body, ctx, "query_peaks")
     loaded = library.load_cached(ctx["data_dir"], _required(body, "library_sha256"))
     result = library.match(query, loaded, top=body.get("top", 5), mode=body.get("mode", "identity"),
-        ri=body.get("ri"), ri_tol=body.get("ri_tol"), ion_tol_da=body.get("ion_tol_da", 0.5))
+        ri=body.get("ri"), ri_tol=body.get("ri_tol"), ion_tol_da=body.get("ion_tol_da", 0.5),
+        prefilter_k=body.get("prefilter_k", 200), exhaustive=body.get("exhaustive", False))
     result["summary"]["parameters"].update({"centroided": True, "sha256": body.get("sha256"),
         "scan_index": body.get("scan_index"), "ionization": body.get("ionization")})
     return result
+
+
+@route("chem/library/match-batch")
+def library_match_batch_route(body, ctx):
+    if body.get("centroided") is not True:
+        raise ValueError("批量谱库查询须显式确认 centroided=true")
+    loaded = library.load_cached(ctx["data_dir"], _required(body, "library_sha256"))
+    return library.match_many(_required(body, "queries"), loaded, top=body.get("top", 5),
+        mode=body.get("mode", "identity"), ri=body.get("ri"), ri_tol=body.get("ri_tol"),
+        ion_tol_da=body.get("ion_tol_da", 0.5), prefilter_k=body.get("prefilter_k", 200),
+        exhaustive=body.get("exhaustive", False))
 
 
 @route("chem/labeling/correct")
@@ -140,10 +152,25 @@ def validate_route(body, ctx):
     errors, warnings = [], []
     operation = body.get("operation")
     operations = {"formula/parse", "mass", "isotope-pattern", "formula-search", "library/load",
-                  "library/match", "labeling/correct", "labeling/gas"}
+                  "library/match", "library/match-batch", "labeling/correct", "labeling/gas"}
     if operation not in operations:
         errors.append("operation 必须是已支持的 chem 接口后缀")
     try:
+        if operation == "library/match-batch":
+            _required(body, "library_sha256")
+            if body.get("centroided") is not True:
+                errors.append("批量谱库查询须显式确认 centroided=true")
+            queries = _required(body, "queries")
+            if not isinstance(queries, list) or not queries:
+                raise ValueError("queries 必须是非空质谱数组")
+            for query in queries:
+                chem.peak_array(query)
+            chem.finite(body.get("ion_tol_da", 0.5), "ion_tol_da", nonnegative=True)
+            chem.integer(body.get("prefilter_k", 200), "prefilter_k", 1)
+            if body.get("mode", "identity") not in ("identity", "similarity"):
+                errors.append("mode 必须为 identity 或 similarity")
+            if (body.get("ri") is None) != (body.get("ri_tol") is None):
+                errors.append("ri 和 ri_tol 需要同时提供")
         if body.get("mass_range") is not None:
             bounds = body["mass_range"]
             if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:

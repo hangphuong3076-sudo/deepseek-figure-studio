@@ -84,7 +84,7 @@ def _page(rows, body, limit):
 def validate(body, ctx, p):
     scans = store.load(ctx["data_dir"], body["sha256"])
     operation = body.get("operation", "peaks")
-    if operation not in ("chromatogram", "peaks", "spectrum", "ri", "quant", "series"):
+    if operation not in ("chromatogram", "peaks", "spectrum", "ri", "quant", "series", "compare-reference"):
         raise ValueError("未知预检目标 operation")
     check = gc.validate(scans, p, require_centroid=operation == "spectrum")
     if operation == "ri" or (operation == "series" and p["alignment_axis"] == "ri"):
@@ -160,6 +160,16 @@ def spectrum(body, ctx, p):
             raise ValueError("指定 RT 超出采集范围")
         apex = int(np.argmin(np.abs(scans["rt_min"]-rt)))
         start, end = max(0, apex-p["apex_scans"]), min(len(scans["rt_min"])-1, apex+p["apex_scans"])
+        # Use the same detected peak boundaries as peak_id: local apex windows
+        # subtract the analyte itself when a peak spans more than a few scans.
+        found = _process(scans, p)
+        containing = [peak for peak in found["peaks"] if peak["start_index"] <= apex <= peak["end_index"]]
+        if containing:
+            peak = min(containing, key=lambda row: abs(row["apex_index"]-apex))
+            start, end = peak["start_index"], peak["end_index"]
+            warnings += peak["warnings"]
+        else:
+            warnings.append("指定 RT 未落入检出峰，使用局部侧翼背景；可能扣除宽峰信号，请核对")
     out = gc.peak_spectrum(scans, apex=apex, start=start, end=end, apex_scans=p["apex_scans"],
                            background_scans=p["background_scans"], background_gap_scans=p["background_gap_scans"],
                            bin_da=p["spectrum_bin_da"], centroid_confirmed=p["centroid_confirmed"])
@@ -169,10 +179,25 @@ def spectrum(body, ctx, p):
         out["query_peaks"] = sorted(sorted(out["query_peaks"], key=lambda row: row[1], reverse=True)[:p["max_points"]])
         warnings.append("质谱点数超出图表上限，仅保留最强离子；库匹配前请核对截断影响")
     out.update({"rt_min": float(scans["rt_min"][apex]), "apex_index": apex,
+                "background_boundary_indices": [start, end],
                 "omitted_points": total-len(out["query_peaks"]),
                 "_counts": {"spectrum_points": total, "returned_points": len(out["query_peaks"])}})
     out["warnings"] = warnings+out["warnings"]
     return out
+
+
+@_endpoint("compare-reference")
+def compare_reference(body, ctx, p):
+    from .gcms_reference import compare
+    scans, warnings = _load(body, ctx, p)
+    processed = _process(scans, p)
+    result = compare(processed["peaks"], body["reference_peaks"], p["rt_tolerance_min"])
+    result["_counts"] = result["summary"]["counts"]
+    result["warnings"] = warnings + processed["warnings"] + result["warnings"]
+    result["area_unit"] = "输入强度×min"
+    result["ratio_direction"] = "engine/reference"
+    result["assignment"] = result["summary"]["parameters"]["assignment"]
+    return result
 
 
 @_endpoint("ri")
