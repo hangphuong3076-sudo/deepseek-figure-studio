@@ -50,6 +50,9 @@
 .ms-workbench [data-testid=ms-peaks] th:nth-child(5) { width: 155px; }
 .ms-workbench [data-testid=ms-peaks] th:nth-child(6) { width: 110px; }
 .ms-workbench [data-testid=ms-peaks] th:last-child { width: 200px; }
+.ms-workbench [data-testid=ms-reviewed-table] table { min-width: 1100px; table-layout: fixed; }
+.ms-workbench [data-testid=ms-reviewed-table] input:not([type=checkbox]), .ms-workbench [data-testid=ms-reviewed-table] select { box-sizing: border-box; width: 100%; }
+.ms-workbench [data-testid=ms-reviewed-table] th:last-child { width: 240px; }
 .ms-workbench .ms-duplicate { color: #6f4200; background: #fff0cb; }
 .ms-workbench [data-testid=ms-composition-status] { padding: 9px; background: var(--panel, #edf4fa); border: 1px solid var(--border, #b7cbdd); border-radius: 5px; }
 @media (max-width: 900px) { .ms-linked { grid-template-columns: 1fr; } }
