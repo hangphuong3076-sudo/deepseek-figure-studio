@@ -1152,6 +1152,7 @@
         } catch (e) { /* selection is cosmetic */ }
         if (cb) cb(null, { template_id: templateId, element_ids: ids,
           source_info: commitProv, warnings: buildResult.warnings || [] });
+        if (global.MsWorkbench) setTimeout(function () { global.MsWorkbench.offer(commitProv); }, 0);
         return true;
       }
       return handle;
@@ -1604,6 +1605,7 @@
       var blocks = instrumentTables(result);
       var flow = makeInstrumentFlow(
         result.dataset, result.detection || [detection], blocks, result.elements, result.drift);
+      if (global.MsWorkbench) global.MsWorkbench.attach(flow, result.dataset);
       if (!flow.recommendations.length) {
         throw new Error('该技术没有可用的图表模板');
       }

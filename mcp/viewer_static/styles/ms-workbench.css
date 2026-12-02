@@ -1,0 +1,31 @@
+.ui-modal.ms-modal { width: min(1280px, calc(100vw - 28px)); max-width: none; }
+.ms-modal .ui-modal-body { overflow: auto; min-height: 0; scroll-padding-top: 52px; }
+.ms-section, .ms-plot { scroll-margin-top: 52px; }
+.ms-workbench { color: var(--text, #273444); font-size: 13px; }
+.ms-workbench h3 { margin: 0 0 10px; font-size: 15px; }
+.ms-workbench p { margin: 8px 0; line-height: 1.6; }
+.ms-section { margin: 16px 0; padding: 14px; border: 1px solid var(--border, #cbd5df); border-radius: 8px; }
+.ms-overview { padding: 8px 4px; }
+.ms-status { position: sticky; top: 0; z-index: 2; padding: 9px 12px; background: var(--panel, #edf4fa); color: var(--text, #273444); border: 1px solid var(--border, #b7cbdd); border-radius: 5px; }
+.ms-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.ms-field { display: inline-flex; flex-direction: column; gap: 4px; margin: 4px 8px 6px 0; min-width: 0; vertical-align: bottom; }
+.ms-field span { font-size: 12px; }
+.ms-field input:not([type=checkbox]), .ms-field select { box-sizing: border-box; width: 100%; min-width: 95px; max-width: 300px; padding: 5px; }
+.ms-workbench button { padding: 6px 10px; margin: 4px; cursor: pointer; }
+.ms-workbench button:disabled { cursor: default; opacity: .55; }
+.ms-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 6px 10px; }
+.ms-params .ms-field { margin-right: 0; }
+.ms-params input[type=checkbox] { align-self: start; }
+.ms-workbench [data-testid=ms-validation] { white-space: pre-wrap; line-height: 1.6; margin: 8px 0; }
+.ms-linked { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ms-plot { min-width: 0; border: 1px solid var(--border, #ccd6df); border-radius: 5px; background: var(--panel, #fff); }
+.ms-plot svg { display: block; width: 100%; height: auto; }
+.ms-interactive svg { touch-action: none; cursor: crosshair; }
+.ms-table-scroll { overflow-x: auto; max-height: 350px; }
+.ms-workbench table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.ms-workbench th, .ms-workbench td { border-bottom: 1px solid var(--border, #d5dde5); padding: 7px; text-align: left; white-space: nowrap; }
+.ms-workbench th { position: sticky; top: 0; background: var(--panel, #f1f5f9); }
+.ms-workbench tr[aria-selected=true] { background: #dcebf8; color: #173e62; }
+.ms-workbench pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 250px; overflow: auto; }
+.ms-workbench details { margin: 6px 0; }
+@media (max-width: 900px) { .ms-linked { grid-template-columns: 1fr; } }
