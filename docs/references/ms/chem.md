@@ -284,3 +284,25 @@ intervals are not calculated in this phase.
     Raw values are preserved. The observed real-library failure counts and
     speed/recall measurements are evaluations, not external standards; see
     [chem.md](../../ms/chem.md). No missing mass/RI was inferred or repaired.
+
+## Polish 2: duplicate provenance (2026-12-02)
+
+14. Duplicate grouping is a product equivalence rule, not a chemical identity
+    standard: Unicode NFKC + casefold + whitespace normalization of the complete
+    name and an identical canonical numeric peak list. No synonym resolution,
+    isomer merging, relative-intensity rescaling or experimental-spectrum merging
+    is performed. The SHA-256 of that key labels a group; all original record IDs
+    and metadata remain in the SHA-addressed cache. The record endpoint returns
+    that cached record unchanged; MassBank/MSP metadata provenance remains items
+    6/7/12 above. Group members may have different RI or licenses, so eligibility
+    and scores are still computed per record and the best eligible score wins.
+    Retrieval of one record does not imply a license for its whole group.
+
+15. Distinct ambiguity uses the same existing empirical 0.05 gap but compares
+    distinct exact-name-plus-spectrum groups. It is not uniqueness of a compound.
+    Raw record gap/count fields are retained, alongside distinct group fields.
+    Top-K candidate selection counts groups when grouping is enabled; finite-K
+    forward scoring still cannot guarantee composite ranking. Old-input sampled
+    recall and new-default sampled recall must be reported separately. Neither
+    agrees-with-GCMSsolution names/formulas/MW nor a mirror resemblance is an
+    independent chemical identification benchmark.

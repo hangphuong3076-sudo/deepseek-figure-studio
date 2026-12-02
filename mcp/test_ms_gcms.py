@@ -105,6 +105,79 @@ def agilent_bytes():
 
 
 class ChromatographyTests(unittest.TestCase):
+    def test_query_modes_dense_nominal_vs_hrms_and_residual_floor(self):
+        rt = np.arange(11, dtype=float)
+        masses = np.arange(40, 101, dtype=float)
+        matrix = np.full((11, len(masses)), 10.0)
+        matrix[4:7, [3, 17, 54, 60]] += [1000, 500, 0.9, 1.0]
+        scans = scans_from_matrix(rt, matrix, masses)
+        # Sub-unit scan offsets split one ion under the historical .1 Da grid.
+        scans['mz'] += np.repeat(np.resize([-.15, 0, .15], 11), len(masses))
+        kw = dict(apex=5, start=4, end=6, apex_scans=1, background_scans=2,
+                  background_gap_scans=0, centroid_confirmed=False)
+        auto = gc.peak_spectrum(scans, bin_da=None, **kw)
+        self.assertEqual(auto['query_mode_resolved'], 'nominal')
+        self.assertEqual(auto['query_peaks'], [[43, 1000], [57, 500], [100, 1]])
+        self.assertEqual(auto['noise_threshold']['removed_positive_bins'], 1)
+        explicit = gc.peak_spectrum(scans, bin_da=.1, query_mode='nominal', **kw)
+        self.assertEqual(explicit['spectrum_bin_da'], .1)
+        self.assertEqual(explicit['spectrum_bin_source'], 'explicit')
+        self.assertEqual(explicit['query_mode_resolved'], 'exact')
+        off = gc.peak_spectrum(scans, bin_da=None, min_relative_intensity=0, **kw)
+        self.assertEqual(len(off['query_peaks']), 4)
+        self.assertAlmostEqual(sum(y for _, y in off['query_peaks']), 1501.9)
+        # A dense profile or multiple exact centroids in one nominal bin must stay exact.
+        for mz in ([43.01, 43.09, 44.01], [43.3, 44.3, 45.3], [43, 57, 94]):
+            hr_matrix = np.full((11, 3), 10.0)
+            hr_matrix[4:7, 0] += 100
+            hr = scans_from_matrix(rt, hr_matrix, mz)
+            result = gc.peak_spectrum(hr, bin_da=None, **kw)
+            self.assertEqual(result['query_mode_resolved'], 'exact')
+            self.assertIsNone(result['spectrum_bin_da'])
+            self.assertEqual(result['query_peaks'][0][0], mz[0])
+            forced = gc.peak_spectrum(hr, bin_da=None, query_mode='nominal', **kw)
+            self.assertEqual(forced['query_mode_resolved'], 'nominal')
+        for patch in ({'query_mode':'wrong'}, {'spectrum_min_rel':1}, {'spectrum_min_rel':-1}):
+            with self.assertRaises(ValueError):
+                params(**patch)
+
+    def test_manual_known_area_baselines_fractional_bounds_and_overlap(self):
+        rt = np.linspace(0, 10, 2001)
+        gaussian = 100*np.exp(-.5*((rt-4)/.08)**2)
+        truth = 100*.08*math.sqrt(2*math.pi)
+        p = params(smooth_window=0, baseline_method='none')
+        for mode in ('linear', 'als', 'none'):
+            raw = gaussian + (10+rt if mode != 'none' else 0)
+            detected = gc.detect_peaks(rt, raw, p=p)
+            result = gc.integrate_peak(rt, raw, start_min=3.501, end_min=4.499,
+                                       baseline_mode=mode, p=p, detected=detected)
+            peak = result['peak']
+            self.assertAlmostEqual(peak['area']/truth, 1, delta=.01)
+            self.assertAlmostEqual(peak['height'], 100, delta=.3)
+            self.assertAlmostEqual(peak['fwhm_min'], 2*np.sqrt(2*np.log(2))*.08, delta=.001)
+            self.assertAlmostEqual(peak['tailing_usp'], 1, delta=.01)
+            self.assertEqual(peak['start_min'], 3.501)
+            self.assertEqual(result['chart']['rt'][-1], 4.499)
+            self.assertEqual(set(detected['peaks'][0]), set(peak)-{'manual','bounds_source','baseline_method'})
+            self.assertTrue(peak['manual'])
+            if mode == 'linear':
+                np.testing.assert_allclose(result['chart']['baseline'], 10+np.array(result['chart']['rt']), atol=1e-6)
+        other = 80*np.exp(-.5*((rt-4.22)/.08)**2)
+        raw = gaussian+10+rt
+        detected = gc.detect_peaks(rt, raw, p=p)
+        uncorrected = gc.integrate_peak(rt, raw, start_min=3.5, end_min=4.5,
+                                        baseline_mode='none', p=p, detected=detected)
+        self.assertAlmostEqual(uncorrected['peak']['area'], truth+14, places=6)
+        raw = gaussian+other
+        detected = gc.detect_peaks(rt, raw, p=p)
+        overlap = gc.integrate_peak(rt, raw, start_min=3, end_min=5,
+                                    baseline_mode='none', p=p, detected=detected)
+        self.assertAlmostEqual(overlap['peak']['area'], 180*.08*math.sqrt(2*math.pi), places=7)
+        self.assertTrue(any('多个' in w for w in overlap['warnings']))
+        for a,b in ((-1,4),(4,11),(4,4),(5,4),(4,4.001)):
+            with self.assertRaises(ValueError):
+                gc.integration_bounds(rt,a,b)
+
     def test_resolved_narrow_peaks_have_no_arbitrary_rt_separation_floor(self):
         rt = np.linspace(0,1,2001)
         signal = 10 + 100*np.exp(-.5*((rt-.49)/.003)**2) + 90*np.exp(-.5*((rt-.51)/.003)**2)
@@ -340,6 +413,23 @@ class RouteTests(unittest.TestCase):
         json.dumps(result, allow_nan=False, ensure_ascii=False)
         self.assertEqual(result["summary"]["engine_version"], gc.ENGINE_VERSION)
         return result
+
+    def test_manual_route_confirmation_original_and_immutable_results(self):
+        request = dict(sha256=self.sha, start_min=2.5, end_min=3.5, peak_id=0)
+        self.assertTrue(dispatch('gcms/integrate',request,self.ctx)['requires_confirmation'])
+        before = self.call('peaks')['peaks']
+        out = self.call('integrate', start_min=2.5, end_min=3.5, peak_id=0)
+        self.assertEqual(out['original'],before[0])
+        self.assertEqual(out['summary']['parameters']['baseline'],'linear')
+        self.assertEqual(out['peak']['bounds_source'],'user')
+        self.assertIsNone(self.call('integrate', start_min=2.5, end_min=3.5)['original'])
+        self.assertEqual(self.call('peaks')['peaks'], before)
+        for patch in ({'start_min':-1}, {'end_min':2.4}, {'baseline':'bad'}, {'peak_id':999}):
+            body = {**request, **patch, 'confirmed':True}
+            with self.assertRaises(ValueError):
+                dispatch('gcms/integrate', body, self.ctx)
+        self.assertFalse(self.call('validate',operation='integrate',start_min=2,end_min=2)['valid'])
+        self.assertTrue(self.call('validate',operation='integrate',start_min=2.5,end_min=3.5)['valid'])
 
     def test_confirm_validate_routes_and_chart_limits(self):
         confirm = dispatch("gcms/peaks", {"sha256": self.sha}, self.ctx)

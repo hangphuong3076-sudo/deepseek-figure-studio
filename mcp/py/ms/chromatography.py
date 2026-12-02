@@ -11,7 +11,7 @@ from scipy.sparse.linalg import spsolve
 from scipy.stats import norm
 
 
-ENGINE_VERSION = "gcms/1.1.0"
+ENGINE_VERSION = "gcms/1.2.0"
 # 经验默认值 (empirical defaults); users must confirm the resolved parameter set.
 # No universal minimum RT separation: prominence selects resolved maxima; a
 # user-specified distance can deliberately suppress narrow neighboring peaks.
@@ -21,7 +21,8 @@ _COMMON = dict(kind="tic", ions=[], tolerance=0.5, tolerance_unit="Da",
                min_snr=5.0, min_prominence=0.0, min_distance_min=0.0,
                boundary_fraction=0.01, noise_range_min=None,
                apex_scans=2, background_scans=3, background_gap_scans=2,
-               spectrum_bin_da=0.1, centroid_confirmed=False,
+               spectrum_bin_da=0.1, query_mode="auto", spectrum_min_rel=0.001,
+               centroid_confirmed=False,
                alignment_tolerance=0.1, alignment_axis="rt", ri_method="programmed",
                max_points=2000, max_peaks=200, rt_tolerance_min=0.05)
 TEMPLATES = {
@@ -67,6 +68,11 @@ def parameters(template, overrides):
     if not isinstance(overrides, dict) or set(overrides) - set(_COMMON):
         raise ValueError("GC-MS 参数必须是对象，且不能包含未知字段")
     p = {**TEMPLATES[template], **overrides}
+    if p["query_mode"] not in ("auto", "nominal", "exact"):
+        raise ValueError("query_mode 只能为 auto/nominal/exact")
+    p["spectrum_min_rel"] = number(p["spectrum_min_rel"], "spectrum_min_rel", 0)
+    if p["spectrum_min_rel"] >= 1:
+        raise ValueError("spectrum_min_rel 必须小于 1；0 表示禁用残差阈值")
     if p["kind"] not in ("tic", "bpc", "eic") or p["tolerance_unit"] not in ("Da", "ppm"):
         raise ValueError("kind 只能为 tic/bpc/eic；tolerance_unit 只能为 Da/ppm")
     p["ions"] = vector(p["ions"], "ions").tolist()
@@ -206,6 +212,28 @@ def _crossing(rt, y, apex, bound, level):
     return None
 
 
+def _peak_metrics(rt, signal, corrected, apex, left, right, sigma, peak_id, cutoff):
+    half_l = _crossing(rt, signal, apex, left, signal[apex]*0.5)
+    half_r = _crossing(rt, signal, apex, right, signal[apex]*0.5)
+    low_l = _crossing(rt, signal, apex, left, signal[apex]*0.05)
+    low_r = _crossing(rt, signal, apex, right, signal[apex]*0.05)
+    flags = []
+    if signal[left] > cutoff or signal[right] > cutoff:
+        flags.append("边界截断或邻峰重叠，面积与峰形可能有偏")
+    tailing = ((low_r-low_l)/(2*(rt[apex]-low_l))
+               if low_l is not None and low_r is not None and rt[apex] > low_l else None)
+    if tailing is None:
+        flags.append("未获得两侧 5% 峰高交点，无法计算 USP 对称因子")
+    return {"id": peak_id, "apex_index": apex, "start_index": left, "end_index": right,
+            "rt_min": float(rt[apex]), "start_min": float(rt[left]), "end_min": float(rt[right]),
+            "height": float(signal[apex]),
+            "area": float(trapezoid(corrected[left:right+1], rt[left:right+1])),
+            "fwhm_min": half_r-half_l if half_l is not None and half_r is not None else None,
+            "snr": float(signal[apex]/sigma) if sigma > 0 else None,
+            "noise_sigma": sigma, "tailing_usp": float(tailing) if tailing is not None else None,
+            "resolution_next": None, "warnings": flags}
+
+
 def detect_peaks(rt, raw, *, p):
     rt, raw = vector(rt, "rt_min"), vector(raw, "intensity")
     if len(rt) != len(raw) or len(rt) < 3 or np.any(np.diff(rt) <= 0):
@@ -238,26 +266,8 @@ def detect_peaks(rt, raw, *, p):
             left -= 1
         while right < right_limit and signal[right] > cutoff:
             right += 1
-        half_l = _crossing(rt, signal, apex, left, signal[apex]*0.5)
-        half_r = _crossing(rt, signal, apex, right, signal[apex]*0.5)
-        low_l = _crossing(rt, signal, apex, left, signal[apex]*0.05)
-        low_r = _crossing(rt, signal, apex, right, signal[apex]*0.05)
-        flags = []
-        if signal[left] > cutoff or signal[right] > cutoff:
-            flags.append("边界截断或邻峰重叠，面积与峰形可能有偏")
-        tailing = ((low_r-low_l)/(2*(rt[apex]-low_l))
-                   if low_l is not None and low_r is not None and rt[apex] > low_l else None)
-        if tailing is None:
-            flags.append("未获得两侧 5% 峰高交点，无法计算 USP 对称因子")
         # Integrate unsmoothed, signed baseline-corrected signal to avoid clipping noise bias.
-        area = float(trapezoid(corrected[left:right+1], rt[left:right+1]))
-        peaks.append({"id": len(peaks), "apex_index": apex, "start_index": left, "end_index": right,
-                      "rt_min": float(rt[apex]), "start_min": float(rt[left]), "end_min": float(rt[right]),
-                      "height": float(signal[apex]), "area": area,
-                      "fwhm_min": half_r-half_l if half_l is not None and half_r is not None else None,
-                      "snr": float(signal[apex]/sigma) if sigma > 0 else None,
-                      "noise_sigma": sigma, "tailing_usp": float(tailing) if tailing is not None else None,
-                      "resolution_next": None, "warnings": flags})
+        peaks.append(_peak_metrics(rt, signal, corrected, apex, left, right, sigma, len(peaks), cutoff))
     for a, b in zip(peaks, peaks[1:]):
         if a["fwhm_min"] and b["fwhm_min"]:
             a["resolution_next"] = 1.18*(b["rt_min"]-a["rt_min"])/(a["fwhm_min"]+b["fwhm_min"])
@@ -269,7 +279,8 @@ def detect_peaks(rt, raw, *, p):
 
 
 def peak_spectrum(scans, *, apex, start, end, apex_scans, background_scans,
-                  background_gap_scans, bin_da, centroid_confirmed):
+                  background_gap_scans, bin_da, centroid_confirmed,
+                  query_mode="auto", min_relative_intensity=0.001):
     n = len(scans["rt_min"])
     apex, start, end = (integer(x, name) for x, name in ((apex, "apex"), (start, "start"), (end, "end")))
     if not 0 <= start <= apex <= end < n:
@@ -277,7 +288,11 @@ def peak_spectrum(scans, *, apex, start, end, apex_scans, background_scans,
     apex_scans = integer(apex_scans, "apex_scans")
     background_scans = integer(background_scans, "background_scans", 1)
     background_gap_scans = integer(background_gap_scans, "background_gap_scans")
-    bin_da = number(bin_da, "spectrum_bin_da", 0, strict=True)
+    if query_mode not in ("auto", "nominal", "exact"):
+        raise ValueError("query_mode 只能为 auto/nominal/exact")
+    min_relative_intensity = number(min_relative_intensity, "spectrum_min_rel", 0)
+    if min_relative_intensity >= 1:
+        raise ValueError("spectrum_min_rel 必须小于 1")
     fg = np.arange(max(start, apex-apex_scans), min(end, apex+apex_scans)+1)
     bg = np.r_[np.arange(max(0, start-background_gap_scans-background_scans), max(0, start-background_gap_scans)),
                np.arange(min(n, end+1+background_gap_scans), min(n, end+1+background_gap_scans+background_scans))]
@@ -286,23 +301,122 @@ def peak_spectrum(scans, *, apex, start, end, apex_scans, background_scans,
     chosen = np.r_[fg, bg]
     if not centroid_confirmed and not np.all(scans["centroided"][chosen]):
         raise ValueError("峰质谱库查询需要已确认的质心数据；请先质心化或明确确认")
+    evidence = query_mode_evidence(scans, chosen)
+    resolved = ("nominal" if evidence["nominal_grid"] else "exact") if query_mode == "auto" else query_mode
+    explicit_bin = bin_da is not None
+    bin_da = number(bin_da, "spectrum_bin_da", 0, strict=True) if explicit_bin else (1.0 if resolved == "nominal" else None)
+    if explicit_bin:
+        resolved = "nominal" if bin_da == 1.0 else "exact"
     def points(indices):
         slices = [slice(*scans["offsets"][i:i+2]) for i in indices]
         return np.concatenate([scans["mz"][s] for s in slices]), np.concatenate([scans["intensity"][s] for s in slices])
     fm, fy = points(fg)
     bm, by = points(bg)
-    # Explicit fixed-width m/z grid, not nominal mass rounding or deconvolution.
-    all_bins = np.rint(np.r_[fm, bm]/bin_da)
+    # Unit bins have half-open edges [n-.5,n+.5); retain legacy round for other grids.
+    masses = np.r_[fm, bm]
+    all_bins = masses if bin_da is None else (np.floor(masses+0.5) if bin_da == 1.0 else np.rint(masses/bin_da))
     bins, inverse = np.unique(all_bins, return_inverse=True)
     foreground = np.bincount(inverse[:len(fm)], weights=fy, minlength=len(bins))/len(fg)
     background = np.bincount(inverse[len(fm):], weights=by, minlength=len(bins))/len(bg)
     net = np.maximum(foreground-background, 0)
-    keep = net > 0
-    return {"query_peaks": np.column_stack((bins[keep]*bin_da, net[keep])).tolist(),
+    threshold = float(net.max(initial=0)*min_relative_intensity)
+    positive = net > 0
+    keep = positive & (net >= threshold)
+    output_mz = bins if bin_da is None or bin_da == 1.0 else bins*bin_da
+    return {"query_peaks": np.column_stack((output_mz[keep], net[keep])).tolist(),
+            "unfiltered_query_peaks": np.column_stack((output_mz[positive], net[positive])).tolist(),
+            "query_mode_resolved": resolved, "query_mode_evidence": evidence,
+            "spectrum_bin_da": bin_da, "spectrum_bin_source": "explicit" if explicit_bin else "query_mode",
+            "noise_threshold": {"method": "relative_to_net_base_peak", "min_relative_intensity": min_relative_intensity,
+                                "base_peak": float(net.max(initial=0)), "absolute_intensity": threshold,
+                                "removed_positive_bins": int(np.count_nonzero(positive & ~keep)),
+                                "removed_intensity": float(net[positive & ~keep].sum()),
+                                "basis": "阈值=净谱基峰×min_relative_intensity；0.001为经验默认值，非检出限，0可禁用"},
             "foreground_indices": fg.tolist(), "background_indices": bg.tolist(),
             "negative_bins_clipped": int(np.count_nonzero(foreground < background)),
             "centroided": True,
             "warnings": ["质谱为扫描均值减侧翼背景均值，负值截为零；共洗脱组分未解卷积"]}
+
+
+def query_mode_evidence(scans, indices):
+    """Empirical dense unit-grid check; never uses names, hits or peak scores."""
+    count = near = gaps = unit_gaps = duplicate_scans = empty_scans = 0
+    for i in np.unique(indices):
+        mz = scans["mz"][slice(*scans["offsets"][i:i+2])]
+        count += len(mz)
+        near += int(np.count_nonzero(np.abs(mz-np.floor(mz+0.5)) <= 0.25))
+        diff = np.diff(mz)
+        gaps += len(diff)
+        unit_gaps += int(np.count_nonzero((diff >= 0.8) & (diff <= 1.2)))
+        duplicate_scans += int(len(np.unique(np.floor(mz+0.5))) != len(mz))
+        empty_scans += int(not len(mz))
+    near_fraction = near/count if count else 0.0
+    unit_fraction = unit_gaps/gaps if gaps else 0.0
+    return {"scan_count": len(np.unique(indices)), "point_count": count,
+            "within_integer_0_25_fraction": near_fraction, "unit_spacing_fraction": unit_fraction,
+            "duplicate_nominal_bin_scans": duplicate_scans, "empty_scans": empty_scans,
+            "nominal_grid": bool(count and gaps and near_fraction >= 0.95 and unit_fraction >= 0.9
+                                 and duplicate_scans == 0 and empty_scans == 0),
+            "rule": "经验规则：前景和背景扫描中 ≥95% 点距整数≤0.25 Da、≥90% 相邻间距在0.8–1.2 Da、每扫描每整数箱至多一点且无空扫描；否则 exact"}
+
+
+def integration_bounds(rt, start_min, end_min):
+    start = number(start_min, "start_min")
+    end = number(end_min, "end_min")
+    if not rt[0] <= start < end <= rt[-1]:
+        raise ValueError("积分边界须在采集范围内且 start_min < end_min")
+    selected = np.flatnonzero((rt >= start) & (rt <= end))
+    if len(selected) < 3:
+        raise ValueError("积分边界内至少需要三个实测扫描点")
+    return start, end, selected
+
+
+def integrate_peak(rt, raw, *, start_min, end_min, baseline_mode, p, detected):
+    start, end, selected = integration_bounds(rt, start_min, end_min)
+    if baseline_mode not in ("linear", "als", "none"):
+        raise ValueError("baseline 只能为 linear/als/none")
+    filtered = detected["smoothed"]
+    if baseline_mode == "linear":
+        endpoints = np.interp([start, end], rt, raw)
+        base = endpoints[0] + (rt-start)/(end-start)*(endpoints[1]-endpoints[0])
+    elif baseline_mode == p["baseline_method"]:
+        base = detected["baseline"]
+    else:
+        base = baseline(filtered, method=baseline_mode, lam=p["baseline_lambda"],
+                        p=p["baseline_p"], iterations=p["baseline_iterations"])
+    corrected = raw-base
+    noise_values = corrected
+    if p["noise_range_min"] is not None:
+        a, b = p["noise_range_min"]
+        noise_values = corrected[(rt >= a) & (rt <= b)]
+    sigma = noise_sigma(noise_values)
+    # Include exact user bounds by linear interpolation, without extrapolation.
+    x = np.unique(np.r_[start, rt[selected], end])
+    y, smooth_y, z = (np.interp(x, rt, v) for v in (raw, filtered, base))
+    signal = smooth_y-z
+    # Apex remains an acquired scan, while the two integration edges may be interpolated.
+    apex_scan = int(selected[np.argmax((filtered-base)[selected])])
+    apex = int(np.searchsorted(x, rt[apex_scan]))
+    cutoff = max(p["boundary_fraction"]*signal[apex], sigma)
+    peak = _peak_metrics(x, signal, y-z, apex, 0, len(x)-1, sigma, None, cutoff)
+    peak.update(apex_index=apex_scan, start_index=int(selected[0]), end_index=int(selected[-1]),
+                manual=True, bounds_source="user", baseline_method=baseline_mode)
+    within = [r for r in detected["peaks"] if start <= r["rt_min"] <= end]
+    if len(within) > 1:
+        peak["warnings"].append("用户窗口含多个检出峰；面积为窗口总净面积，未解卷积或分配给单一组分")
+    following = next((r for r in detected["peaks"] if r["rt_min"] > end), None)
+    if following and peak["fwhm_min"] and following["fwhm_min"]:
+        peak["resolution_next"] = 1.18*(following["rt_min"]-peak["rt_min"])/(following["fwhm_min"]+peak["fwhm_min"])
+    if sigma == 0:
+        peak["warnings"].append("噪声为零，S/N 返回 null，不表示已验证的检出限")
+    return {"peak": peak,
+            "chart": {"rt": x.tolist(), "raw": y.tolist(), "baseline": z.tolist(), "corrected": (y-z).tolist(),
+                      "columns": ["rt_min", "raw", "smoothed", "baseline", "corrected"],
+                      "rows": np.column_stack((x, y, smooth_y, z, y-z)).tolist(),
+                      "decimated": False, "total_scans": len(selected)},
+            "baseline": baseline_mode, "area_unit": "输入强度×min",
+            "noise_definition": detected["noise_definition"],
+            "warnings": peak["warnings"] + ["人工积分使用用户边界；原始信号减基线后带符号梯形积分，不修改缓存或原检出峰；面积不是浓度"]}
 
 
 def retention_index(rt_min, alkanes, *, method, dead_time_min):

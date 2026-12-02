@@ -88,9 +88,12 @@ class RealDataTests(unittest.TestCase):
                 peak = detected[i]
                 q = gc.peak_spectrum(scans,apex=peak['apex_index'],start=peak['start_index'],end=peak['end_index'],
                     apex_scans=p['apex_scans'],background_scans=p['background_scans'],
-                    background_gap_scans=p['background_gap_scans'],bin_da=p['spectrum_bin_da'],centroid_confirmed=False)['query_peaks']
-                fast = library.match(q,sample)
-                exact = library.match(q,sample,exhaustive=True)
+                    background_gap_scans=p['background_gap_scans'],bin_da=p['spectrum_bin_da'],centroid_confirmed=False,
+                    min_relative_intensity=0)['query_peaks']
+                # Preserve the phase-2 sampled recall regression on its original inputs.
+                # New preparation/grouping recall is measured separately, not guaranteed by finite K.
+                fast = library.match(q,sample,group_duplicates=False)
+                exact = library.match(q,sample,exhaustive=True,group_duplicates=False)
                 self.assertEqual([h['id'] for h in fast['hits']], [h['id'] for h in exact['hits']])
                 np.testing.assert_allclose([h['score'] for h in fast['hits']], [h['score'] for h in exact['hits']])
 

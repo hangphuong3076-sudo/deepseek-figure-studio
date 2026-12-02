@@ -493,6 +493,57 @@ class LabelingTests(unittest.TestCase):
 
 
 class RouteTests(unittest.TestCase):
+    def test_cached_record_and_grouped_match_batch_contract(self):
+        text = SYNTHETIC_MSP + '\n' + SYNTHETIC_MSP.split('\n\n')[0] + '\n'
+        text = text.replace('CAS#:', 'LICENSE: CC0\nCOLLISIONENERGY: 70eV\nIONMODE: Positive\nINCHIKEY: synthetic\nSMILES: CCO\nCAS#:')
+        with tempfile.TemporaryDirectory() as temp:
+            ctx = {'data_dir':temp}
+            loaded = ms.dispatch('chem/library/load',{'text':text},ctx)
+            request = {'library_sha256':loaded['sha256'], 'record_id':'2'}
+            record = ms.dispatch('chem/library/record',request,ctx)
+            self.assertEqual(record['record']['id'],'2')
+            self.assertEqual(record['record']['metadata']['COLLISIONENERGY'],'70eV')
+            self.assertTrue({'LICENSE','IONMODE','INCHIKEY','SMILES'} <= set(record['record']['metadata']))
+            query = record['record']['peaks']
+            body = {'library_sha256':loaded['sha256'],'query_peaks':query,'centroided':True}
+            grouped = ms.dispatch('chem/library/match',body,ctx)
+            ungrouped = ms.dispatch('chem/library/match',{**body,'group_duplicates':False},ctx)
+            hit = grouped['hits'][0]
+            self.assertEqual(hit['record_id'],hit['id'])
+            self.assertEqual(hit['group_size'],2)
+            self.assertEqual(hit['group_record_ids'],['0','2'])
+            self.assertEqual(len(grouped['hits']),2)
+            self.assertEqual(len(ungrouped['hits']),3)
+            self.assertEqual(grouped['ambiguity']['candidate_count'],3)
+            self.assertEqual(grouped['ambiguity']['distinct_candidate_count'],2)
+            self.assertEqual(grouped['ambiguity']['top1_top2_score_gap'],0)
+            self.assertGreater(grouped['ambiguity']['top1_top2_distinct_gap'],.05)
+            self.assertFalse(grouped['ambiguity']['ambiguous'])
+            batch = ms.dispatch('chem/library/match-batch',{'library_sha256':loaded['sha256'],
+                'queries':[query], 'centroided':True, 'group_duplicates':False},ctx)
+            self.assertEqual(len(batch['results'][0]['hits']),3)
+            json.dumps(record,allow_nan=False)
+            with self.assertRaises(ms.NotFound):
+                ms.dispatch('chem/library/record',{**request,'record_id':'unknown'},ctx)
+            with self.assertRaises(ms.NotFound):
+                ms.dispatch('chem/library/record',{**request,'library_sha256':'a'*64},ctx)
+            with self.assertRaises(ValueError):
+                ms.dispatch('chem/library/record',{**request,'library_sha256':'../bad'},ctx)
+            with self.assertRaises(ValueError):
+                ms.dispatch('chem/library/match',{**body,'group_duplicates':'false'},ctx)
+
+    def test_duplicate_key_preserves_different_spectra_and_best_ri_record(self):
+        records = [{'id':'a','name':'  Ａ B ','peaks':[[43,100],[57,50]],'ri':900},
+                   {'id':'b','name':'a  b','peaks':[[43,100],[57,50]],'ri':1000},
+                   {'id':'c','name':'a b','peaks':[[43,100],[57,49]],'ri':1000},
+                   {'id':'d','name':'a-b','peaks':[[43,100],[57,50]],'ri':1000}]
+        loaded = {'records':records}
+        result = library.match(records[0]['peaks'],loaded,ri=1000,ri_tol=200,prefilter_k=1,top=1)
+        self.assertEqual(result['hits'][0]['id'],'b')
+        self.assertEqual(result['hits'][0]['group_record_ids'],['a','b'])
+        self.assertEqual(result['summary']['counts']['library_groups'],3)
+        self.assertEqual(result['ambiguity']['distinct_candidate_count'],3)
+
     def test_preflight_rejects_invalid_measurements_before_computing(self):
         cases = [
             {"operation": "formula-search", "centroided": False, "mz": 500, "tolerance_ppm": 2, "charge": 1, "adducts": ["[M+H]+"]},

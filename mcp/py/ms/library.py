@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import re
+import unicodedata
 from collections import Counter
 from functools import lru_cache
 from pathlib import Path
@@ -368,6 +369,34 @@ def _read_cached(path, modified, size):
     return result
 
 
+def record(data_dir, sha256, record_id):
+    started = perf_counter()
+    loaded = load_cached(data_dir, sha256)
+    if not isinstance(record_id, str) or not record_id:
+        raise ValueError("record_id 必须是非空字符串")
+    found = next((r for r in loaded["records"] if r["id"] == record_id), None)
+    if found is None:
+        raise NotFound("谱库记录不存在，请核对 library_sha256 和 record_id")
+    return {"record": found, "summary": chem.summary("library-record",
+        {"library_sha256": sha256, "record_id": record_id}, {"records": 1, "peaks": len(found["peaks"])},
+        ["原始记录及许可元数据供人工核对；参考谱与候选均不代表鉴定"], started)}
+
+
+def _duplicate_groups(records, arrays):
+    groups, memberships, group_ids, by_key = [], [], [], {}
+    for i, (record, peaks) in enumerate(zip(records, arrays)):
+        name = " ".join(unicodedata.normalize("NFKC", record["name"]).casefold().split())
+        key = json.dumps([name, peaks.tolist()], ensure_ascii=False, separators=(",", ":"))
+        if key not in by_key:
+            by_key[key] = len(groups)
+            groups.append([])
+            group_ids.append(hashlib.sha256(key.encode("utf-8")).hexdigest())
+        group = by_key[key]
+        memberships.append(group)
+        groups[group].append(i)
+    return groups, np.array(memberships), group_ids
+
+
 def _alignment(query, reference, tolerance):
     possible = []
     starts = np.searchsorted(reference[:, 0], query[:, 0] - tolerance, side="left")
@@ -419,6 +448,7 @@ def _index(library, records):
     if isinstance(library, dict) and "_index" in library:
         return library["_index"], True
     arrays = [chem.peak_array(r["peaks"]) for r in records]
+    groups, memberships, group_ids = _duplicate_groups(records, arrays)
     key = {"schema": PARSER_VERSION, "index": INDEX_VERSION, "mz_exponent": 3,
            "intensity_exponent": 0.6, "records": len(records)}
     digest = library.get("sha256") if isinstance(library, dict) else None
@@ -452,6 +482,7 @@ def _index(library, records):
     name_rank = np.empty(len(records), dtype=int)
     name_rank[name_order] = np.arange(len(records))
     index = {"matrix": matrix, "arrays": arrays, "name_rank": name_rank,
+             "groups": groups, "group_membership": memberships, "group_ids": group_ids,
              "ri": np.array([np.nan if r.get("ri") is None else r["ri"] for r in records])}
     if isinstance(library, dict):
         library["_index"] = index
@@ -459,10 +490,12 @@ def _index(library, records):
 
 
 def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, ion_tol_da=0.5,
-          prefilter_k=200, exhaustive=False):
+          prefilter_k=200, exhaustive=False, group_duplicates=True):
     started = perf_counter()
     if not isinstance(exhaustive, bool):
         raise ValueError("exhaustive 必须是布尔值")
+    if not isinstance(group_duplicates, bool):
+        raise ValueError("group_duplicates 必须是布尔值")
     if mode not in ("identity", "similarity"):
         raise ValueError("mode 必须为 identity 或 similarity")
     query = chem.peak_array(query_peaks)
@@ -485,8 +518,9 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
         if mode == "identity":
             eligible = np.isnan(delta) | (delta <= ri_tol)
     candidates = np.flatnonzero(eligible)
+    distinct_count = len(np.unique(index["group_membership"][candidates]))
     filtered = int(np.count_nonzero(~eligible))
-    fast = not exhaustive and tolerance <= 0.5 and len(candidates) > k
+    fast = not exhaustive and tolerance <= 0.5 and (distinct_count if group_duplicates else len(candidates)) > k
     if fast:
         matrix = index["matrix"]
         # shortcut: nominal bins select candidates, exact tolerance is applied below;
@@ -499,10 +533,19 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
         norm = np.linalg.norm(vector)
         forward = np.square(matrix @ (vector/norm if norm else vector)) * penalties
         # Stable ordering also makes equal-prefilter-score truncation reproducible.
-        candidates = candidates[np.lexsort((index["name_rank"][candidates], -forward[candidates]))[:k]]
+        ordered = candidates[np.lexsort((index["name_rank"][candidates], -forward[candidates]))]
+        if group_duplicates:
+            ordered_groups = index["group_membership"][ordered]
+            _, first = np.unique(ordered_groups, return_index=True)
+            chosen_groups = ordered_groups[np.sort(first)[:k]]
+            candidates = ordered[np.isin(ordered_groups, chosen_groups)]
+        else:
+            candidates = ordered[:k]
     hits = []
     for idx in candidates:
         record = records[idx]
+        group = index["group_membership"][idx]
+        members = index["groups"][group]
         scores = _scores(query, index["arrays"][idx], tolerance)
         delta_ri = abs(chem.finite(record["ri"], "谱库 RI", nonnegative=True) - ri) if ri is not None and record.get("ri") is not None else None
         penalty = math.exp(-0.5 * (delta_ri / ri_tol)**2) if delta_ri is not None else 1.0
@@ -511,6 +554,9 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
         # Empirical thresholds; these statuses never establish identification.
         status = "low confidence" if score < 0.7 or scores["matched_peaks"] < 3 else "supported by RI" if delta_ri is not None and delta_ri <= ri_tol else "tentative"
         hits.append({"id": record.get("id"), "name": record["name"], "formula": record.get("formula"),
+                     "record_id": record.get("id"), "group_id": index["group_ids"][group],
+                     "group_size": len(members),
+                     "group_record_ids": [records[i].get("id", str(i)) for i in members],
                      "cas": record.get("cas"), "ri": record.get("ri"), "ri_delta": delta_ri,
                      "mw": record.get("mw"), "exact_mass": record.get("exact_mass"),
                      "ri_penalty": penalty, "score": score, "status": status,
@@ -518,22 +564,34 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
                      **scores})
     hits.sort(key=lambda hit: (-hit["score"], hit["name"]))
     gap = hits[0]["score"] - hits[1]["score"] if len(hits) > 1 else None
+    distinct_hits = list({hit["group_id"]: hit for hit in reversed(hits)}.values())
+    distinct_hits.sort(key=lambda hit: (-hit["score"], hit["name"]))
+    distinct_gap = distinct_hits[0]["score"]-distinct_hits[1]["score"] if len(distinct_hits) > 1 else None
+    scored_count = len(hits)
     ambiguity = {"candidate_count": int(np.count_nonzero(eligible)), "scored_candidates": len(hits), "top1_top2_score_gap": gap,
-                 "ambiguous": len(hits) > 1 and gap < 0.05}
+                 "distinct_candidate_count": distinct_count, "scored_distinct_candidates": len(distinct_hits),
+                 "top1_top2_distinct_gap": distinct_gap,
+                 "ambiguous": distinct_gap is not None and distinct_gap < 0.05}
+    if group_duplicates:
+        hits = distinct_hits
     for hit in hits[:top]:
         hit["ambiguity"] = dict(ambiguity)
     warnings = [chem.EMPIRICAL, "相似度分数不是鉴定概率，也不等同于商业 NIST Match Factor",
                 "EI 及其他离子化条件、能量、RI 柱型和温度程序须匹配；缺失 RI 的条目不能获得 RI 支持"]
     if fast:
-        warnings.append("名义质量前向点积预筛仅对前 %d 条精算；复合分数全局排名无普遍保证，需穷举时设 exhaustive=true" % k)
+        warnings.append("名义质量前向点积预筛仅对前 %d %s精算；复合分数全局排名无普遍保证，需穷举时设 exhaustive=true" %
+                        (k, "组的合格记录" if group_duplicates else "条记录"))
     return {"hits": hits[:top], "ambiguity": ambiguity,
             "summary": chem.summary("library-" + mode, {"top": top, "mode": mode, "ri": ri,
                 "ri_tol": ri_tol, "ion_tol_da": tolerance, "mz_exponent": 3, "intensity_exponent": 0.6,
                 "prefilter_k": k, "exhaustive": exhaustive, "prefilter_used": fast, "index_version": INDEX_VERSION,
+                "group_duplicates": group_duplicates,
+                "duplicate_group_definition": "NFKC+casefold+空白归一名称及完全相同峰表；不合并同义词、异构体或不同实测谱",
                 "score_definition": "squared-cosine-with-valid-neighbor-pairs",
                 "score_source": SCORE_SOURCE, "confidence_min_score": 0.7, "confidence_min_matched_peaks": 3,
                 "ambiguity_gap_threshold": 0.05, "library_sha256": library.get("sha256") if isinstance(library, dict) else None},
-                {"library_records": len(records), "ri_filtered": filtered, "scored_candidates": len(hits),
+                {"library_records": len(records), "library_groups": len(index["groups"]),
+                 "ri_filtered": filtered, "scored_candidates": scored_count,
                  "index_cache_hit": cache_hit, "returned": min(top, len(hits))}, warnings, started)}
 
 

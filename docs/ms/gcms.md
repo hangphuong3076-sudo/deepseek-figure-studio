@@ -31,7 +31,9 @@ E1947 是二维色谱协议，E2077 是质谱协议；没有质量数组的二�
 | `noise_range_min` | `null` | 用户无峰噪声区间 `[起点,终点]`，至少 3 扫描；null 使用全曲线差分 |
 | `apex_scans` | `2` | 平均峰顶 ±2 扫描，限制在检测峰起止内 |
 | `background_scans`, `background_gap_scans` | `3`, `2` | 起止外两侧各取 3 扫描，与峰边界之间跳过 2 扫描；到文件边缘自动裁短 |
-| `spectrum_bin_da` | `0.1` | 明确的固定质量分箱：round(m/z/bin)×bin，非解卷积 |
+| `query_mode` | `auto` | 从所选前景/背景扫描的质量网格决定 nominal/exact，证据回显 |
+| `spectrum_bin_da` | `0.1`（旧参数解析值） | 只有请求明确提供时才覆盖 query_mode；1 Da 箱中心为整数，其余沿用 round(m/z/bin)×bin |
+| `spectrum_min_rel` | `0.001` | 剔除低于净谱基峰 0.1% 的正残差；经验默认值，0 禁用，非检出限 |
 | `centroid_confirmed` | `false` | 仅在仪器记录确认已经质心化而文件头未知时设 true；不执行质心化 |
 | `alignment_axis`, `alignment_tolerance` | `rt`, `0.1` | rt 单位 min，ri 单位指数；切换 ri 必须由用户另选合适容差 |
 | `ri_method` | `programmed` | 程序升温 van den Dool–Kratz；`isothermal` 为 Kovats，须给死时间 |
@@ -91,7 +93,7 @@ SG 和 ALS 按扫描序号工作；扫描间隔不均匀时警告，但宽度与
 ### gcms/spectrum
 
 ```json
-{"sha256":"<sha>","confirmed":true,"peak_id":0,"parameters":{"apex_scans":2,"background_scans":3,"background_gap_scans":2,"spectrum_bin_da":0.1}}
+{"sha256":"<sha>","confirmed":true,"peak_id":0,"parameters":{"apex_scans":2,"background_scans":3,"background_gap_scans":2,"query_mode":"auto"}}
 ```
 
 或给 `rt_min:3.0`，与 `peak_id` 二选一。峰模式按相同参数重新检测取得峰起止，再平均峰顶 ±n 扫描；RT 模式选最近实测扫描，在同参数检出峰中找到包含该扫描的峰，使用其完整起止取得峰外背景。没有包含峰时使用局部窗口并明确警告可能扣除宽峰信号。`background_boundary_indices` 报告实际边界；RT 超出采集范围、没有任何背景或质心状态未确认时拒绝；一侧背景可用时允许仅用该侧，返回实际下标供复核。
@@ -101,6 +103,59 @@ SG 和 ALS 按扫描序号工作；扫描间隔不均匀时警告，但宽度与
 ```
 
 `query_peaks` 的形状严格为 **`list[[m/z:number, intensity:number], ...]`**，按 m/z 升序，只含正净强度，可直接传给 codex-3 计划的 `library.match(query_peaks=result["query_peaks"], ...)`。前景和背景均按实际扫描数取平均，每扫描未出现的箱算零。超过 max_points 时仅保留最强离子并重新按 m/z 排序，`omitted_points` 报告截断；匹配调用方应检查该字段。返回质心状态来自缓存或用户 `centroid_confirmed:true` 的明确确认，不意味着本模块进行了质心化。
+
+1.2.0 新增的 `query_mode` 不读取文件名、参考名称或候选分数。`auto` 检查本次所有
+前景和背景扫描：≥95% 点距最近整数≤0.25 Da、≥90% 相邻点间距在 0.8–1.2 Da、
+每扫描每整数箱至多一点且无空扫描，才解析为 `nominal`；其他情况为 `exact`。
+这些是区分密集单位质量网格与精确/稀疏质心谱的保守**经验规则**，不是分辨率测定。
+仅“距整数≤0.5”对所有实数都成立，不能单独用作判据；本规则另外约束网格间距与碰撞。
+稀疏名义谱会保守回退 exact，用户核对采集信息后可明确选择 nominal。
+
+`nominal` 先按 `[n−0.5,n+0.5)` 求和到整数 n，再分别取扫描均值、扣背景，
+最后截负并应用残差阈值；不会先对细箱截负再累加，否则会累加噪声正偏。
+`exact` 不自动量化质量，按相同实测 m/z 合并/取均值；不同质量不会因为近邻而自动合并。
+精确质量漂移的对齐须用户明确选分箱宽度，本操作不做校准或质量轴解卷积。
+显式 `spectrum_bin_da` 始终优先：1.0 解析为 nominal，其他正值解析为 exact 的显式网格。
+旧非单位网格仍保留 round 的半箱规则。结果和 summary.parameters 都返回
+`query_mode_resolved`、`query_mode_evidence`、实际 `spectrum_bin_da`（无分箱时 null）、
+`spectrum_bin_source`（explicit/query_mode）。确认预览中的旧解析值 0.1 不是 auto 的有效箱宽；
+调用方若希望 auto 生效，不应把默认参数整包中的 0.1 当作显式选择再传回。
+
+`spectrum_min_rel=0.001` 在扣背景并截负后剔除 `0 < I < 0.001×max(I)` 的箱，
+保留恰等于阈值的箱。依据是限制无穷小正残差进入 m/z³ I^0.6 加权范数和峰数；
+0.1% 是公开的、可关闭的相对强度经验门槛，未经本仪器噪声标定，不称为统计噪声σ或 LOD。
+阈值同样可能去掉弱诊断离子，需看 `unfiltered_query_peaks` 复核并可设 0 做敏感性比较。
+`noise_threshold` 回显 method、相对阈值、实际强度阈值、基峰、删除箱数和删除强度和；
+这些过滤不计入原有 `omitted_points`（该字段仍只指 max_points 截断）。原始质量和
+完整强度始终保留在 SHA 对应只读扫描缓存，可通过 exact 模式和返回扫描下标追溯。
+
+### gcms/integrate
+
+```json
+{"sha256":"<sha>","start_min":2.5,"end_min":3.5,"baseline":"linear","peak_id":0,"parameters":{"kind":"tic","smooth_window":7},"confirmed":true}
+```
+
+`baseline` 默认为 linear，可选 als/none；与请求中用于重算原检出峰的
+`parameters.baseline_method` 分别回显，不改变原检测方法。边界须为采集范围内的
+有限数、start<end、闭区间内至少 3 个实测扫描。`gcms/validate` 的
+`operation:"integrate"` 检查这些条件，不做滤波或检测；原 peak_id 是否存在执行时再检查。
+未确认仍只返回 requires_confirmation。peak_id 可省略，此时 original=null；提供时
+返回同一参数重算的原峰，包括原面积/边界/警告，不限制用户新窗口必须覆盖原峰。
+
+返回 `{peak,original,chart,baseline,area_unit,noise_definition,warnings,summary}`。
+peak 含 gcms/peaks 的全部字段，另有 manual=true、bounds_source="user"、
+baseline_method；id=null，不能覆盖原峰。起止为精确用户时间，非采样点时线性插值端点；
+start_index/end_index 是窗内首末实测扫描，apex_index 始终是实测扫描。
+chart 提供 rt/raw/baseline/corrected 数组，并保留相同 columns/rows 格式与 smoothed，
+窗口内不降采样。linear 连接原始信号在两个用户端点的插值强度；ALS 使用整运行平滑曲线
+及相同 λ/p/迭代数拟合，避免局部窗口截断改变基线；none 为零基线。
+面积为窗内原始信号减基线的带符号梯形积分，单位输入强度×min。
+
+峰顶/峰高、FWHM、5% 拖尾因子沿用平滑校正曲线的同一计算；噪声沿用全运行或
+noise_range_min 的一阶差分 MAD 定义。resolution_next 使用窗口右侧第一个检出峰，
+任一半高宽不可得时为 null，避免将原峰因人工基线产生的小位移误当成“下一个峰”。
+窗口含多个检出峰会警告面积是整个窗口的总净面积；不做单组分面积分配或共洗脱解卷积。
+缓存与检出结果均不写回，UI 应并列保留 original 与 manual，用户复核后选择。
 
 ### gcms/compare-reference
 
