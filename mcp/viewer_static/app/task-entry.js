@@ -150,7 +150,7 @@
       }),
       h('div', { style: 'display:flex;gap:12px;flex-wrap:wrap;' }, [
         card('从数据绘图',
-          '导入 CSV / JSON / Excel，经字段映射与统计含义确认后建图；原始数据保持不变。' +
+          '导入仪器数据或表格（含 GC-MS .qgd、mzML、XPS .vms…）；CSV / JSON / Excel 也可导入。' +
           '窗口弹不出文件选择框时，用「粘贴数据」直接贴入。',
           '导入数据', function () {
             if (global.Import && typeof global.Import.openData === 'function') {

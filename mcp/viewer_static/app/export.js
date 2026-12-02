@@ -122,9 +122,28 @@
   function requireSingleSelectedScope(doc) {
     var scopeElement = singleSelectedScope(doc);
     if (!scopeElement) {
-      throw new Error("导出当前子图前，请在画布上单选一个 type=panel 或 type=chart 元素；空选、多选或文本等其他类型都不会自动改为整图或第一个 panel");
+      throw new Error("请返回画布，只选中一张图表或一个图组后再导出；也可在导出范围中选择整个画布。");
     }
     return scopeElement;
+  }
+
+  function scopeName(element, doc) {
+    var info = element.chart && element.chart.data && element.chart.data.source_info;
+    var name = element.name !== element.id && !/^\([a-z0-9]+\)$/i.test(element.name || "") && element.name;
+    return (element.chart && element.chart.title) ||
+      name || (info && (info.block_label || info.file_name)) || element.label ||
+      ((element.type === "chart" ? "图表 " : "图组 ") +
+        (doc.elements.filter(function (item) { return item.type === element.type; }).indexOf(element) + 1));
+  }
+
+  function scopeFilename(doc, ext, opts) {
+    var filename = G.FigExport.suggestFilename(doc, ext, opts);
+    if (opts.panel_id) {
+      var selected = doc.elements.find(function (item) { return item.id === opts.panel_id; });
+      var name = scopeName(selected, doc).replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_");
+      filename = filename.replace("_" + opts.panel_id + "_", "_" + name + "_");
+    }
+    return filename;
   }
 
   function resolveDpi(canvas, dpiOverride) {
@@ -393,9 +412,9 @@
       width: "100%", boxSizing: "border-box", padding: "6px 8px",
       border: "1px solid #C9D1DB", borderRadius: "4px", background: "#FFFFFF"
     });
-    var wholeOption = el("option", null, "整图画布");
+    var wholeOption = el("option", null, "整个画布（含所有图表）");
     wholeOption.value = "canvas";
-    var panelOption = el("option", null, "当前子图(panel/chart)");
+    var panelOption = el("option", null, "仅选中的图表或图组");
     panelOption.value = "panel";
     scopeSelect.appendChild(wholeOption);
     scopeSelect.appendChild(panelOption);
@@ -683,16 +702,16 @@
       transparentInput.parentNode.style.color = transparentInput.disabled ? "#888888" : "#222222";
       if (!wantsPanel) {
         scopeHint.style.color = "#555555";
-        scopeHint.textContent = "整图画布：保留所有现有格式与默认白底行为。";
+        scopeHint.textContent = "将导出整个画布，包含画布上的所有图表、文字和图片。";
       } else if (!selectedScope) {
         scopeHint.style.color = "#B45309";
-        scopeHint.textContent = "请返回画布单选一个 type=panel 或 type=chart 元素。空选、多选或文本等其他类型不能导出子图，也不会自动改选第一个 panel。";
+        scopeHint.textContent = "请返回画布，只选中一张图表或一个图组；也可改选整个画布。";
       } else if (selectedScope.type === "chart") {
         scopeHint.style.color = "#2A4B8D";
-        scopeHint.textContent = "将导出 chart " + selectedScope.id + "：仅保留该图表，按实际 bbox 裁剪，不添加额外 padding。";
+        scopeHint.textContent = "已选图表：" + scopeName(selectedScope, doc) + "；仅导出这张图。需要全部内容时，可在上方改选整个画布。";
       } else {
         scopeHint.style.color = "#2A4B8D";
-        scopeHint.textContent = "将导出 panel " + selectedScope.id + "：保留原图形、线条和文字，含 panel padding；外置 label 按字号贴边扩展。";
+        scopeHint.textContent = "已选图组：" + scopeName(selectedScope, doc) + "；仅导出该图组及其标签。";
       }
 
       // format row highlight
@@ -730,7 +749,7 @@
         var boxW = scopeOpts.panel_id ? box.w : box.width_mm;
         var boxH = scopeOpts.panel_id ? box.h : box.height_mm;
         pixelLine.textContent = "像素尺寸：" + px.width + " × " + px.height + " px（" +
-          (selectedScope && scopeOpts.panel_id ? selectedScope.type + " " + scopeOpts.panel_id : "画布") + " " +
+          (selectedScope && scopeOpts.panel_id ? scopeName(selectedScope, doc) : "画布") + " " +
           boxW + " × " + boxH + " mm" + (dpi > 0 ? "，" + dpi + " DPI" : "") + "）";
       } catch (e) {
         pixelLine.textContent = "像素尺寸计算失败：" + e.message;
@@ -740,7 +759,7 @@
       // the format changed (then regenerate so the extension follows)
       try {
         if (wantsPanel && !selectedScope) requireSingleSelectedScope(doc);
-        var suggested = G.FigExport.suggestFilename(probe, meta.ext, scopeOpts);
+        var suggested = scopeFilename(probe, meta.ext, scopeOpts);
         if (!ui.filenameDirty) {
           filenameInput.value = suggested;
         } else {
@@ -755,7 +774,7 @@
 
       // warnings: selection + pixel limits + journal dpi floor
       var warnings = [];
-      if (wantsPanel && !selectedScope) warnings.push("单选一个 panel 或 chart 后才能按当前子图导出。");
+      if (wantsPanel && !selectedScope) warnings.push("只选中一张图表或一个图组后才能单独导出。");
       try {
         var px2 = G.FigExport.pixelSize(probe, scopeOpts);
         var w = pixelLimitWarning(px2.width, px2.height);
@@ -812,7 +831,7 @@
       }
       var dpi = getDpi();
       if (!ui.filenameDirty) {
-        filenameInput.value = G.FigExport.suggestFilename(probeDoc(doc, dpi), meta.ext, { panel_id: panelId });
+        filenameInput.value = scopeFilename(probeDoc(doc, dpi), meta.ext, { panel_id: panelId });
       }
       return {
         format: ui.selectedFormat,
@@ -894,6 +913,8 @@
     closeDialog(); // never two dialogs at once
 
     var ui = buildDialog();
+    var selected = singleSelectedScope(doc);
+    ui.scopeSelect.value = selected && selected.type === "chart" ? "panel" : "canvas";
     ui.renderFormatRows();
     ui.dpiInput.value = String(resolveDpi(doc.canvas, null));
     ui.refresh();
