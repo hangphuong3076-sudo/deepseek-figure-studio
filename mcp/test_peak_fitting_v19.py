@@ -45,6 +45,62 @@ assert.throws(()=>f([a,b],{normalization:'intensity',energy:99}));
 
 
 class InformationTests(unittest.TestCase):
+    def test_mc_adapts_budget_to_point_work_and_converges_above_200(self):
+        from fitting.peaks import _solve, _mc_budget
+        x = np.linspace(-3, 3, 61)
+        y = 20*np.exp(-4*np.log(2)*x*x) + .05*np.sin(37*x)
+        component = _component('a', 0, 1, 19, 0, .2)
+        component['shape'] = 'gaussian'
+        spec = {'background': 'none', 'components': [component],
+                'uncertainty': {'monte_carlo': 3, 'seed': 19}}
+        for global_mode in (False, True):
+            budgets = []
+            def solve(problem, initial=None, deadline=None, residual=None, max_nfev=None):
+                q, jac, _, success, message = _solve(problem, initial, deadline, residual, max_nfev)
+                if initial is None:
+                    return q, jac, 100, success, message
+                budgets.append(max_nfev)
+                # Simulate a refit needing 250 evaluations: the former cap cannot converge.
+                return q, jac, min(250, max_nfev), max_nfev >= 250, message
+            with patch('fitting.peaks._solve', side_effect=solve):
+                fitted = (fit_peaks_global([{'id': 'a', 'x': x, 'y': y}], spec)['results']['a']
+                          if global_mode else fit_peaks(x, y, spec))
+            self.assertEqual(budgets, [300]*3)
+            self.assertEqual(fitted['uncertainty']['max_nfev'], 300)
+            self.assertEqual(fitted['uncertainty']['converged'], 3)
+            self.assertIsNotNone(fitted['components'][0]['area_pct_sd'])
+        self.assertEqual(_mc_budget((np.zeros(3), None, 2)), 200)
+        self.assertEqual(_mc_budget((np.zeros(3), None, 19000)), 20000)
+        self.assertEqual(_mc_budget((np.zeros(110), None, 21000)), 22000)
+
+    def test_relation_conflicts_ignore_subthreshold_clipping(self):
+        import copy
+        x = np.linspace(282, 292, 61)
+        for parameter, delta, conflict_count in [('center', .0009, 0), ('center', .0011, 1),
+                                                  ('height', .00004, 0), ('height', .00006, 1),
+                                                  ('eta', .0000004, 0), ('eta', .0000006, 1)]:
+            anchor = _component('a', 284.8, .7, 100, .2)
+            target = _component('b', 288.1, .9, 50, .2)
+            target['center']['bounds'] = [287.4, 288.1]
+            target['height'] = {'value': 50, 'bounds': [0, 50]}
+            target['eta'] = {'value': .5, 'bounds': [.1, .5]}
+            for component in (anchor, target):
+                for cfg in component.values():
+                    if isinstance(cfg, dict): cfg['fixed'] = True
+            upper = {'center': 288.1, 'height': 50, 'eta': .5}[parameter]
+            reference = {'center': 284.8, 'height': 100, 'eta': .2}[parameter]
+            rule = dict(type='relation', component='b', reference='a', parameter=parameter,
+                        op='+' if parameter == 'center' else '*',
+                        value=3.3+delta if parameter == 'center' else (upper+delta)/reference)
+            spec = {'background': 'none', 'components': [anchor, target], 'constraints': [rule]}
+            for global_mode in (False, True):
+                with self.subTest(parameter=parameter, delta=delta, global_mode=global_mode):
+                    fitted = (fit_peaks_global([{'id': 's', 'x': x, 'y': np.ones(len(x))}], copy.deepcopy(spec))['results']['s']
+                              if global_mode else fit_peaks(x, np.ones(len(x)), copy.deepcopy(spec)))
+                    self.assertEqual(len(fitted['relation_conflicts']), conflict_count)
+                    self.assertEqual(fitted['components'][1][parameter], upper)
+                    self.assertIn(parameter, fitted['components'][1]['bounds_hit'])
+
     def test_relations_clip_to_absolute_center_bounds_and_report_conflicts(self):
         from test_peak_fitting import _pv
         x = np.linspace(282, 292, 101)

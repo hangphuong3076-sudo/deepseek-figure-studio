@@ -6,13 +6,16 @@ import time
 
 import numpy as np
 from scipy.integrate import trapezoid
-from scipy.fft import rfftn, irfftn, next_fast_len
+from scipy.fft import rfft, irfft, next_fast_len
 from scipy.optimize import least_squares
 from scipy.signal import fftconvolve
 
 
 ENGINE_VERSION = "1.0.0"
-MC_MAX_NFEV = 200  # Empirical work limit per resample; solver tolerances stay unchanged.
+MC_MAX_NFEV = 200  # Minimum work limit per resample; solver tolerances stay unchanged.
+RELATION_CONFLICT_EV_ATOL = 1e-3
+RELATION_CONFLICT_RTOL = 1e-6
+_ENERGY_PARAMS = {"center", "fwhm", "gauss_fwhm", "fwhm_low", "fwhm_high"}
 _PARAMS = ("center", "fwhm", "height", "eta", "alpha", "beta", "gauss_fwhm", "fwhm_low", "fwhm_high")
 _LA_DEFAULTS = {"alpha": (1.0, (0.5, 3.0)), "beta": (1.0, (0.3, 3.0)),
                 "gauss_fwhm": (0.5, (0.05, 3.0))}
@@ -92,9 +95,15 @@ def _curve(component, values, x, *, kernel_fft_cache=None):
         grid = cache["grid"]
         shape_key = tuple(values[k] for k in ("center", "fwhm", "alpha", "beta", "gauss_fwhm"))
         if cache.get("shape_key") != shape_key:
-            dx = grid - values["center"]
-            lorentz = 1 / (1 + 4 * (dx / values["fwhm"]) ** 2)
-            profile = lorentz ** np.where(dx <= 0, values["alpha"], values["beta"])
+            profile_key = shape_key[:-1]
+            if kernel_fft_cache is None or kernel_fft_cache.get("profile_key") != profile_key:
+                dx = grid - values["center"]
+                lorentz = 1 / (1 + 4 * (dx / values["fwhm"]) ** 2)
+                profile = lorentz ** np.where(dx <= 0, values["alpha"], values["beta"])
+                if kernel_fft_cache is not None:
+                    size = next_fast_len(len(grid) + len(cache["kernel_x"]) - 1, real=True)
+                    kernel_fft_cache["profile_fft"] = rfft(profile, size)
+                    kernel_fft_cache["profile_key"] = profile_key
             if cache.get("kernel_width") != values["gauss_fwhm"]:
                 kernel = np.exp(-4 * math.log(2) * (cache["kernel_x"] / values["gauss_fwhm"]) ** 2)
                 cache["kernel"] = kernel / kernel.sum()
@@ -103,13 +112,14 @@ def _curve(component, values, x, *, kernel_fft_cache=None):
                 broadened = fftconvolve(profile, cache["kernel"], mode="same")
             else:
                 # MC perturbations of center/width/tails share the Gaussian kernel transform.
-                size = next_fast_len(len(profile) + len(cache["kernel"]) - 1, real=True)
+                size = next_fast_len(len(grid) + len(cache["kernel"]) - 1, real=True)
                 width = values["gauss_fwhm"]
                 if width not in kernel_fft_cache:
-                    kernel_fft_cache[width] = rfftn(cache["kernel"], [size])
-                full = irfftn(rfftn(profile, [size]) * kernel_fft_cache[width], [size])
+                    kernel_fft_cache[width] = rfft(cache["kernel"], size)
+                # Adjacent Gaussian-width perturbations have the same unbroadened LA profile.
+                full = irfft(kernel_fft_cache["profile_fft"] * kernel_fft_cache[width], size)
                 start = (len(cache["kernel"]) - 1) // 2
-                broadened = full[start:start + len(profile)]
+                broadened = full[start:start + len(grid)]
             cache["profile"] = broadened / broadened.max()
             cache["shape_key"] = shape_key
         return values["height"] * np.interp(x, grid, cache["profile"])
@@ -426,7 +436,7 @@ def _fit_problem(x, y, spec, *, joint=False):
     derived_references.update({(second, "center"): first for first, second, *_ in delta_rules})
     derived_references.update({(second, "height"): first for first, second, *_ in area_rules})
 
-    def expand(q, conflicts=None):
+    def expand(q, conflicts=None, clipped=None):
         values = {}
         for component in components:
             key = component["id"]
@@ -469,9 +479,14 @@ def _fit_problem(x, y, spec, *, joint=False):
                 params[name] = min(hi, max(lo, expected))
                 if (conflicts is not None and params[name] != expected and
                         (key, name) in derived_references):
-                    conflicts.append({"component": key, "reference": derived_references[(key, name)],
-                                      "parameter": name, "expected": float(expected),
-                                      "actual": float(params[name]), "bounds": [lo, hi]})
+                    if clipped is not None:
+                        clipped.add((key, name))
+                    tolerance = (RELATION_CONFLICT_EV_ATOL if name in _ENERGY_PARAMS else
+                                 RELATION_CONFLICT_RTOL * max(abs(expected), abs(params[name])))
+                    if abs(params[name] - expected) >= tolerance:
+                        conflicts.append({"component": key, "reference": derived_references[(key, name)],
+                                          "parameter": name, "expected": float(expected),
+                                          "actual": float(params[name]), "bounds": [lo, hi]})
         return values
 
     def curves(q):
@@ -597,8 +612,8 @@ def _fit_problem(x, y, spec, *, joint=False):
     def finish(q, jac, nfev, success, message, covariance=None):
         iterations = nfev
         relation_conflicts = []
-        params, component_curves = expand(q, relation_conflicts), curves(q)
-        clipped_parameters = {(item["component"], item["parameter"]) for item in relation_conflicts}
+        clipped_parameters = set()
+        params, component_curves = expand(q, relation_conflicts, clipped_parameters), curves(q)
         envelope = background + np.sum(component_curves, axis=0)
         residuals = ys - envelope
         ss_res = float(np.sum(residuals ** 2))
@@ -762,13 +777,17 @@ def _mc_settings(spec):
     return count, cfg.get("seed"), float(seconds)
 
 
-def _add_mc(results, samples, requested, seed, elapsed, time_limit=30):
+def _mc_budget(solved):
+    return min(max(20000, 200 * len(solved[0])), max(MC_MAX_NFEV, 3 * solved[2]))
+
+
+def _add_mc(results, samples, requested, seed, elapsed, time_limit=30, max_nfev=MC_MAX_NFEV):
     converged_samples = [sample for sample in samples if all(r["converged"] for r in sample.values())]
     for id_, result in results.items():
         result["uncertainty"] = {"method": "monte_carlo", "requested": requested,
             "completed": len(samples), "seed": seed, "elapsed_seconds": elapsed,
             "converged": len(converged_samples), "unconverged": len(samples) - len(converged_samples),
-            "max_nfev": MC_MAX_NFEV,
+            "max_nfev": max_nfev,
             "time_limit_seconds": time_limit,
             "timed_out": len(samples) < requested}
         for index, component in enumerate(result["components"]):
@@ -789,6 +808,7 @@ def fit_peaks(x, y, spec):
     solved = _solve(problem)
     result = problem["finish"](*solved)
     if count:
+        max_nfev = _mc_budget(solved)
         start = time.monotonic(); deadline = start + time_limit
         rng = np.random.default_rng(seed)
         samples = []
@@ -799,11 +819,11 @@ def fit_peaks(x, y, spec):
             def residual(q):
                 return problem["residual"](q) + perturbation
             try:
-                sample = problem["finish"](*_solve(problem, solved[0], deadline, residual, MC_MAX_NFEV))
+                sample = problem["finish"](*_solve(problem, solved[0], deadline, residual, max_nfev))
             except TimeoutError:
                 break
             samples.append({"single": sample})
-        _add_mc({"single": result}, samples, count, seed, time.monotonic() - start, time_limit)
+        _add_mc({"single": result}, samples, count, seed, time.monotonic() - start, time_limit, max_nfev)
     return result
 
 
@@ -933,6 +953,7 @@ def fit_peaks_global(datasets, spec, shared=None):
             parameter_errors[key][name] = (float(np.sqrt(max(0, gradient @ covariance @ gradient)))
                                             if covariance is not None else None)
     if count:
+        max_nfev = _mc_budget(solved)
         start = time.monotonic(); deadline = start + time_limit
         rng = np.random.default_rng(seed)
         samples = []
@@ -942,11 +963,11 @@ def fit_peaks_global(datasets, spec, shared=None):
         for _ in range(count):
             perturbation = offsets + rng.normal(0, sigmas)
             try:
-                sample_solved = _solve(joint, q, deadline, lambda v: residual(v) + perturbation, MC_MAX_NFEV)
+                sample_solved = _solve(joint, q, deadline, lambda v: residual(v) + perturbation, max_nfev)
             except TimeoutError:
                 break
             samples.append(finish(sample_solved[0], None, sample_solved[2:]))
-        _add_mc(results, samples, count, seed, time.monotonic() - start, time_limit)
+        _add_mc(results, samples, count, seed, time.monotonic() - start, time_limit, max_nfev)
     residuals = residual(q)
     all_y = np.concatenate([p["ys"] for p in problems])
     ss_total = float(np.sum((all_y - all_y.mean()) ** 2))

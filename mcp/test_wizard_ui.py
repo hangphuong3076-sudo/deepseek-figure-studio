@@ -2424,6 +2424,13 @@ class WizardUITest(unittest.TestCase):
             conflict.wait_for()
             self.assertIn('规则与范围冲突：C=O 中心按规则应为 288.40 eV', conflict.inner_text())
             self.assertIn('已限制在范围 287.4–288.1 eV 内（以有出处的范围为准）', conflict.inner_text())
+            with page.expect_download() as download:
+                page.get_by_role('button', name='导出结果表', exact=True).click()
+            import csv, io
+            rows = list(csv.DictReader(io.StringIO(Path(download.value.path()).read_text(encoding='utf-8-sig'))))
+            self.assertIn('conflicts', rows[0])
+            self.assertEqual(sum(bool(row['conflicts']) for row in rows), 1)
+            self.assertTrue(any(row['conflicts'] == conflict.inner_text() for row in rows))
             self.assertIn('Monte Carlo 请求 50 份，完成 12 份，其中 10 份收敛',
                           page.locator('.peak-fit-stats').inner_text())
             with page.expect_download() as download:
@@ -2465,9 +2472,9 @@ class WizardUITest(unittest.TestCase):
             rows=list(csv.reader(io.StringIO(raw.decode('utf-8-sig'))))
             self.assertEqual(rows[0],['sample/chart','region','component','shape','center','center_err',
                 'fwhm','fwhm_err','area','area_pct','area_pct_sd','snr','constraints','charge_shift',
-                'background','r2','reduced_chi2','converged','fit_mode','calibration'])
+                'background','r2','reduced_chi2','converged','fit_mode','calibration','conflicts'])
             self.assertEqual(len(rows),count+1)
-            self.assertTrue(all(len(row)==20 for row in rows))
+            self.assertTrue(all(len(row)==21 for row in rows))
             with page.expect_download() as download:
                 page.locator('[data-testid="peak-fit-download-methods"]').click()
             text=Path(download.value.path()).read_text(encoding='utf-8')
@@ -2523,6 +2530,17 @@ class WizardUITest(unittest.TestCase):
             page.locator('.layer-row[data-id="%s"]'%chart_id).click()
             page.locator('#tab-props').click()
             history_before=page.evaluate('App.doc.history.length')
+            def with_conflict(route):
+                response = route.fetch()
+                payload = response.json()
+                result = payload.get('result')
+                if result and result.get('components'):
+                    result['relation_conflicts'] = [{
+                        'component': result['components'][0]['id'], 'reference': 'reference',
+                        'parameter': 'center', 'expected': 288.4, 'actual': 288.1,
+                        'bounds': [287.4, 288.1]}]
+                route.fulfill(response=response, json=payload)
+            page.route('**/api/fit/peaks', with_conflict)
             report=page.get_by_role('button',name='一键 XPS 报告',exact=True)
             report.click()
             summary=page.locator('[data-testid="xps-report-summary"]')
@@ -2530,6 +2548,12 @@ class WizardUITest(unittest.TestCase):
             self.assertEqual(summary.get_attribute('data-complete'),'true',summary.inner_text())
             fitted=page.evaluate("() => App.doc.elements.filter(e => e.chart && e.chart.fit)")
             self.assertTrue(fitted,summary.inner_text())
+            for chart in fitted:
+                component = chart['chart']['fit']['components'][0]
+                expected = ('规则与范围冲突：' + component['label'] +
+                    ' 中心按规则应为 288.40 eV，已限制在范围 287.4–288.1 eV 内（以有出处的范围为准）；实际 288.10 eV')
+                table = summary.locator('table').filter(has=page.get_by_role('cell', name=component['label'], exact=True))
+                self.assertTrue(any(expected in text for text in table.locator('tbody tr td:last-child').all_inner_texts()))
             self.assertEqual(page.evaluate('App.doc.history.length'),history_before+1)
             self.assertIn('元素（自动）',summary.inner_text())
             self.assertIn('元素（确认）',summary.inner_text())
@@ -2560,6 +2584,10 @@ class WizardUITest(unittest.TestCase):
             self.assertTrue(raw.startswith(b'\xef\xbb\xbf'))
             rows=list(csv.reader(io.StringIO(raw.decode('utf-8-sig'))))
             self.assertEqual(len(rows)-1,sum(len(c['chart']['fit']['components']) for c in fitted))
+            conflicts_index = rows[0].index('conflicts')
+            conflicts = [row[conflicts_index] for row in rows[1:] if row[conflicts_index]]
+            self.assertEqual(len(conflicts), len(fitted))
+            self.assertTrue(all('规则与范围冲突：' in text and '288.40 eV' in text for text in conflicts))
             with page.expect_download() as download: summary.locator('[data-testid="xps-report-methods"]').click()
             text=Path(download.value.path()).read_text(encoding='utf-8')
             self.assertIn('Δ=%.4f'%next(iter(deltas)),text)

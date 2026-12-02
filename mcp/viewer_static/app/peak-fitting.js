@@ -137,7 +137,21 @@
 
   var RESULT_COLUMNS = ["sample/chart", "region", "component", "shape", "center", "center_err",
     "fwhm", "fwhm_err", "area", "area_pct", "area_pct_sd", "snr", "constraints", "charge_shift",
-    "background", "r2", "reduced_chi2", "converged", "fit_mode", "calibration"];
+    "background", "r2", "reduced_chi2", "converged", "fit_mode", "calibration", "conflicts"];
+  function relationConflictText(result, conflict) {
+    var component = (result.components || []).find(function (item) { return item.id === conflict.component; });
+    var parameter = {center: "中心", fwhm: "半峰宽", area: "面积"}[conflict.parameter] || conflict.parameter;
+    var unit = ["center", "fwhm"].includes(conflict.parameter) ? " eV" : "";
+    return "规则与范围冲突：" + (component ? component.label : conflict.component) + " " + parameter +
+      "按规则应为 " + Number(conflict.expected).toFixed(2) + unit + "，已限制在范围 " +
+      conflict.bounds.join("–") + unit + " 内（以有出处的范围为准）；实际 " +
+      Number(conflict.actual).toFixed(2) + unit;
+  }
+  function componentConflicts(result, component) {
+    return (result.relation_conflicts || []).filter(function (conflict) {
+      return conflict.component === component.id;
+    }).map(function (conflict) { return relationConflictText(result, conflict); }).join("；");
+  }
   function constraintDescription(spec, component) {
     var cfg = (spec.components || []).find(function (c) { return c.id === component.id; }) || {};
     var fixed = Object.keys(cfg).filter(function (key) { return cfg[key] && cfg[key].fixed === true; });
@@ -160,7 +174,7 @@
           constraintDescription(spec, c), correction.shift || 0,
           typeof spec.background === "object" ? spec.background.type : spec.background,
           result.r_squared, result.reduced_chi2, result.converged, spec.fit_mode || "independent",
-          c.calibration || cfg.calibration || ""]);
+          c.calibration || cfg.calibration || "", componentConflicts(result, c)]);
       });
     });
     return "\ufeff" + rows.map(function (row) {
@@ -2194,14 +2208,8 @@
     }
     function renderRelationConflicts(fitResult) {
       (fitResult.relation_conflicts || []).forEach(function (conflict) {
-        var component = (fitResult.components || []).find(function (item) { return item.id === conflict.component; });
-        var parameter = {center: "中心", fwhm: "半峰宽", area: "面积"}[conflict.parameter] || conflict.parameter;
-        var unit = ["center", "fwhm"].includes(conflict.parameter) ? " eV" : "";
         stats.appendChild(node("div", { className: "peak-fit-relation-conflict",
-          text: "规则与范围冲突：" + (component ? component.label : conflict.component) + " " + parameter +
-            "按规则应为 " + Number(conflict.expected).toFixed(2) + unit + "，已限制在范围 " +
-            conflict.bounds.join("–") + unit + " 内（以有出处的范围为准）；实际 " +
-            Number(conflict.actual).toFixed(2) + unit }));
+          text: relationConflictText(fitResult, conflict) }));
       });
     }
     removeLowSnrButton.addEventListener("click", removeLowSnrAndRefit);
@@ -3262,7 +3270,8 @@
           var row = node("tr");
           [c.label, c.shape, c.center.toFixed(3), c.fwhm.toFixed(3), c.area_percent.toFixed(2),
             snr == null ? "—" : snr.toFixed(2), (snr != null && snr < 3 ? "低信噪比；" : "") +
-            boundsText(c.bounds_hit || [])].forEach(function (text) { row.appendChild(node("td", { text: text })); });
+            [boundsText(c.bounds_hit || []), componentConflicts(item.result, c)].filter(Boolean).join("；")
+          ].forEach(function (text) { row.appendChild(node("td", { text: text })); });
           rows.appendChild(row);
         });
         table.appendChild(rows); body.appendChild(table);
