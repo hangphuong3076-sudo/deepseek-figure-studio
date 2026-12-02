@@ -74,6 +74,7 @@ sys.path.insert(0, str(PY_DIR))
 
 import applog  # noqa: E402
 import tools_spec  # noqa: E402  (工具清单单一来源)
+import figpaths as FIGPATHS  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # 全局状态
@@ -1089,6 +1090,9 @@ def tool_figure_open_instrument(args):
     else:
         candidates = INSTRUMENTS.detect_path(path_or_bytes)
     dataset = INSTRUMENTS.read(path_or_bytes, file_name, format_id=format_id)
+    if "ms_scans" in dataset:
+        from ms import store as ms_store
+        ms_store.capture(dataset, FIGPATHS.data_dir())
     result = {
         "ok": True,
         "detection": candidates,

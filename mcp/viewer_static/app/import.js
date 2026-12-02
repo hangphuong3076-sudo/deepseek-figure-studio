@@ -838,7 +838,7 @@
         eis: 'EIS Nyquist', gcd: 'Galvanostatic cycling',
         battery_cycle: 'Battery cycling', amperometric: 'Amperometric i-t',
         tga: 'TGA', dsc: 'DSC',
-        gcms: 'GC-MS'
+        gcms: 'GC-MS', ms: '质谱 (ESI/MALDI)', online_ms: '在线质谱'
       };
       (built.elements || []).forEach(function (element) {
         if (!element || element.type !== 'chart' || !element.chart) return;

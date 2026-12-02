@@ -7,7 +7,8 @@ from .techniques import TECHNIQUES as TECHNIQUE_INFO
 INSTRUMENT_DATASET_SCHEMA = "instrument-dataset/1"
 TECHNIQUES = frozenset((
     "xps", "raman", "xrd", "ftir", "bet", "uvvis", "eds", "cv", "eis",
-    "gcd", "battery_cycle", "tga", "dsc", "gcms", "amperometric", "other",
+    "gcd", "battery_cycle", "tga", "dsc", "gcms", "ms", "online_ms",
+    "amperometric", "other",
 ))
 
 
@@ -64,7 +65,7 @@ def make_dataset(format_id, technique, name, raw, blocks, instrument=None,
 
 
 def summarize(dataset):
-    return {
+    result = {
         "schema": dataset["schema"],
         "format_id": dataset["format_id"],
         "reader_version": dataset["reader_version"],
@@ -80,6 +81,9 @@ def summarize(dataset):
         ],
         "warnings": dataset["warnings"],
     }
+    if "ms_store" in dataset:
+        result["ms_store"] = dataset["ms_store"]
+    return result
 
 
 def to_table(dataset, block_ids=None, layout="long"):

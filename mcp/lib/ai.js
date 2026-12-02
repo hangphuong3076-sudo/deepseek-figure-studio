@@ -346,7 +346,7 @@
         xps: "XPS", raman: "Raman", xrd: "XRD", ftir: "FTIR",
         bet: "BET", uvvis: "UV-Vis", eds: "EDS", cv: "CV", eis: "EIS",
         gcd: "GCD", battery_cycle: "电池循环", tga: "TGA", dsc: "DSC",
-        gcms: "GC-MS"
+        gcms: "GC-MS", ms: "质谱 (ESI/MALDI)", online_ms: "在线质谱"
       };
       var parts = [techniqueLabels[technique] || technique];
       if (blockLabel) parts.push(blockLabel);

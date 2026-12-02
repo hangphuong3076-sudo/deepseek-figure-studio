@@ -122,6 +122,7 @@ PRESET_FILES = ("journals.json", "templates.json", "palettes.json", "styles.json
 sys.path.insert(0, str(PY_DIR))
 
 import applog as APPLOG  # noqa: E402
+import ms as MS  # noqa: E402
 
 try:
     import fitting as FITTING  # noqa: E402
@@ -1433,6 +1434,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if path in ("/api/fit/bet", "/api/fit/eis"):
                 self._handle_analysis_fit(path)
                 return
+            if path.startswith("/api/ms/"):
+                self._handle_ms(path)
+                return
             if path in ("/api/instrument/detect", "/api/instrument/open"):
                 self._handle_instrument(path)
                 return
@@ -1473,7 +1477,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 "save_conflict": True,
                 "save_token": exc.save_token,
             }, 409)
-        except (ValueError, ToolError, BridgeCallError) as exc:
+        except (ValueError, TypeError, ToolError, BridgeCallError) as exc:
             self._safe_json({"ok": False, "error": str(exc)}, 400)
         except BrokenPipeError:
             pass
@@ -1549,6 +1553,10 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 block_ids = [value for value in block_ids.split(",") if value]
             candidates = INSTRUMENTS.detect(file_name, raw[:65536], len(raw))
             dataset = INSTRUMENTS.read(raw, file_name, format_id=format_id)
+            if "ms_scans" in dataset:
+                from ms import store as ms_store
+                data_dir = FIGPATHS.data_dir() if FIGPATHS is not None else PROJECT_DIR.parent
+                ms_store.capture(dataset, data_dir)
             result = {
                 "ok": True,
                 "detection": candidates,
@@ -1650,6 +1658,22 @@ class ViewerHandler(BaseHTTPRequestHandler):
         if not isinstance(body, dict) or set(body) != {"x", "y", "spec"}:
             raise ValueError("请求必须且只能包含 x、y、spec")
         result = FITTING.fit_peaks(body["x"], body["y"], body["spec"])
+        self._send_json({"ok": True, "result": result})
+
+    def _handle_ms(self, path):
+        if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            self.close_connection = True
+            self._send_json({"ok": False, "error": "质谱接口仅允许本机 loopback 请求"}, 403)
+            return
+        body = self._read_json_body(max_bytes=64 * 1024 * 1024)
+        name = path[len("/api/ms/"):]
+        try:
+            data_dir = FIGPATHS.data_dir() if FIGPATHS is not None else PROJECT_DIR.parent
+            result = MS.dispatch(
+                name, body, {"data_dir": data_dir})
+        except LookupError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 404)
+            return
         self._send_json({"ok": True, "result": result})
 
     def _handle_analysis_fit(self, path):
