@@ -95,15 +95,29 @@ RT 窗口：闭区间，单位 min。禁止混合 MS level、极性、profile/ce
 
 ## 给 codex-3 的峰表约定
 
-`hrms/peaks.result.peaks` 是可直接传入 `formula.search` 的 list[dict]，必含数值 `mz` 和 `intensity`，并带 `snr`、`height`、`fwhm`、`resolving_power`（不能估时 null）、`charge`（有符号整数或 null）、`charge_candidates`（有符号整数数组）、`cluster_ids`（字符串数组）、`ambiguous`。面积模式另外有 area。单位：m/z=Th，fwhm=Th，intensity 为 height/area 所声明尺度。
+`hrms/peaks.result.peaks` 是供化学步骤选择包络的 list[dict]，必含数值 `mz` 和 `intensity`，并带 `snr`、`height`、`fwhm`、`resolving_power`（不能估时 null）、`charge`（有符号整数或 null）、`charge_candidates`（有符号整数数组）、`cluster_ids`（字符串数组）、`ambiguous`。面积模式另外有 area。单位：m/z=Th，fwhm=Th，intensity 为 height/area 所声明尺度。
 
-建议化学侧接受 `formula.search(peaks=result['peaks'], polarity=summary['parameters']['polarity'], ...)`；逐峰 API 则直接取 peak.mz/intensity，不把 precursor charge 当作峰电荷。接口精确签名尚待 codex-3 集成；本模块不实现其公式搜索。charge=null 时必须枚举或让用户选择；有单一 charge 仍不意味着单同位素峰已证明。不要默认取第一个 cluster id 或第一个 monoisotopic_candidate 作为确定事实。
+分子式联动使用 `link/hrms-formula`，显式选择 peak_index、search.charge 和可选包络；不要把完整峰表当作单个分子的包络。实际公式函数为 `formula.search(mz, tolerance_ppm, charge, adducts, ..., isotopes_observed=包络)`；不把 precursor charge 当作峰电荷。charge=null 时必须枚举或让用户选择；有单一 charge 仍不意味着单同位素峰已证明。不要默认取第一个 cluster id 或第一个 monoisotopic_candidate 作为确定事实。
 
 簇例（仅示意）：
 
 ```json
 {"id":"iso-1","charge":2,"peak_indices":[0,1,2],"isotope_orders_from_first":[0,1,2],"spacing_da":0.5016774,"spacing_errors_ppm":[0,0],"monoisotopic_candidates":[{"missing_leading":0,"monoisotopic_mz":200},{"missing_leading":1,"monoisotopic_mz":199.4983226}],"ambiguous":true,"ambiguous_link":false,"mode":"small_molecule","status":"候选"}
 ```
+
+## 分子式联动与包络评分
+
+`link/hrms-formula` 接受顶层 `envelope_peak_indices` 或 `cluster_id`，两者互斥。索引来自相同 spectrum 请求生成的 hrms/peaks 结果，包含所选 peak_index；簇必须包含所选峰且匹配 search.charge。回显 envelope 的峰索引、实际 m/z/强度、来源与理由。未显式选包络时，主结果省略同位素评分并告警；本实现不自动选择包络。所有涉及所选峰的簇/电荷/mono 假设各自返回 formula_hypotheses，保留歧义；只有用户给出的匹配电荷加合物才被搜索。详见 [联动请求与返回约定](figures.md)。
+
+`formula.search` 的 isotopes_observed 应为一个已核对的分子包络，调用方负责范围选择。定义为**名义同位素通道并集上的未平方余弦**，不用 m/z/强度幂权重：
+
+`similarity = Σ(O_k × P_k) / (sqrt(Σ O_k²) × sqrt(Σ P_k²))`。
+
+P 是候选离子组成（含加合物、电荷）的天然同位素预测，默认名义聚合、min_rel=1e-4（相对最强预测通道的显示截断，经验值，非检测限）。每个正强度观测峰归入距离最近且在 `0.1/|z| Th` 内的预测通道，等距取低 m/z；多个已分辨细峰落在同一名义通道时**强度求和**。该质量容差沿用既有经验值，与分子式质量检索的 ppm 容差不同；不得视作仪器分辨率或校准精度。
+
+缺失的理论通道（包括未观测尾部、缺 M+1 或 Cl/Br 的 M+2）保留 P，O 填0；不按观测范围截短预测，不捏造缺峰。包络内未匹配的额外峰作为独立通道，保留 O，P 填0。二者都降低相似度，但程度取决于缺失/额外强度；包络外的峰根本不传入评分。未观测峰不等于仪器真实零信号，这一规则只是透明的拟合约定，不含检测概率、饱和、同位素响应校正或置信区间。强度整体缩放不改变分数。summary.parameters.isotope_similarity_definition 回显完整规则。
+
+有同位素证据时经验综合权重仍为 mass=0.3、rules=0.2、isotopes=0.5；省略时为 mass=0.5、rules=0.5。不是鉴定概率。碳间距簇可能漏掉含 Cl/Br 或不同元素贡献的通道，显式索引适用于人工核对后的完整包络；自动簇不保证完整或化学纯净。
 
 ## 第二阶段 UI
 

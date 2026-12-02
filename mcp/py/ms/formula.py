@@ -94,22 +94,35 @@ def _half_grid(keys, bounds, masses, upper_mass):
 
 
 def _isotope_similarity(observed, predicted, tolerance):
+    """Cosine on the union of nominal isotope channels and unmatched observations.
+
+    Sum resolved observations into their nearest expected channel within tolerance.
+    Keep every missing expected channel (observed=0) and every extra observation
+    (expected=0) in the norms; never crop the prediction to the observed range.
+    """
     observed = chem.peak_array(observed)
     predicted = chem.peak_array(predicted)
-    # One-to-one nearest matching on nominal isotope centroids; unmatched peaks remain in norms.
-    used = set()
-    dot = 0.0
+    matched = np.zeros(len(predicted))
+    extras = []
     for mz, intensity in observed:
-        eligible = [i for i in range(len(predicted)) if i not in used and abs(predicted[i, 0] - mz) <= tolerance]
-        if eligible:
-            index = min(eligible, key=lambda i: abs(predicted[i, 0] - mz))
-            used.add(index)
-            dot += intensity * predicted[index, 1]
-    return float(np.clip(dot / (np.linalg.norm(observed[:, 1]) * np.linalg.norm(predicted[:, 1])), 0, 1))
+        index = int(np.argmin(abs(predicted[:, 0] - mz)))
+        if abs(predicted[index, 0] - mz) <= tolerance:
+            matched[index] += intensity
+        else:
+            extras.append(intensity)
+    dot = np.dot(matched, predicted[:, 1])
+    norm = np.linalg.norm(np.r_[matched, extras]) * np.linalg.norm(predicted[:, 1])
+    return float(np.clip(dot / norm, 0, 1))
 
 
 def search(mz, tolerance_ppm, charge, adducts, elements=None, rules=None,
            isotopes_observed=None, top=20):
+    """Rank formula candidates; isotopes_observed must be one reviewed envelope.
+
+    Isotope similarity is an unsquared cosine on nominal channels, using raw
+    intensities, with zero-filled missing/extra channels (see helper above).
+    It is a fit convention, not a detection model or an identity probability.
+    """
     started = perf_counter()
     mz = chem.finite(mz, "m/z", positive=True)
     tolerance_ppm = chem.finite(tolerance_ppm, "tolerance_ppm", positive=True)
@@ -206,6 +219,13 @@ def search(mz, tolerance_ppm, charge, adducts, elements=None, rules=None,
             "summary": chem.summary("formula-search", {"mz": mz, "tolerance_ppm": tolerance_ppm,
                 "charge": z, "adducts": adducts, "elements": bounds, "rules": options, "top": top,
                 "isotopes_observed": isotopes_observed, "isotope_match_tolerance_da": 0.1 / abs(z),
+                "isotope_similarity_definition": {
+                    "method": "nominal-channel-union-cosine", "squared": False,
+                    "alignment": "观测峰归入容差内最近的理论名义同位素通道，同通道强度求和；等距取低 m/z",
+                    "missing_expected": "保留全部理论通道，缺失观测填0，含未观测尾部",
+                    "extra_observed": "包络内未匹配峰作为理论强度为0的独立通道，计入观测范数",
+                    "prediction_min_rel": 1e-4, "intensity_transform": "none",
+                    "scope": "只比较调用方提供的单个包络；不是检测限模型或鉴定概率"},
                 "score_weights": {"mass": 0.5 if isotopes_observed is None else 0.3,
                                   "rules": 0.5 if isotopes_observed is None else 0.2,
                                   "isotopes": 0 if isotopes_observed is None else 0.5}},
