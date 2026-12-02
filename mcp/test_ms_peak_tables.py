@@ -47,6 +47,40 @@ def workbook_bytes():
 
 
 class PeakTableTests(unittest.TestCase):
+    def test_similarity_headers_raw_scores_and_scales(self):
+        for header in ("SI", "Similarity", "相似度", "相似度(%)", "Sim.", "Match", "Similarity Index"):
+            with self.subTest(header=header):
+                run = tables.import_table(("R.Time,Area,%s\n1,100,85\n2,50,\n" % header).encode(), "si.csv")["runs"][0]
+                self.assertEqual(run["similarity_column"], header)
+                self.assertEqual(run["peaks"][0]["similarity"], 85)
+                self.assertIsNone(run["peaks"][1]["similarity"])
+                self.assertEqual(run["similarity_scale"], "0-100")
+                self.assertEqual(run["similarity_scale_ambiguous"], "%" not in header)
+        for header, score, scale, ambiguous in (
+                ("SI", ".85", "0-1", True), ("SI", "850", "0-999", False),
+                ("SI (0-1)", ".85", "0-1", False), ("SI (0-999)", "85", "0-999", False),
+                ("SI (0-100)", "1", "0-100", False), ("SI", ".85%", "0-100", False)):
+            with self.subTest(header=header, score=score):
+                run = tables.import_table(("R.Time,Area,%s\n1,10,%s\n" % (header, score)).encode(), "si.csv")["runs"][0]
+                self.assertEqual(run["similarity_scale"], scale)
+                self.assertEqual(run["similarity_scale_ambiguous"], ambiguous)
+                self.assertEqual(any("有歧义" in w for w in run["warnings"]), ambiguous)
+
+    def test_similarity_invalid_and_missing_column_are_not_passes(self):
+        run = tables.import_table(b"R.Time,Area,SI (0-100)\n1,10,120\n2,10,-1\n3,10,NaN\n", "bad.csv")["runs"][0]
+        self.assertTrue(all(p["similarity"] is None for p in run["peaks"]))
+        self.assertEqual(run["peaks"][0]["extra"]["SI (0-100)"], 120)
+        run = tables.import_table(b"R.Time,Area\n1,10\n", "no.csv")["runs"][0]
+        self.assertIsNone(run["similarity_column"])
+        self.assertIsNone(run["peaks"][0]["similarity"])
+
+    def test_long_form_hit_rank_does_not_duplicate_peak_area(self):
+        text = "R.Time,Area,Hit #,CompName,SI\n1,100,Hit 1,first,90\n1,100,2,second,85\n2,50,1,third,80\n"
+        run = tables.import_table(text.encode(), "hits.csv")["runs"][0]
+        self.assertEqual([p["name"] for p in run["peaks"]], ["first", "third"])
+        self.assertAlmostEqual(run["peaks"][0]["area_pct_computed"], 100 / 150 * 100)
+        self.assertTrue(any("Hit #" in w for w in run["warnings"]))
+
     def test_merged_header_cells_keep_values_in_extra(self):
         wb = openpyxl.Workbook()
         ws = wb.active
@@ -235,6 +269,8 @@ class RealPeakTableTests(unittest.TestCase):
                 self.assertEqual([len(r["warnings"]) - len(r["possible_duplicates"]) for r in result["runs"]],counts)
                 self.assertEqual([s["sheet"] for s in result["skipped_sheets"]],["汇总"])
                 for run in result["runs"]:
+                    self.assertIsNone(run["similarity_column"])
+                    self.assertTrue(all(p["similarity"] is None for p in run["peaks"]))
                     self.assertEqual(run["columns"]["rt_min"],"保留时间")
                     self.assertEqual(run["columns"]["area"],"峰面积")
                     self.assertAlmostEqual(sum(p["area_pct_computed"] for p in run["peaks"]),100)

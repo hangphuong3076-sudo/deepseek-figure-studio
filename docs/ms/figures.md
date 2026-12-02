@@ -40,6 +40,32 @@
 
 这是确定性的已导入峰表求和，不重新寻峰/积分；请求带 `validate:true` 可只验证形状与参数，返回 valid 和 summary。计算默认直接返回合同 4 的结果，调用方应在 UI 核对 basis 和类别列后再提交。面积百分比**不等于质量分数或浓度**，没有响应因子校准。组成图不表明库检索候选已被鉴定。
 
+### 显式报告规则（polish1）
+
+`parameters.report_rule` 可省略或为 null，保持原有不过滤行为；显式 `{}` 也不筛选，百分比缺省为 `of_total`。没有隐藏的 SI=75 或 top-50 默认值：
+
+```json
+{"report_rule":{"min_similarity":75,"similarity_scale":"0-100","top_n_by_area":50,"min_area_pct":null,"percent_basis":"of_total","rule_label":"课题组选择：SI≥75，面积前50","on_missing_similarity":"error"}}
+```
+
+所有键可省略。`min_similarity`、`min_area_pct` 缺省 null，分别为包含等号的下限；`top_n_by_area` 缺省 null，否则须为正整数；`similarity_scale` 缺省 `0-100`，表示阈值单位，输入 run 可各自为 `0-1`、`0-100` 或 `0-999`，不把分数解释为鉴定概率。`percent_basis` 仅支持 `of_total`（缺省）与 `renormalized`；`rule_label` 只补充显示，不改变真实规则。`basis=area` 与 report_rule 的百分比契约不兼容，明确报错；应改为两个面积百分比 basis 之一。
+
+固定顺序：**相似度筛选 → min_area_pct → 按原始 area 取 top-N（相同面积按 RT 升序，RT 缺失排后，再按输入顺序）→ 百分比分母处理 → 类别求和 → merge_below_pct**。若原始 area 不完整，top-N 统一按当前 basis 的全部面积百分比排序并告警，不混用面积与百分比数值。min_area_pct 在筛选前的全部面积百分比上判断，不随前一步筛掉的峰重算。保留未归类/外源类别，重复 RT 不自动去重；top-N 可能将拆分峰重复计数，必须提示。
+
+`of_total` 保持全部积分面积为分母，保留峰合计可小于 100%，不会因此报“百分比不在 100±1”错误；`renormalized` 仅将有效保留峰归一到 100%。无有效保留面积时返回零并告警，不虚构 100%。`area_pct_reported` 先保留源百分比，缺失值不补算；`renormalized` 再除以保留百分比和；全部源百分比不接近 100% 仍告警。`kept_share_of_total` 优先用保留原始 area / 全部有效 area；报告百分比模式中，原始 area 不完整或总面积为零时采用保留报告百分比和，原始 area 不完整另行告警。因此保留份额与有舍入/缺失的报告百分比合计可能略有差异。
+
+运行缺相似度列且设置 min_similarity：预检和执行均以含 run_label 的 ValueError **阻断整个请求**，不返回貌似成功的部分统计。只有显式 `on_missing_similarity:"skip_rule"` 才跳过该运行的相似度步骤（其余规则继续），warnings 与 figure_notes 均写出“未验证 SI 合格”。相似度列存在但某行为空，该峰按 missing_similarity 排除；全空列仍逐峰排除，不能通过 skip_rule 假装合格。导入/尺度推断规则见 [科学依据和表头证据](../references/ms/reporting.md)。
+
+结果新增：
+
+- `report_rule`：解析后的全部规则及 `resolved_similarity_scales:{run_label:scale}`，未设置为 null；summary.parameters 也保留规则。
+- `excluded_peaks:[{run_label,row,rt_min,name,area_pct,reasons}]`：每个排除峰一条，area_pct 是筛选前、当前 basis 的全部面积占比；reasons 记录按执行顺序首次排除的原因（similarity_below、missing_similarity、below_min_area_pct、outside_top_n），不把未执行的后续步骤冒充排除理由。
+- `kept_share_of_total:{run_label:pct}`：各运行保留面积份额，不是跨运行汇总。
+- `figure_notes`：中文规则、百分比基准、逐运行保留份额、歧义/跳过警告、area % 不等于质量分数。绘图调用方应逐句打印，不删去缺 SI 警告。
+- `totals` 增加 input_peak_count、of_total_percent_sum、renormalized_percent_sum；peak_count 是保留峰数，area 仍是全部输入有效面积。类别合并不改变上述分母或总和。
+
+用户标注工作簿没有 SI，因此可选择 `{top_n_by_area:50,percent_basis:"of_total"}`，不能声称同时执行了 SI≥75。不同论文使用 quality>40%、similarity>75%、>90% 或 NIST score≥600，**无可通用套用的统一阈值**，详见上述来源页。
+
 ## 三条联动路由（合同 6）
 
 均需 `confirmed:true`；否则只回显待确认参数，不加载数据或执行分析。成功结果的 `summary.steps` 保留每一步原始 summary；一步失败即返回具体错误，不伪造部分成功。经由现有 Python 路由调用模块函数，不发 HTTP。

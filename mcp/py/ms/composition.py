@@ -2,9 +2,14 @@
 import math
 from copy import deepcopy
 from time import perf_counter
+from .peak_tables import similarity_scale, SIMILARITY_SCALES
 
 AREA_NOTE = "峰面积百分比不等于质量分数或浓度；未应用响应因子"
-DEFAULTS = {"basis": "area_pct_computed", "unassigned_label": "未归类", "merge_below_pct": None}
+DEFAULTS = {"basis": "area_pct_computed", "unassigned_label": "未归类", "merge_below_pct": None,
+            "report_rule": None}
+RULE_DEFAULTS = {"min_similarity": None, "similarity_scale": "0-100", "top_n_by_area": None,
+                 "min_area_pct": None, "percent_basis": "of_total", "rule_label": None,
+                 "on_missing_similarity": "error"}
 # 经验默认值：允许导出百分比逐峰四舍五入带来的 1 个百分点偏差。
 SUM_TOLERANCE = 1.0
 
@@ -13,7 +18,7 @@ def parameters(value=None):
     if value is None:
         value = {}
     if not isinstance(value, dict) or set(value) - set(DEFAULTS):
-        raise ValueError("组成参数只支持 basis、unassigned_label")
+        raise ValueError("组成参数只支持 basis、unassigned_label、merge_below_pct、report_rule")
     p = {**DEFAULTS, **value}
     if p["basis"] not in ("area_pct_reported", "area_pct_computed", "area"):
         raise ValueError("basis 必须为 area_pct_reported、area_pct_computed 或 area")
@@ -27,6 +32,31 @@ def parameters(value=None):
         if p["basis"] == "area":
             raise ValueError("merge_below_pct 只适用于面积百分比")
         p["merge_below_pct"] = float(threshold)
+    rule = p["report_rule"]
+    if rule is not None:
+        if not isinstance(rule, dict) or set(rule) - set(RULE_DEFAULTS):
+            raise ValueError("report_rule 包含未知字段或不是对象")
+        rule = {**RULE_DEFAULTS, **rule}
+        if not isinstance(rule["similarity_scale"], str) or rule["similarity_scale"] not in SIMILARITY_SCALES:
+            raise ValueError("similarity_scale 必须为 0-1、0-100 或 0-999")
+        for key in ("min_similarity", "min_area_pct"):
+            rule[key] = _number(rule[key], key)
+        if rule["min_similarity"] is not None and rule["min_similarity"] > SIMILARITY_SCALES[rule["similarity_scale"]]:
+            raise ValueError("min_similarity 超出 similarity_scale")
+        if rule["min_area_pct"] is not None and rule["min_area_pct"] > 100:
+            raise ValueError("min_area_pct 不得超过 100")
+        top = rule["top_n_by_area"]
+        if top is not None and (isinstance(top, bool) or not isinstance(top, int) or top < 1):
+            raise ValueError("top_n_by_area 必须为正整数或 null")
+        if rule["percent_basis"] not in ("of_total", "renormalized"):
+            raise ValueError("percent_basis 必须为 of_total 或 renormalized")
+        if rule["on_missing_similarity"] not in ("error", "skip_rule"):
+            raise ValueError("on_missing_similarity 必须为 error 或 skip_rule")
+        if rule["rule_label"] is not None and not isinstance(rule["rule_label"], str):
+            raise ValueError("rule_label 必须是字符串或 null")
+        if p["basis"] == "area":
+            raise ValueError("report_rule 输出百分比，请选择 area_pct_computed 或 area_pct_reported")
+        p["report_rule"] = rule
     return p
 
 
@@ -42,6 +72,7 @@ def validate(runs, p):
     if not isinstance(runs, list) or not runs:
         raise ValueError("runs 必须是非空运行列表")
     labels = set()
+    warnings = []
     for run in runs:
         if not isinstance(run, dict):
             raise ValueError("每个 run 必须是对象")
@@ -61,10 +92,85 @@ def validate(runs, p):
                 raise ValueError("每个 peak 必须是对象")
             if peak.get("category") is not None and not isinstance(peak["category"], str):
                 raise ValueError("category 必须是字符串或 null")
-            for key in ("area", "area_pct"):
+            for key in ("area", "area_pct", "similarity"):
                 _number(peak.get(key), key)
+            if p["report_rule"]:
+                _number(peak.get("rt_min"), "rt_min")
+        if p["report_rule"] and p["report_rule"]["min_similarity"] is not None:
+            warnings.extend(_run_similarity(run, p["report_rule"])[1])
     return {"valid": True, "parameters": p, "run_count": len(runs),
-            "warnings": _duplicate_warnings(runs)}
+            "warnings": _duplicate_warnings(runs) + warnings}
+
+
+def _has_similarity_column(run):
+    column = run.get("similarity_column") or run.get("columns", {}).get("similarity") or run.get("columns", {}).get("si")
+    return bool(column) or any(peak.get("similarity") is not None for peak in run["peaks"])
+
+
+def _run_similarity(run, rule):
+    scores = [peak.get("similarity") for peak in run["peaks"]]
+    column = run.get("similarity_column") or run.get("columns", {}).get("similarity") or run.get("columns", {}).get("si")
+    if not _has_similarity_column(run):
+        message = "%s：缺少相似度列，无法执行 min_similarity" % run["run_label"]
+        if rule["on_missing_similarity"] != "skip_rule":
+            raise ValueError(message + "（阻断；可显式选择 on_missing_similarity=skip_rule）")
+        return None, ["警告：" + message + "；已按 skip_rule 跳过本运行的相似度规则，未验证 SI 合格；其余规则仍执行"]
+    scale = run.get("similarity_scale")
+    warnings = []
+    if scale is not None and (not isinstance(scale, str) or scale not in SIMILARITY_SCALES):
+        raise ValueError("%s：similarity_scale 无效" % run["run_label"])
+    if scale is None:
+        scale, ambiguous = similarity_scale(scores, column)
+    else:
+        ambiguous = run.get("similarity_scale_ambiguous", False)
+    if ambiguous:
+        warnings.append("%s：相似度尺度有歧义，暂用 %s；请核对导出并显式设置 run.similarity_scale，不能将 SI 当作鉴定概率" % (run["run_label"], scale or "未知（全空）"))
+    for score in scores:
+        if score is not None and scale and score > SIMILARITY_SCALES[scale]:
+            raise ValueError("%s：相似度超出 %s" % (run["run_label"], scale))
+    return scale, warnings
+
+
+def _filter_peaks(run, rule, percentages, excluded, warnings, notes, resolved):
+    scale = None
+    if rule["min_similarity"] is not None:
+        scale, messages = _run_similarity(run, rule)
+        warnings.extend(messages)
+        notes.extend(messages)
+        resolved[run["run_label"]] = scale
+    candidates = []
+    rejected = {}
+    skip_si = rule["on_missing_similarity"] == "skip_rule" and not _has_similarity_column(run)
+    for i, peak in enumerate(run["peaks"]):
+        reason = None
+        # A present but empty SI column excludes missing rows; only skip_rule bypasses an absent column.
+        if rule["min_similarity"] is not None and not skip_si:
+            score = peak.get("similarity")
+            if score is None:
+                reason = "missing_similarity"
+            elif score / SIMILARITY_SCALES[scale] < rule["min_similarity"] / SIMILARITY_SCALES[rule["similarity_scale"]]:
+                reason = "similarity_below"
+        if reason is None and rule["min_area_pct"] is not None and percentages[i] < rule["min_area_pct"]:
+            reason = "below_min_area_pct"
+        if reason:
+            rejected[i] = reason
+        else:
+            candidates.append(i)
+    if rule["top_n_by_area"] is not None:
+        use_area = all(peak.get("area") is not None for peak in run["peaks"])
+        if not use_area:
+            warnings.append("%s：部分峰缺少原始 area，top-N 统一按当前 basis 的全部面积百分比排序；未混用面积和百分比" % run["run_label"])
+        ranked = sorted(candidates, key=lambda i: (
+            -(run["peaks"][i]["area"] if use_area else percentages[i]),
+            run["peaks"][i].get("rt_min") if run["peaks"][i].get("rt_min") is not None else math.inf, i))
+        for i in ranked[rule["top_n_by_area"]:]:
+            rejected[i] = "outside_top_n"
+    for i, peak in enumerate(run["peaks"]):
+        if i in rejected:
+            excluded.append({"run_label": run["run_label"], "row": peak.get("row", i + 1),
+                "rt_min": peak.get("rt_min"), "name": peak.get("name"), "area_pct": percentages[i],
+                "reasons": [rejected[i]]})
+    return [i for i in candidates if i not in rejected]
 
 
 def compose(runs, options=None):
@@ -72,13 +178,26 @@ def compose(runs, options=None):
     p = parameters(options)
     validate(runs, p)
     categories, sums, totals, warnings = [], {}, {}, []
+    rule = p["report_rule"]
+    excluded, kept_share, notes, resolved = [], {}, [], {}
     field = "area_pct" if p["basis"] == "area_pct_reported" else "area"
     for run in runs:
         label, peaks = run["run_label"], run["peaks"]
         by_category = {}
         missing, uncategorized, external = [], [], []
         total_area = math.fsum(peak["area"] for peak in peaks if peak.get("area") is not None)
-        for i, peak in enumerate(peaks):
+        percentages = [(peak.get("area_pct") or 0.0) if field == "area_pct" else
+                       (peak.get("area") or 0.0) / total_area * 100 if total_area else 0.0 for peak in peaks]
+        selected = (_filter_peaks(run, rule, percentages, excluded, warnings, notes, resolved)
+                    if rule else list(range(len(peaks))))
+        share = math.fsum(percentages[i] for i in selected)
+        kept_share[label] = (math.fsum(peaks[i].get("area") or 0.0 for i in selected) / total_area * 100
+                             if total_area else share)
+        if field == "area_pct" and any(peak.get("area") is None for peak in peaks):
+            kept_share[label] = share
+            warnings.append("%s：原始 area 不完整，保留份额采用保留报告百分比和；未按不完整的原始面积分母计算" % label)
+        for i in selected:
+            peak = peaks[i]
             category = (peak.get("category") or "").strip()
             if not category:
                 category = p["unassigned_label"]
@@ -92,17 +211,25 @@ def compose(runs, options=None):
             if value is None:
                 missing.append(peak.get("row", i + 1))
                 value = 0.0
+            if rule:
+                value = percentages[i]
+                if rule["percent_basis"] == "renormalized":
+                    value = value / share * 100 if share else 0.0
             by_category.setdefault(category, []).append(value)
         values = {k: math.fsum(v) for k, v in by_category.items()}
-        if p["basis"] == "area_pct_computed":
+        if p["basis"] == "area_pct_computed" and not rule:
             values = {k: v / total_area * 100 if total_area else 0.0 for k, v in values.items()}
         total = math.fsum(values.values())
         is_pct = p["basis"] != "area"
         sum_ok = abs(total - 100) <= SUM_TOLERANCE if is_pct else None
-        if is_pct and not sum_ok:
+        if is_pct and not sum_ok and not (rule and rule["percent_basis"] == "of_total"):
             warnings.append("%s：百分比合计 %.6g%%，不在 100±%g 个百分点内（经验默认值）；未重新归一化" % (label, total, SUM_TOLERANCE))
         if not peaks or (field == "area" and total_area == 0):
             warnings.append("%s：峰表为空或总面积为零，不能计算有效面积百分比" % label)
+        if rule and not share:
+            warnings.append("%s：筛选后无有效面积，不能归一化为 100%%" % label)
+        if rule and field == "area_pct" and abs(math.fsum(percentages) - 100) > SUM_TOLERANCE:
+            warnings.append("%s：全部报告百分比合计 %.6g%%，未补齐缺失值；请核对原表" % (label, math.fsum(percentages)))
         if missing:
             warnings.append("%s：%d 个峰缺少 %s，未贡献数值（详见 totals.missing_value_rows）" % (label, len(missing), field))
         if uncategorized:
@@ -113,29 +240,59 @@ def compose(runs, options=None):
         totals[label] = {"total": total, "area": total_area, "percent_sum": total if is_pct else None,
                          "sum_to_100": sum_ok, "missing_value_rows": missing,
                          "uncategorized_rows": uncategorized, "exogenous_categories": external,
-                         "peak_count": len(peaks), "condition": run.get("condition", label),
+                         "peak_count": len(selected), "input_peak_count": len(peaks),
+                         "of_total_percent_sum": share, "renormalized_percent_sum": 100.0 if share else 0.0,
+                         "condition": run.get("condition", label),
                          "condition_unit": run.get("condition_unit")}
     note = ("由每个运行的峰面积 / 该运行全部有效峰面积之和 × 100 计算；不是仪器报告百分比"
             if p["basis"] == "area_pct_computed" else "使用文件报告的峰面积百分比，不再归一化"
             if p["basis"] == "area_pct_reported" else "原始峰面积按类别求和，未转为百分比")
+    if rule and p["basis"] == "area_pct_reported":
+        note = "筛选前使用文件报告的峰面积百分比；缺失值不补齐"
     result = {"categories": categories, "table": [{"category": c, "values": {
                 r["run_label"]: sums[r["run_label"]].get(c, 0.0) for r in runs}} for c in categories],
             "chart_rows": [[r.get("condition", r["run_label"]), c,
                             sums[r["run_label"]].get(c, 0.0)] for r in runs for c in categories],
             "totals": totals, "warnings": warnings,
             "summary": {"template": "gcms-class-composition", "parameters": p,
-                "engine_version": "ms-composition/1.0", "basis_note": note, "area_note": AREA_NOTE,
-                "defaults_basis": "经验默认值：basis=area_pct_computed、空类别标签=未归类、百分比合计容差=1 个百分点、类别合并阈值=null（不合并）",
+                "engine_version": "ms-composition/1.1", "basis_note": note, "area_note": AREA_NOTE,
+                "defaults_basis": "经验默认值：basis=area_pct_computed、空类别标签=未归类、百分比合计容差=1 个百分点、类别合并阈值=null（不合并）、report_rule=null（不筛选）；显式 report_rule 缺省 percent_basis=of_total",
                 "percent_sum_tolerance": SUM_TOLERANCE, "cross_run_alignment": False,
                 "counts": {"runs": len(runs), "categories": len(categories), "peaks": sum(len(r["peaks"]) for r in runs)},
                 "warnings": warnings, "timings": {"total_s": perf_counter() - started}}}
     result["warnings"].extend(_duplicate_warnings(runs))
+    if rule is not None:
+        parts = []
+        if rule["min_similarity"] is not None:
+            parts.append("SI≥%g（尺度 %s）" % (rule["min_similarity"], rule["similarity_scale"]))
+        if rule["min_area_pct"] is not None:
+            parts.append("全部面积占比≥%g%%" % rule["min_area_pct"])
+        if rule["top_n_by_area"] is not None:
+            parts.append("按面积前 %d 峰（同面积按 RT 升序）" % rule["top_n_by_area"])
+            notes.extend(_duplicate_warnings(runs))
+        notes.insert(0, "报告规则（用户显式选择，无通用阈值）：%s%s" % (
+            (rule["rule_label"] + "；") if rule["rule_label"] else "", "；".join(parts) or "不筛选"))
+        basis_note = "百分比基准：%s；%s" % (
+            "全部积分峰面积（of_total），筛选后不重归一" if rule["percent_basis"] == "of_total" else
+            "保留峰重新归一化（renormalized），有效保留峰合计 100%", note)
+        notes.append(basis_note)
+        for label, share in kept_share.items():
+            notes.append("%s：保留峰占全部积分面积 %.6g%%" % (label, share))
+        result["summary"]["basis_note"] = basis_note
+    else:
+        notes.append("报告规则：未设置，保留全部输入峰")
+        notes.append(note)
+        if p["basis"] != "area":
+            notes.extend("%s：保留峰占全部积分面积 %.6g%%" % (label, share) for label, share in kept_share.items())
+    notes.append("area % 不等于质量分数或浓度；未应用响应因子；谱库名称仅为候选")
+    result.update({"report_rule": {**rule, "resolved_similarity_scales": resolved} if rule is not None else None,
+                   "excluded_peaks": excluded, "kept_share_of_total": kept_share, "figure_notes": notes})
     result["summary"]["warnings"] = result["warnings"]
     return present(result, p["merge_below_pct"], p["unassigned_label"])
 
 
 def _duplicate_warnings(runs):
-    return ["%s：输入峰表含 %d 组可能重复/重叠积分（经验默认值 RT 容差 0.002 min）；详见 possible_duplicates" %
+    return ["%s：输入峰表含 %d 组可能重复/重叠积分（经验默认值 RT 容差 0.002 min）；top-N 可能将拆分峰重复计数，未自动去重；详见 possible_duplicates" %
             (run["run_label"], len(run["possible_duplicates"]))
             for run in runs if isinstance(run.get("possible_duplicates"), list) and run["possible_duplicates"]]
 
