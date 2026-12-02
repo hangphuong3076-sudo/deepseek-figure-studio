@@ -380,6 +380,70 @@ class RouteTests(unittest.TestCase):
             result=ms.dispatch("hrms/spectrum",{"sha256":digest,"rt_window":[1,2],"parameters":{"ms_level":1}},ctx)
             self.assertEqual(result["scan_count"],1)
             self.assertEqual(result["scan_indices"],[0])
+            self.assertEqual(result["source"]["scan_indices"], [0])
+            self.assertEqual(result["source"]["rt_window"], [1., 2.])
+            self.assertEqual(result["source"]["rt_min"], 1.)
+            self.assertEqual(result["source"]["request"]["parameters"]["ms_level"], 1)
+            self.assertIsNone(result["source"]["request"]["parameters"]["polarity"])
+
+    def test_every_route_has_replayable_inline_source(self):
+        body = {"mz": [100, 101.0033548, 102.0067096], "intensity": [100, 50, 25],
+            "centroided": True, "polarity": 1, "ms_level": 1,
+            "ignored_output": "must not enter replay"}
+        for name in ("validate", "spectrum", "centroid", "peaks", "deconvolve", "recalibrate"):
+            parameters = {"calibrants": [{"observed_mz": 100, "reference_mz": 100},
+                {"observed_mz": 102, "reference_mz": 102}]} if name == "recalibrate" else {"snr_min": 0}
+            with self.subTest(route=name):
+                result = self.call(name, {**body, "parameters": parameters})
+                source = result["source"]
+                self.assertEqual(source["kind"], "inline")
+                self.assertNotIn("sha256", source)
+                self.assertEqual(source["scan_indices"], [])
+                self.assertIsNone(source["rt_window"])
+                self.assertIsNone(source["rt_min"])
+                self.assertEqual(set(source["request"]),
+                    {"mz", "intensity", "centroided", "polarity", "ms_level", "template", "parameters"})
+                replay = self.call(name, source["request"])
+                self.assertEqual(replay["source"], source)
+                for key in ("mz", "intensity", "peaks", "clusters", "candidates", "valid", "residuals"):
+                    if key in result:
+                        self.assertEqual(replay[key], result[key])
+
+    def test_committed_fixtures_every_route_preserves_cache_source_and_selection(self):
+        with tempfile.TemporaryDirectory(prefix="hrms-source-") as root:
+            ctx = {"data_dir": root}
+            for name in ("hrms_pyteomics_test.mgf", "hrms_pyteomics_test.mzML"):
+                data = instruments.read((FIXTURES/name).read_bytes(), name)
+                store.capture(data, root)
+                sha = data["source"]["sha256"]
+                scans = store.load(root, sha)
+                # The mzML fixture's two profile grids differ: select one RT, without interpolation.
+                last_rt = float(scans["rt_min"][-1])
+                window = [float(scans["rt_min"][0]), last_rt] if name.endswith(".mgf") else [last_rt, last_rt]
+                for selection in ({}, {"scan_index": 1}, {"rt_window": window}):
+                    indices = [i for i, rt in enumerate(scans["rt_min"]) if window[0] <= rt <= window[1]] if "rt_window" in selection else [selection.get("scan_index", 0)]
+                    for operation in ("validate", "spectrum", "centroid", "peaks", "deconvolve", "recalibrate"):
+                        parameters = {"calibrants": [{"observed_mz": 100, "reference_mz": 100},
+                            {"observed_mz": 200, "reference_mz": 200}]} if operation == "recalibrate" else {"snr_min": 0, "max_charge": 3}
+                        body = {"sha256": sha, **selection, "parameters": parameters,
+                            "scan_indices": [999], "rt_min": 999, "summary": {"not": "an input"}}
+                        with self.subTest(fixture=name, selection=selection, operation=operation):
+                            result = ms.dispatch("hrms/"+operation, body, ctx)
+                            source = result["source"]
+                            json.dumps(source, allow_nan=False)
+                            self.assertEqual(source["kind"], "cache")
+                            self.assertEqual(source["sha256"], sha)
+                            self.assertEqual(source["scan_indices"], indices)
+                            self.assertEqual(source["rt_window"], selection.get("rt_window"))
+                            self.assertEqual(source["rt_min"], float(scans["rt_min"][indices[0]]) if len(indices) == 1 else None)
+                            self.assertEqual(set(source["request"]), {"sha256", "template", "parameters",
+                                "rt_window" if "rt_window" in selection else "scan_index"})
+                            self.assertEqual(set(source["request"]["parameters"]), set(TEMPLATES[result["summary"]["template"]]))
+                            replay = ms.dispatch("hrms/"+operation, source["request"], ctx)
+                            self.assertEqual(replay["source"], source)
+                            for key in ("mz", "intensity", "peaks", "clusters", "candidates", "valid", "residuals"):
+                                if key in result:
+                                    self.assertEqual(replay[key], result[key])
 
 
 if __name__ == "__main__":

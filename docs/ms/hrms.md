@@ -76,6 +76,18 @@ RT 窗口：闭区间，单位 min。禁止混合 MS level、极性、profile/ce
 {"summary":{"template":"hrms-small-molecule","parameters":{"所有实际参数":"逐项回显"},"engine_version":"hrms/1.0.0","counts":{"scans":1,"input_points":3,"peaks":3,"clusters":1,"candidates":0},"warnings":["阈值为经验默认值，请确认"],"timings":{"total_seconds":0.001},"operation":"peaks","input":{"centroided":true,"polarity":1,"ms_level":1}}}
 ```
 
+所有六个 `hrms/*` 路由（包括 validate）还在 result 顶层返回可复用的 `source`；图表消费者应原样保留它，用 `sha256` 关联导入文件，用 RT 字段生成来源说明：
+
+```json
+{"source":{"kind":"cache","sha256":"64位小写hex","scan_indices":[0],"rt_window":null,"rt_min":0.004935,"request":{"sha256":"64位小写hex","scan_index":0,"template":"hrms-small-molecule","parameters":{"所有受该模板支持的参数":"执行输入值"}}}}
+```
+
+`scan_indices` 是实际参与分析的扫描（窗口筛选后）；`rt_window` 是用户请求的闭区间分钟范围，逐扫描输入时为 null。仅有一条所选扫描时 `rt_min` 是缓存中的该扫描 RT，多扫描窗口为 null，不发明代表时间。缺失 RT 的缓存仍可能存 0 占位，必须保留导入/分析告警。缓存不含文件名，消费者通过 SHA 关联已有导入记录或显示 SHA，不猜文件名。
+
+`source.request` 可直接作为同一 `hrms/<operation>` 的请求重放（operation 见 summary）。它只含接受的输入键：缓存为 sha256、scan_index 或 rt_window、template、parameters；默认扫描显式记录为 scan_index=0。parameters 只含所选模板支持的实际执行输入参数，在从扫描解析默认 polarity 之前记录，避免将派生结果混入重放请求。请求中的 summary、scan_indices、rt_min 或其他输出/未知字段不会复制进去；输出峰、簇与 mode_evidence 也不会成为参数。
+
+内联输入为 `{"kind":"inline","scan_indices":[],"rt_window":null,"rt_min":null,"request":{...}}`，无虚构 SHA/文件名/RT。request 保留 mz、intensity 及实际提供的 centroided、polarity、ms_level，加上 template 和受支持的 parameters；未声明模式时仍按原启发式重放。即使质心化、归一化或重校准改变了结果数组，request 保存的仍是原始输入，原始缓存不会被覆盖。
+
 | 路由 | 请求差异 | 响应主要字段 |
 | --- | --- | --- |
 | `hrms/validate` | 共用输入；可选任一模板 | valid、blocking_errors、warnings、centroided、polarity、mz_range、resolving_power_estimate、noise、scan_count（缓存总数）、selected_scan_count、units、templates、confirmation_parameters、summary；只做预检查，零噪声无法用正 S/N 门限等情况提前阻断 |
@@ -108,6 +120,10 @@ RT 窗口：闭区间，单位 min。禁止混合 MS level、极性、profile/ce
 ## 分子式联动与包络评分
 
 `link/hrms-formula` 接受顶层 `envelope_peak_indices` 或 `cluster_id`，两者互斥。索引来自相同 spectrum 请求生成的 hrms/peaks 结果，包含所选 peak_index；簇必须包含所选峰且匹配 search.charge。回显 envelope 的峰索引、实际 m/z/强度、来源与理由。未显式选包络时，主结果省略同位素评分并告警；本实现不自动选择包络。所有涉及所选峰的簇/电荷/mono 假设各自返回 formula_hypotheses，保留歧义；只有用户给出的匹配电荷加合物才被搜索。详见 [联动请求与返回约定](figures.md)。
+
+直接 `chem/formula-search` 的 `sha256` + `scan_index` 输入遵循相同的显式包络/省略约定，绝不把缓存全扫描隐式当作分子包络。可传 `envelope_peak_indices`（缓存原扫描按 m/z 排序的零基索引，非 S/N 过滤后的 HRMS 峰表索引），或互斥的 `cluster_id`。直接路径的簇在完整缓存质心峰表上，按 hrms-small-molecule 默认同位素参数生成（不做 S/N 过滤）；实际参数回显在 summary.isotope_evidence.cluster_parameters，不能套用其他模板/过滤参数生成的簇 ID。需自定义峰提取或簇参数时使用 link/hrms-formula。
+
+显式包络必须包含与请求 mz 在 tolerance_ppm 内一致的峰；簇还须匹配 charge。不替用户选 mono 或电荷假设。无显式选择时 isotope_similarity=null、仅按质量/规则评分，并在 summary.warnings 与 summary.isotope_evidence.reason 说明原因。summary.isotope_evidence 同时保留缓存 SHA、扫描索引、包络来源、峰索引与精确 peaks_used；summary.parameters.isotopes_observed 仅为这些实际使用峰，省略评分时为 null。缓存请求不能另传 isotopes_observed，以免来源冲突；内联 centroided=true + isotopes_observed 仍表示调用方已核对的分子包络。
 
 `formula.search` 的 isotopes_observed 应为一个已核对的分子包络，调用方负责范围选择。定义为**名义同位素通道并集上的未平方余弦**，不用 m/z/强度幂权重：
 
