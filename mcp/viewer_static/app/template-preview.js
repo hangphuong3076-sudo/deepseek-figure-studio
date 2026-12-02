@@ -1753,6 +1753,7 @@
   }
 
   function backendSVG(template, opts) {
+    if (['tpl-gcms-tic-overlay', 'tpl-ms-stick', 'tpl-gcms-class-composition'].indexOf(template.id) >= 0) return Promise.resolve(null);
     var adapter = global.Backend;
     if (!adapter || adapter.available !== true || typeof adapter.renderChart !== "function") return Promise.resolve(null);
     var chart = specForTemplate(template);

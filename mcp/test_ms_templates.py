@@ -84,6 +84,16 @@ console.log(JSON.stringify(['tpl-gcms-tic-overlay','tpl-ms-stick','tpl-gcms-clas
         for svg in result:
             self.assertIn('data-render="ms-', svg)
 
+    def test_async_ms_previews_do_not_use_legacy_backend(self):
+        result = node_json(PRELUDE + r"""
+require('./viewer_static/app/chart-render.js'); require('./viewer_static/app/template-preview.js');
+let calls=0;
+global.Backend={available:true,renderChart:async()=>{calls++;return {svg:'<svg>WRONG CONNECTED LINE</svg>'};}};
+Promise.all(['tpl-gcms-tic-overlay','tpl-ms-stick','tpl-gcms-class-composition'].map(id=>TemplatePreview.svgAsync(FigPresets.template(id))))
+ .then(svgs=>console.log(JSON.stringify({calls,ok:svgs.every(svg=>svg.includes('data-render="ms-'))})));
+""")
+        self.assertEqual(result, {"calls": 0, "ok": True})
+
 
 if __name__ == "__main__":
     unittest.main()
