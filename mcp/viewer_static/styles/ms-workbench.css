@@ -3,6 +3,7 @@
 .ms-section, .ms-plot { scroll-margin-top: 52px; }
 .ms-workbench { color: var(--text, #273444); font-size: 13px; }
 .ms-workbench h3 { margin: 0 0 10px; font-size: 15px; }
+.ms-loading .ms-section { display: none; }
 .ms-workbench p { margin: 8px 0; line-height: 1.6; }
 .ms-section { margin: 16px 0; padding: 14px; border: 1px solid var(--border, #cbd5df); border-radius: 8px; }
 .ms-overview { padding: 8px 4px; }
@@ -10,6 +11,15 @@
 .ms-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .ms-field { display: inline-flex; flex-direction: column; gap: 4px; margin: 4px 8px 6px 0; min-width: 0; vertical-align: bottom; }
 .ms-field span { font-size: 12px; }
+.ms-field small { display: block; font-size: 10px; color: var(--muted, #626c79); overflow-wrap: anywhere; }
+.ms-warning { padding: 8px 10px; border-left: 3px solid #b47712; background: #fff3d6; color: #624100; overflow-wrap: anywhere; }
+.ms-warning[hidden] { display: none; }
+.ms-metadata { display: grid; grid-template-columns: 100px 1fr; gap: 6px 12px; }
+.ms-metadata dt { font-weight: 600; }
+.ms-metadata dd { margin: 0; overflow-wrap: anywhere; }
+[data-testid=ms-candidates] button { display: block; text-align: left; }
+[data-ms-bound] { cursor: ew-resize; }
+[data-testid=ms-integrations] { overflow-x: auto; }
 .ms-field input:not([type=checkbox]), .ms-field select { box-sizing: border-box; width: 100%; min-width: 95px; max-width: 300px; padding: 5px; }
 .ms-workbench button { padding: 6px 10px; margin: 4px; cursor: pointer; }
 .ms-workbench button:disabled { cursor: default; opacity: .55; }
