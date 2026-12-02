@@ -2127,9 +2127,10 @@ def tool_figure_ms_figure(a):
     p = a.get("parameters", {})
     if not isinstance(p, dict):
         raise ToolError("MS 图表 parameters 必须是对象")
-    allowed = {"language", "label_map", "figure_notes", "journal_id"} | (
+    allowed = {"language", "label_map", "figure_notes", "journal_id", "allow_preview", "title", "x_label", "y_label"} | (
                {"offset_fraction", "peak_labels", "numbered_labels", "normalization_note", "x_range"} if template_id == "tpl-gcms-tic-overlay" else
-               {"top_n", "mirror_query_peaks", "nominal_mass", "library_name", "library_score", "normalization_note", "x_range"} if template_id == "tpl-ms-stick" else
+               {"top_n", "mirror_query_peaks", "nominal_mass", "library_name", "library_score", "normalization_note", "x_range",
+                "run_label", "rt_min", "background_window", "query_name", "library_record_id", "score_scale"} if template_id == "tpl-ms-stick" else
                {"merge_below_pct", "horizontal", "value_label_min_pct"})
     if set(p) - allowed:
         raise ToolError("当前 MS 模板不支持参数：%s" % "、".join(sorted(set(p) - allowed)))
@@ -2142,7 +2143,7 @@ def tool_figure_ms_figure(a):
         raise ToolError("label_map 必须是 category → 非空英文标签的对象")
     if not isinstance(p.get("figure_notes", []), list) or any(not isinstance(v, str) for v in p.get("figure_notes", [])):
         raise ToolError("figure_notes 必须是字符串数组")
-    for key in ("horizontal", "numbered_labels", "nominal_mass"):
+    for key in ("horizontal", "numbered_labels", "nominal_mass", "allow_preview"):
         if key in p and not isinstance(p[key], bool):
             raise ToolError(key + " 必须是布尔值")
     if "x_range" in p and (not isinstance(p["x_range"], list) or len(p["x_range"]) != 2 or any(
@@ -2155,11 +2156,13 @@ def tool_figure_ms_figure(a):
         raise ToolError("value_label_min_pct 必须是 0–100 的有限数值")
     if "normalization_note" in p and not isinstance(p["normalization_note"], (str, bool)):
         raise ToolError("normalization_note 必须是字符串或布尔值")
-    for key in ("journal_id", "library_name"):
+    for key in ("journal_id", "library_name", "title", "x_label", "y_label", "run_label", "background_window", "query_name", "library_record_id", "score_scale"):
         if key in p and not isinstance(p[key], str):
             raise ToolError(key + " 必须是字符串")
     if "library_score" in p and (isinstance(p["library_score"], bool) or not isinstance(p["library_score"], (int, float)) or not math.isfinite(p["library_score"])):
         raise ToolError("library_score 必须是有限数值（保留调用方量表）")
+    if "rt_min" in p and (isinstance(p["rt_min"], bool) or not isinstance(p["rt_min"], (int, float)) or not math.isfinite(p["rt_min"]) or p["rt_min"] < 0):
+        raise ToolError("rt_min 必须是非负有限数值")
     journal_id = p.get("journal_id") or doc.get("canvas", {}).get("journal_preset_id") or "nature-single"
     journal = _journal_preset(journal_id)
     if not journal:
@@ -2167,6 +2170,58 @@ def tool_figure_ms_figure(a):
     result = a.get("result", {})
     if not isinstance(result, dict) or result.get("requires_confirmation"):
         raise ToolError("请提供已确认的 MS 分析结果")
+    resolution_messages = []
+    preview_used = False
+
+    def full_resolution(source, route):
+        nonlocal preview_used
+        chart = source.get("chart", {})
+        if not (source.get("decimated") or source.get("omitted_points", 0) or chart.get("decimated") or chart.get("omitted_points", 0)):
+            return source
+        if p.get("allow_preview") is True:
+            preview_used = True
+            resolution_messages.append("PREVIEW：显式允许降采样色谱/截断质谱；不适合完整分辨率报告")
+            return source
+        import ms
+        source_p = source.get("summary", {}).get("parameters", {})
+        request = dict(source_p.get("request", {}))
+        sha = source.get("sha256") or request.get("sha256")
+        suggestion = "请用 figure_ms_analyze 重新请求 %s，parameters.max_points=10000；或显式 parameters.allow_preview=true（图注标为预览）" % route
+        if not sha:
+            raise ToolError("拒绝降采样/截断 MS 结果；" + suggestion)
+        request["sha256"] = sha
+        request["confirmed"] = True
+        if route == "gcms/spectrum" and not any(k in request for k in ("peak_id", "rt_min")):
+            if "rt_min" not in source:
+                raise ToolError("缺少质谱提取位置；" + suggestion)
+            request["rt_min"] = source["rt_min"]
+        request["parameters"] = {**{k: v for k, v in source_p.items() if k != "request"}, "max_points": 10000}
+        request["template"] = source.get("summary", {}).get("template", "gcms-product-screen")
+        try:
+            full = ms.dispatch(route, request, {"data_dir": FIGPATHS.data_dir()})
+        except (ValueError, LookupError, TypeError) as exc:
+            raise ToolError("无法重取完整分辨率 MS 数据：%s；%s" % (exc, suggestion)) from exc
+        if full.get("omitted_points", 0) or full.get("decimated") or full.get("chart", {}).get("decimated"):
+            raise ToolError("完整数据超过当前接口点数上限；" + suggestion)
+        resolution_messages.append("已从 SHA-256 %s 重新请求完整分辨率 %s（max_points=10000）" % (sha, route))
+        return {**source, **full}
+
+    if template_id == "tpl-gcms-tic-overlay":
+        result = ({**result, "traces": [full_resolution(t, "gcms/chromatogram") for t in result["traces"]]}
+                  if "traces" in result else full_resolution(result, "gcms/chromatogram"))
+    elif template_id == "tpl-ms-stick":
+        if result.get("match") and result.get("spectrum", {}).get("omitted_points", 0) and not p.get("allow_preview"):
+            raise ToolError("联动谱库分数来自截断查询谱；请用原 SHA-256 重请求 link/gcms-library，parameters.max_points=10000 后重新匹配；或显式 parameters.allow_preview=true")
+        result = ({**result, "spectrum": full_resolution(result["spectrum"], "gcms/spectrum")}
+                  if "spectrum" in result else full_resolution(result, "gcms/spectrum"))
+    if "data" in a:
+        supplied = a["data"]
+        flags = [supplied, supplied.get("source_info", {})] if isinstance(supplied, dict) else []
+        if any(f.get("decimated") or f.get("omitted_points", 0) for f in flags):
+            if not p.get("allow_preview"):
+                raise ToolError("拒绝降采样/截断 MS 显式表格；请从原 SHA-256 用 figure_ms_analyze 重新请求完整分辨率 result，或显式 parameters.allow_preview=true")
+            preview_used = True
+            resolution_messages.append("PREVIEW：显式表格标记为降采样/截断")
     if not isinstance(result.get("figure_notes", []), list) or any(not isinstance(v, str) for v in result.get("figure_notes", [])):
         raise ToolError("result.figure_notes 必须是字符串数组")
     if result.get("report_rule") is not None and not isinstance(result["report_rule"], dict):
@@ -2199,9 +2254,7 @@ def tool_figure_ms_figure(a):
             data = {"columns": ["m/z", "Relative abundance (%)"], "rows": rows}
         elif template_id == "tpl-gcms-class-composition":
             totals = result.get("totals", {})
-            units = {str(v.get("condition")): v.get("condition_unit") for v in totals.values()}
-            rows = [[str(x) + (" " + units[str(x)] if units.get(str(x)) else ""), value, category]
-                    for x, category, value in result.get("chart_rows", [])]
+            rows = [[str(x), value, category] for x, category, value in result.get("chart_rows", [])]
             basis = result.get("summary", {}).get("parameters", {}).get("basis")
             data = {"columns": ["Condition", "Peak area (a.u.)" if basis == "area" else "Peak area (%)", "Category"], "rows": rows}
         else:
@@ -2235,10 +2288,38 @@ def tool_figure_ms_figure(a):
         except (TypeError, ValueError) as exc:
             raise ToolError(str(exc)) from exc
     meta = {**p, "template_id": template_id, "top_n": p.get("top_n", 6),
-            "figure_notes": list(result.get("figure_notes", [])) + p.get("figure_notes", []),
+            "figure_notes": list(result.get("figure_notes_en" if p["language"] == "en" and "figure_notes_en" in result else "figure_notes", [])) + p.get("figure_notes", []),
             "report_rule": result.get("report_rule")}
     if template_id == "tpl-gcms-class-composition":
         meta["merge_below_pct"] = p["merge_below_pct"]
+        meta["bars"] = result.get("bars", [])
+    if preview_used:
+        meta["figure_notes"].append("PREVIEW: decimated chromatogram / truncated spectrum; incomplete resolution." if p["language"] == "en" else "预览：降采样色谱 / 截断质谱，非完整分辨率。")
+    if template_id == "tpl-ms-stick":
+        source = result.get("spectrum", result)
+        meta["background_subtracted"] = bool(source.get("background_indices"))
+        request = source.get("summary", {}).get("parameters", {}).get("request", {})
+        sha = source.get("sha256") or request.get("sha256")
+        meta.setdefault("run_label", source.get("run_label") or ("SHA-256 " + sha[:12] if sha else "未提供" if p["language"] == "zh" else "not supplied"))
+        if source.get("rt_min") is not None:
+            meta.setdefault("rt_min", source["rt_min"])
+        if "background_window" not in meta:
+            indices = source.get("background_indices", [])
+            if indices and sha:
+                from ms import store as ms_store
+                try:
+                    times = ms_store.load(FIGPATHS.data_dir(), sha)["rt_min"]
+                    ranges = []
+                    for i in indices:
+                        if ranges and i == ranges[-1][-1] + 1:
+                            ranges[-1].append(i)
+                        else:
+                            ranges.append([i])
+                    meta["background_window"] = "; ".join("%.5g-%.5g min" % (times[r[0]], times[r[-1]]) for r in ranges)
+                except (ValueError, LookupError):
+                    meta["background_window"] = "scan indices " + ", ".join(map(str, indices))
+            else:
+                meta["background_window"] = ("scan indices " + ", ".join(map(str, indices))) if indices else "未提供" if p["language"] == "zh" else "not supplied"
     if isinstance(meta["top_n"], bool) or not isinstance(meta["top_n"], int) or not 0 <= meta["top_n"] <= 20:
         raise ToolError("top_n 必须是 0–20 的整数（经验显示上限）")
     if "mirror_query_peaks" in p:
@@ -2257,7 +2338,7 @@ def tool_figure_ms_figure(a):
                                 all(abs(row[0] - round(row[0])) < 1e-8 for row in data["rows"]))
     summary = {"template": template_id, "parameters": {**p, "top_n": meta["top_n"]} if template_id == "tpl-ms-stick" else p,
                "source_summary": result.get("summary"), "defaults_basis": "经验默认值：TIC 最大强度偏移比例 0.35、杆谱最强标签数 6、显示上限 20",
-               "warnings": list(result.get("warnings", []))}
+               "warnings": list(result.get("warnings", [])) + resolution_messages}
     data["source_info"] = {**data.get("source_info", {}), "ms_figure": meta, "ms_summary": summary}
     _require_template_applicable(template_id)
     built = bcall("presets.template_from_stats", template_id=template_id, data=data,
@@ -2270,6 +2351,12 @@ def tool_figure_ms_figure(a):
     element["transform"] = a.get("transform") or {"x": 4, "y": 4, "w": doc["canvas"]["width_mm"] - 8,
                                                    "h": doc["canvas"]["height_mm"] - 8, "rotation": 0}
     spec = element["chart"]
+    for key, axis in (("x_label", "xLabel"), ("y_label", "yLabel")):
+        if key in p:
+            spec["characterization"][key] = p[key]
+            spec["axes"][axis] = p[key]
+    if "title" in p:
+        spec["title"] = p["title"]
     spec["journalId"] = journal_id
     element["style"] = {**element.get("style", {}), "fontFamily": journal["font_family"],
                         "fontSizePt": journal["base_font_pt"], "strokeWidthPt": journal["line_width_pt"]}

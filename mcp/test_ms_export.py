@@ -44,10 +44,10 @@ class MsViewerExportTests(unittest.TestCase):
             os.environ["ELECTRON_RUN_AS_NODE"] = cls.old_electron
         cls.temp.cleanup()
 
-    def export_bytes(self, doc, fmt):
+    def export_bytes(self, doc, fmt, **options):
         request = urllib.request.Request(
             self.viewer.base + "/api/export",
-            data=json.dumps({"doc": doc, "format": fmt, "dpi": 300}, ensure_ascii=False).encode("utf-8"),
+            data=json.dumps({"doc": doc, "format": fmt, "dpi": 300, **options}, ensure_ascii=False).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
@@ -59,6 +59,31 @@ class MsViewerExportTests(unittest.TestCase):
 
     def export_svg(self, doc):
         return self.export_bytes(doc, "svg").decode("utf-8")
+
+    def test_scoped_ms_composition_legend_is_visible_in_cold_and_warm_png(self):
+        import copy
+        from PIL import Image
+        _, doc = self.publication_docs()[-1]
+        first = next(e for e in doc["elements"] if e["type"] == "chart")
+        second = copy.deepcopy(first)
+        second["id"] = "second-composition"
+        second["transform"]["x"] = 140
+        doc["elements"].append(second)
+        for chart in (second, first, second):
+            svg = self.export_bytes(doc, "svg", panel_id=chart["id"]).decode("utf-8")
+            root = ET.fromstring(svg)
+            selected = root.find(".//*[@data-fig-id='%s']" % chart["id"])
+            self.assertIsNotNone(selected)
+            legends = selected.findall(".//*[@data-ms-legend='true']")
+            self.assertEqual(len(legends), 2)
+            self.assertEqual({t.text for t in legends}, {"Pyrazines", "Acids"})
+            png = self.export_bytes(doc, "png", panel_id=chart["id"])
+            self.assertEqual(png, self.export_bytes(doc, "png", panel_id=chart["id"]))
+            image = Image.open(io.BytesIO(png)).convert("RGB")
+            # MS text boxes are in 300-dpi chart coordinates, the exact scoped PNG origin.
+            for text in legends:
+                x,y,w,h = map(float, text.get("data-ms-text-box").split(","))
+                self.assertLess(min(image.crop((int(x),int(y),math.ceil(x+w),math.ceil(y+h))).getextrema()[0]), 100)
 
     def publication_docs(self):
         base = self.server.tool_figure_create({"width_mm": 89, "height_mm": 130})["doc"]

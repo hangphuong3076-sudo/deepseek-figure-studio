@@ -6,6 +6,8 @@
 
 `figure_ms_figure` 请求 `{doc,template_id,result|data,parameters?,palette_id?,transform?}`，返回 `{ok,doc,template_id,summary,warnings}`。`result` 是路由的 result 对象；`data` 是显式 `{columns,rows}`，与 result 二选一。显式表格列顺序为 x、y、group（杆谱只有 x、y）；列名不限。所有参数和来源 summary 随图表的 `data.source_info.ms_summary` 留存。默认图表填满画布内 4 mm 页边距，transform 可覆盖。
 
+结果或显式表格带 `decimated:true` / `omitted_points>0` 时默认拒绝投稿建图。若分析 summary 保留原 SHA-256 和提取参数，工具先以原参数、`max_points:10000` 重请求完整色谱或质谱，再检查是否仍截断；失败时不给部分成功图，并提示具体重请求方式。联动谱库匹配若用了截断查询，必须重新运行 `link/gcms-library` 并重新匹配，不能沿用原分数。只有显式 `parameters.allow_preview:true` 才允许原预览，warnings 和导出图注均标明 PREVIEW / 预览。超过接口 10000 点上限时仍拒绝完整图，不能把较大预览称作全分辨率。
+
 | 模板 | result 形状 | 参数与显示约定 |
 | --- | --- | --- |
 | TIC 叠放 | `{traces:[{run_label,chart:{columns:["rt_min","raw",...],rows:[...]}}]}`；单个 chromatogram 结果也可用 | `offset_fraction=0.35`；偏移 = 运行序号 × 所有输入曲线最大强度 × 比例，写入图注。运行名沿共同右边界标在各自基线上。`peak_labels:[{x,label,run_label?}]` 指定候选标注；不传 run_label 时绑定第一条曲线。密集峰用 `numbered_labels:true` 生成编号和图下注释表，保留重复 RT/候选。 |
@@ -22,7 +24,9 @@
 
 组成图的百分比段值在单栏显示为整数、双栏显示到一位小数（均为显示四舍五入，不改数据或阈值判断）；这是为保留印刷字号的呈现约定。图宽不足以放入所请求的全部段值时明确报错。
 
-`result.figure_notes`、`result.report_rule.rule_label` 和调用方 `parameters.figure_notes` 均作为图注逐行排版、自动折行，重复句子去重。源端报告规则和中文说明逐字保留，即使 language=en 也不机翻；投稿时由调用方明确提供英文原文。百分比科学提醒始终保留，不会被规则图注替换。图形层只展示规则，不执行 SI/top-N 分析筛选。
+`result.figure_notes`、`result.report_rule.rule_label` 和调用方 `parameters.figure_notes` 均作为图注逐行排版、自动折行，重复句子去重。组成后端另提供固定双语模板生成的 `figure_notes_en`；默认英文模式使用该版本，中文模式保留 `figure_notes`。两者均打印百分比来源/分母、真实规则、逐运行 kept share，以及未验证 SI 的明确警告；不把 skip_rule 误写成通过 SI 阈值。用户原文、规则标签和无法对应固定英文模板的来源警告不机翻。百分比科学提醒始终保留，图形层只展示规则，不执行 SI/top-N 分析筛选。
+
+`parameters.title`、`x_label`、`y_label` 可编辑标题图注和轴标签，也兼容直接图表的 `characterization.title/y_label/x_label`。组成图轴标签用所提供的条件名及单位，例如 `HTL temperature (°C)`。已归一的多运行叠图显示 `Relative TIC (offset)`；单曲线不打印垂直偏移句。杆谱/镜像图支持 `run_label`、`rt_min`、`background_window`（明确窗口字符串）、`query_name`、`library_name`、`library_record_id`、`library_score`、`score_scale`；英文默认、`language:zh` 切换内置措辞。从 gcms/spectrum 结果自动提取 RT、SHA 和实际背景扫描时间窗；没有运行名时以 SHA 标记而不猜文件名。镜像明确向上为查询、向下为候选参考；缺失记录或量表写 not supplied，不编造。匹配分数绝不当作 NIST SI。
 
 TIC 和杆谱均支持 `x_range:[min,max]`；裁剪不会改变原始 inline 表格、归一分母或 TIC 全局偏移基准。TIC 的标注只显示范围内峰，带引线并避让；编号表放在图注区。`normalization_note` 接受明确字符串；传 true 时，TIC 说明保留原始强度及垂直偏移，杆谱说明各侧基峰独立归一为 100%，不隐式归一 TIC。
 
@@ -40,11 +44,13 @@ TIC 和杆谱均支持 `x_range:[min,max]`；裁剪不会改变原始 inline 表
 {"runs":[{"run_label":"HTL-300-oil","condition":300,"condition_unit":"°C","peaks":[{"area":30,"area_pct":null,"category":"吡嗪类"},{"area":70,"area_pct":null,"category":""}]}],"parameters":{"basis":"area_pct_computed","unassigned_label":"未归类","merge_below_pct":null}}
 ```
 
-输出固定包含 `categories`、`table:[{category,values:{run_label:value}}]`、`chart_rows:[[condition,category,value]]`、`totals`、`warnings`、`summary`。无 condition 时用 run_label。每个 run_label 必须唯一；不按 RT、名称或分子式跨运行对齐。类别空格会去除，null/空类别保留在可配置标签下。
+输出固定包含 `categories`、`table:[{category,values:{run_label:value}}]`、`chart_rows:[[bar_key,category,value]]`、`bars`、`totals`、`warnings`、`summary`。**bar_key 默认是 run_label，已不再是 condition**；条件、`condition_unit`、可选 `condition_label` 留在 totals/bars 元数据。每个 run_label 必须唯一；相同显示条件的多个运行默认是分别标注运行名的独立柱，绝不把百分比相加。无 condition 时用 run_label。不按 RT、名称或分子式跨运行对齐。
+
+`parameters.replicate_mode` 默认 `"separate"`；只有显式 `"mean"` 才按相同 condition + condition_unit 分组，对**各运行先计算的类别值等权平均**，不按总面积加权。`table`、`totals` 和 kept share 仍逐运行保留；`bars` 提供 key、label、condition/unit/label、run_labels、n、各类别 sd。SD 是样本标准差（分母 n−1），n=1 时为 null，图注显示 NA；图注逐类别打印 mean +/- SD 和 n。合并类别后从逐运行合并值重新算 SD，不能把 SD 相加。`"sum"` 和其他模式在预检/执行均拒绝。直接显式表格须由调用方把运行身份放在 x 列，不能用相同的条件文字冒充多个运行。
 
 三个 basis 的含义：
 
-- `area_pct_reported`：按文件 `area_pct` 求和。缺失值不贡献数值，明确列出缺失行；不会用 area 或预计算值补齐，也不重归一。
+- `area_pct_reported`：按文件 `area_pct` 求和。任一运行全部缺失（包括空表）时，预检和执行均阻断整个请求，点名运行并提示显式改用 `area_pct_computed`；部分缺失时 `missing_rows:{run_label:[原表行号]}`、warnings、figure_notes 同时列明，仍保留 totals.missing_value_rows 兼容字段。缺失检查基于筛选前全部输入行，不被 top-N 隐藏；不会用 area 或预计算值补齐，也不重归一。
 - `area_pct_computed`（**经验默认值**）：每个运行内按 `area / Σ有效area × 100` 计算，再按类别求和；不信任可能过期的 `area_pct_computed` 字段。分母包含未归类和其他/外源，不能把它们悄悄去掉。
 - `area`：原始 area 按类别求和，保留面积尺度；百分比合计字段为 null。
 
