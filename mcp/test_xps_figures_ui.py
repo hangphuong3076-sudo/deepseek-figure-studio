@@ -151,8 +151,11 @@ class XpsFiguresBrowserTest(unittest.TestCase):
             self.assertTrue(rendered['visibleLabels'], 'Panel export must include the first-row labels')
             if figure['kind'] == 'survey':
                 self.assertFalse(rendered['peaksOverlap'], 'Confirmed-element labels must not overlap')
-                self.assertIn('C · sample-1', svg)
-                self.assertIn('C · sample-2', svg)
+                annotations = rendered['charts'][0]['chart']['characterization']['peak_annotations']
+                self.assertEqual({a['label'] for a in annotations}, {'C 1s', 'O 1s', 'N 1s'})
+                self.assertEqual(len(annotations), 3)
+                self.assertIn('C 1s', svg)
+                self.assertIn('O 1s', svg)
                 continue
             self.assertEqual((rendered['layout']['rows'], rendered['layout']['cols']), (1, 2))
             charts = rendered['charts']
@@ -183,6 +186,67 @@ class XpsFiguresBrowserTest(unittest.TestCase):
         page.wait_for_function('(n)=>App.doc.elements.length===n', arg=len(json.loads(original)))
         self.assertEqual(page.evaluate('JSON.stringify(App.doc.elements)'), original)
         self.assertEqual(page.evaluate('App.doc.canvas'), canvas)
+
+    def test_survey_unique_orbitals_subset_labels_and_compact_peak_layout(self):
+        page = self.page()
+        result = page.evaluate(r"""async () => {
+          const operations=[];
+          for (let i=1;i<=4;i++) {
+            const name=String(i).padStart(2,'0'), confirmed=i===1?['C','O','Ca']:['C','O','Ca','K'];
+            const rows=Array.from({length:1201},(_,x)=>[x,100+30*i+
+              [[285,300],[295,260],[347,400],[531,650]].reduce((sum,[center,height])=>
+                sum+height*Math.exp(-(((x-center)/2)**2)),0)]);
+            operations.push({op:'add_element',element:{id:'survey-'+name,type:'chart',name:'Survey',parent_id:null,children:[],z:i,
+              transform:{x:0,y:0,w:180,h:135,rotation:0},style:{},chart:{chartType:'line',mapping:{x:'BE',y:'Intensity'},axes:{},
+                characterization:{technique:'XPS',curves:[]},data:{inline:{columns:['BE','Intensity'],rows},source_info:{
+                  sha256:String(i).padStart(64,'0'),file_name:name+'.vms',block_label:'Survey',elements:{confirmed}}}}}});
+          }
+          await App.commit(operations);
+          const result=await XpsFigures.build({chartIds:operations.map(o=>o.element.id),includeSurvey:true});
+          const c=FigDoc.descendants(App.doc,result.figures[0].id).find(e=>e.chart).chart;
+          return {panel:result.figures[0].id,annotations:c.characterization.peak_annotations,
+            expectedCount:new Set(operations.flatMap(o=>o.element.chart.data.source_info.elements.confirmed)).size,
+            maximum:Math.max(...c.data.inline.rows.map(r=>r[1])),upper:c.axes.yMax};
+        }""")
+        labels = [a['label'] for a in result['annotations']]
+        self.assertEqual(len(labels), result['expectedCount'])
+        self.assertEqual(set(labels), {'C 1s', 'O 1s', 'Ca 2p', 'K 2p (02–04)'})
+        self.assertGreater(result['upper'], result['maximum'])
+        self.assertLessEqual(result['upper'], result['maximum'] * 1.3)
+        for dpi in (96, 300):
+            with self.subTest(dpi=dpi):
+                geometry = page.evaluate(r"""({id,dpi}) => {
+                  const mount=document.createElement('div');mount.style.cssText='position:absolute;left:-10000px';
+                  const doc=JSON.parse(JSON.stringify(App.doc));doc.canvas.dpi=dpi;
+                  mount.innerHTML=FigExport.toSVGString(doc,{panel_id:id});document.body.appendChild(mount);
+                  const texts=[...mount.querySelectorAll('text[data-chart-part="peak"]')];
+                  const boxes=texts.map(t=>t.getBoundingClientRect());
+                  const overlap=boxes.some((a,i)=>boxes.slice(i+1).some(b=>
+                    a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom));
+                  const curves=[...mount.querySelectorAll('polyline[data-chart-part="series"]')].map(el=>
+                    [...el.points].map(p=>new DOMPoint(p.x,p.y).matrixTransform(el.getScreenCTM())));
+                  const touchesCurve=boxes.some(box=>curves.some(points=>points.some((b,i)=>{
+                    if(!i)return false;const a=points[i-1];
+                    const left=Math.max(box.left,Math.min(a.x,b.x)),right=Math.min(box.right,Math.max(a.x,b.x));
+                    if(left>right)return false;
+                    const y=x=>a.y+(b.y-a.y)*(x-a.x)/(b.x-a.x||1);
+                    return Math.min(y(left),y(right))<=box.bottom;
+                  })));
+                  const legend=mount.querySelector('[data-shared-legend="true"]');
+                  const legendBelow=legend.getBoundingClientRect().top>Math.max(...boxes.map(b=>b.bottom));
+                  const bounds=mount.querySelector('svg').getBoundingClientRect();
+                  const visible=boxes.every(b=>b.top>=bounds.top&&b.bottom<=bounds.bottom&&b.left>=bounds.left&&b.right<=bounds.right);
+                  const legendText=legend.textContent;mount.remove();
+                  return {count:texts.length,overlap,touchesCurve,legendBelow,legendText,visible,curves:curves.length};
+                }""", {'id': result['panel'], 'dpi': dpi})
+                self.assertEqual(geometry['count'], result['expectedCount'])
+                self.assertFalse(geometry['overlap'], 'Element label bounding boxes must not overlap')
+                self.assertEqual(geometry['curves'], 4)
+                self.assertFalse(geometry['touchesCurve'], 'Labels must clear the top spectrum across their full width')
+                self.assertTrue(geometry['visible'])
+                self.assertTrue(geometry['legendBelow'])
+                for name in ('01', '02', '03', '04'):
+                    self.assertIn(name, geometry['legendText'])
 
     def test_layouts_unfitted_and_invalid_input_are_atomic(self):
         page = self.page()

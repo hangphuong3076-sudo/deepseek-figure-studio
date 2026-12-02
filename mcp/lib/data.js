@@ -36,8 +36,8 @@
 (function (global) {
   "use strict";
 
-  // XPS publication survey label lanes: empirical defaults (经验默认值).
-  var XPS_PEAK_LABEL_GAP_EM = 0.6, XPS_PEAK_LABEL_LINE_EM = 1.5;
+  // XPS publication survey label clearance: empirical default (经验默认值).
+  var XPS_PEAK_LABEL_GAP_EM = 0.6;
 
   /* ====================================================================
    * Errors
@@ -4336,19 +4336,46 @@
     var drawnPeaks = 0, skippedPeaks = 0;
     var f = fr.tickF;
     var publicationSurvey = spec.data && spec.data.source_info && spec.data.source_info.xps_figures;
-    var peakLabels = {}, labelLanes = [];
+    var peakLabels = {}, placedLabels = [];
     if (publicationSurvey && publicationSurvey.kind === "survey") {
+      var screenCurves = series.map(function (se) {
+        return se.points.map(function (p) { return {x:sx(xT(p.x)), y:sy(p.y * se.scale + se.yShift)}; });
+      });
+      // Use the curve envelope under the whole text box, including segments between sparse points.
+      function curveTop(left, right) {
+        var top = plotDataBottom(fr);
+        screenCurves.forEach(function (points) {
+          points.forEach(function (b, index) {
+            if (b.x >= left && b.x <= right) top = Math.min(top, b.y);
+            if (!index) return;
+            var a = points[index - 1], lo = Math.max(left, Math.min(a.x, b.x)), hi = Math.min(right, Math.max(a.x, b.x));
+            if (lo > hi || a.x === b.x) return;
+            [lo, hi].forEach(function (x) { top = Math.min(top, a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)); });
+          });
+        });
+        return top;
+      }
       char.peak_annotations.map(function (pa, index) { return {pa:pa, index:index}; })
         .filter(function (p) { return p.pa.label && xT(p.pa.x) >= tMin && xT(p.pa.x) <= tMax; })
         .sort(function (a, b) { return sx(xT(a.pa.x)) - sx(xT(b.pa.x)); })
         .forEach(function (p) {
           var size = fontPx(presPeakStyle(ctx, p.pa.id).fontSizePt || f / u, ctx.dpi);
           var width = textW(p.pa.label, size), gap = size * XPS_PEAK_LABEL_GAP_EM;
-          var left = Math.max(fr.x0, Math.min(sx(xT(p.pa.x)) - width / 2, fr.x0 + fr.pw - width));
-          var lane = 0;
-          while (lane < labelLanes.length && left < labelLanes[lane] + gap) lane++;
-          labelLanes[lane] = left + width;
-          peakLabels[p.index] = {x:left + width / 2, y:fr.y0 + size * (1.2 + lane * XPS_PEAK_LABEL_LINE_EM)};
+          var peakX = sx(xT(p.pa.x)), peakY = curveTop(peakX - 1, peakX + 1), best;
+          [0, -0.6, 0.6].forEach(function (shift) {
+            var left = Math.max(fr.x0, Math.min(peakX + shift * width - width / 2, fr.x0 + fr.pw - width));
+            var right = left + width;
+            var y = curveTop(Math.min(left, peakX), Math.max(right, peakX)) - gap - size * 0.3;
+            var collision;
+            while ((collision = placedLabels.find(function (box) {
+              return left < box.right + gap && right + gap > box.left && y - size < box.bottom + gap && y + size * 0.3 + gap > box.top;
+            }))) y = collision.top - gap - size * 0.3;
+            var cost = Math.abs(left + width / 2 - peakX) + Math.abs(peakY - y) + Math.max(0, fr.y0 - (y - size)) * 100;
+            if (!best || cost < best.cost) best = {x:left + width / 2, y:y, peakY:peakY, size:size,
+              left:left, right:right, top:y - size, bottom:y + size * 0.3, cost:cost};
+          });
+          placedLabels.push(best);
+          peakLabels[p.index] = best;
         });
     }
     for (i = 0; i < char.peak_annotations.length; i++) {
@@ -4360,11 +4387,12 @@
       var pkStyle = presPeakStyle(ctx, pa.id);
       // R6：峰线止于数据区底（不压进 sticks 参考带）；tMin/tMax 已按
       // 用户范围收紧，范围外峰计入 skippedPeaks 如实报告。
-      var labelFloor = labelLanes.length ? fr.y0 + f * (1.2 + labelLanes.length * XPS_PEAK_LABEL_LINE_EM) : fr.y0;
-      parts.push(lineEl(ppx, labelFloor, ppx, plotDataBottom(fr), "#888888",
-        ' stroke-width="' + px(STYLE_DEFAULTS.zeroWidthPt * u) +
-        '" stroke-dasharray="' + dashPt("3 2.25", u) +
-        '" data-chart-part="peak"' +
+      var placed = peakLabels[i];
+      parts.push(lineEl(ppx, placed ? placed.peakY - placed.size * 0.15 : fr.y0,
+        placed ? placed.x : ppx, placed ? placed.y + placed.size * 0.3 : plotDataBottom(fr), "#888888",
+        ' stroke-width="' + px(STYLE_DEFAULTS.zeroWidthPt * u) + '"' +
+        (placed ? '' : ' stroke-dasharray="' + dashPt("3 2.25", u) + '"') +
+        ' data-chart-part="peak"' +
         (pa.id ? ' data-peak-id="' + esc(pa.id) + '"' : "")));
       if (pa.label) {
         var labelPosition = peakLabels[i] || {x:ppx, y:fr.y0 + f * 1.2};

@@ -6,7 +6,7 @@
   var SURVEY_SPAN_EV = 500, SURVEY_OFFSET_FRACTION = 0.8;
   var MAIN_LINE_SEARCH_EV = 6, Y_PADDING_FRACTION = 0.06;
   var RESIDUAL_GAP_FRACTION = 0.15;
-  var SURVEY_LABEL_HEADROOM_PER_SAMPLE = 0.12;
+  var SURVEY_LABEL_HEADROOM = 0.15;
   var COLOR_HUE_STEP_DEG = 137.508;
   var COMPONENT_COLORS = ["#4C72B0", "#DD8452", "#55A868", "#937860", "#B59A00", "#158A9C", "#343D8B"];
   var DOUBLET_COLORS = ["#7B2CBF", "#E0008A", "#984EA3", "#5D237A"];
@@ -134,7 +134,7 @@
     return colors;
   }
   function makeSurvey(samples) {
-    var rows = [], annotations = [], sources = [], lineTable = global.FigPresets.xpsElementLines();
+    var rows = [], annotations = [], sources = [], elementSamples = {}, lineTable = global.FigPresets.xpsElementLines();
     var spans = samples.map(function (s) {
       var ys = table(s.survey).map(function (p) { return p[1]; });
       return Math.max.apply(null, ys) - Math.min.apply(null, ys);
@@ -145,16 +145,32 @@
       var points = table(s.survey).map(function (p) { return [p[0] + (own ? 0 : shift), p[1]]; });
       points.forEach(function (p) { rows.push([p[0], p[1] + i * offset, s.name]); });
       (s.elements && s.elements.confirmed || []).forEach(function (symbol) {
-        var element = lineTable && lineTable.elements[symbol];
-        var main = element && element.lines.find(function (l) { return l.role === "main"; });
-        if (!main) return;
-        // Locate only already-confirmed elements, on the corrected axis near the reference main line.
-        var near = points.filter(function (p) { return Math.abs(p[0] - main.be_eV) <= MAIN_LINE_SEARCH_EV; });
-        if (!near.length) return;
-        var peak = near.reduce(function (a, b) { return b[1] > a[1] ? b : a; });
-        annotations.push({x:peak[0], label:symbol + " · " + s.name});
+        if (!elementSamples[symbol]) elementSamples[symbol] = [];
+        if (elementSamples[symbol].indexOf(s.name) < 0) elementSamples[symbol].push(s.name);
       });
       sources.push({chart_id:s.survey.id, sha256:s.hash, file_name:s.file, charge_shift_eV:shift, offset:i * offset});
+    });
+    Object.keys(elementSamples).forEach(function (symbol) {
+      var element = lineTable && lineTable.elements[symbol];
+      var main = element && element.lines.find(function (l) { return l.role === "main"; });
+      if (!main) return;
+      // Anchor a single orbital label to the topmost stacked spectrum near the main line.
+      var near = rows.filter(function (p) { return Math.abs(p[0] - main.be_eV) <= MAIN_LINE_SEARCH_EV; });
+      if (!near.length) return;
+      var peak = near.reduce(function (a, b) { return b[1] > a[1] ? b : a; });
+      var names = elementSamples[symbol], subset = names.join(", ");
+      if (names.every(function (name) { return /^\d+$/.test(name); })) {
+        names = names.slice().sort(function (a, b) { return Number(a) - Number(b); });
+        var ranges = [];
+        for (var i = 0; i < names.length; i++) {
+          var start = i;
+          while (i + 1 < names.length && Number(names[i + 1]) === Number(names[i]) + 1) i++;
+          ranges.push(names[start] + (i > start ? "–" + names[i] : ""));
+        }
+        subset = ranges.join(", ");
+      }
+      annotations.push({x:peak[0], label:symbol + " " + main.line.replace(/\d\/\d$/, "") +
+        (names.length < samples.length ? " (" + subset + ")" : "")});
     });
     var el = copy(samples[0].survey), c = el.chart;
     c.chartType = "line_multi"; c.mapping = {x:"BE", y:"Intensity", group:"Sample"};
@@ -170,7 +186,9 @@
     });
     c.characterization.peak_annotations = annotations;
     unifyY([el]);
-    c.axes.yMax += (c.axes.yMax - c.axes.yMin) * samples.length * SURVEY_LABEL_HEADROOM_PER_SAMPLE;
+    var ys = rows.map(function (p) { return p[1]; });
+    var top = Math.max.apply(null, ys), bottom = Math.min.apply(null, ys);
+    c.axes.yMax = top + (top - bottom || 1) * SURVEY_LABEL_HEADROOM;
     return el;
   }
   async function build(options) {
