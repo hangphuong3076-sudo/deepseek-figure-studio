@@ -103,6 +103,11 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         self.assertIn('1001', page.get_by_test_id('ms-overview').inner_text())
         self.assertTrue(page.get_by_test_id('ms-confirm-peaks').is_enabled())
         self.assertEqual(page.get_by_test_id('ms-peaks').inner_text(), '')
+        previews = page.evaluate('App.doc.elements.find(e=>e.chart?.data?.source_info?.ms_block_previews)?.chart.data.source_info.ms_block_previews')
+        self.assertEqual({p['kind'] for p in previews}, {'tic', 'bpc'})
+        self.assertTrue(all(len(p['rows']) <= 1200 for p in previews))
+        self.assertAlmostEqual(previews[0]['rows'][0][0], .5)
+        self.assertAlmostEqual(previews[0]['rows'][-1][0], 9.5)
 
     def detect(self, page, paginate=False):
         # These declared test controls isolate the two analytic peaks from tiny baseline noise.

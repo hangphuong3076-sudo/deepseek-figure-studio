@@ -61,6 +61,26 @@
     flow.sourceInfo.ms_store = copy(dataset.ms_store);
     flow.sourceInfo.reader_warnings = copy(dataset.warnings || []);
     flow.sourceInfo.ms_blocks = copy(dataset.blocks || []);
+    flow.sourceInfo.ms_block_previews = flow.blocks.filter(function (b) { return /^(tic|bpc)$/i.test(b.id); }).map(function (b) {
+      var xi = b.columns.findIndex(function (c) { return c.role === "x"; });
+      var yi = b.columns.findIndex(function (c) { return c.role === "y"; });
+      var unit = xi >= 0 ? String(b.columns[xi].unit || "").toLowerCase() : "";
+      var factors = {min:1,minute:1,minutes:1,s:1/60,sec:1/60,second:1/60,seconds:1/60,ms:1/60000,millisecond:1/60000,milliseconds:1/60000};
+      if (xi < 0 || yi < 0 || factors[unit] === undefined || !b.data.rows.length) return null;
+      var rows = b.data.rows, chosen = new Set([0,rows.length-1]);
+      // 1200 is an empirical display limit; retain each bucket's measured extrema.
+      var width = Math.max(1,Math.ceil((rows.length-2)/599));
+      for (var start = 1; start < rows.length-1; start += width) {
+        var low = start, high = start;
+        for (var i = start+1; i < Math.min(rows.length-1,start+width); i++) {
+          if (rows[i][yi] < rows[low][yi]) low = i;
+          if (rows[i][yi] > rows[high][yi]) high = i;
+        }
+        chosen.add(low); chosen.add(high);
+      }
+      return {kind:b.id.toLowerCase(),label:b.label,unit:b.columns[yi].unit,total_points:rows.length,
+        decimated:chosen.size < rows.length,rows:Array.from(chosen).sort(function (a,c) { return a-c; }).map(function (i) { return [rows[i][xi]*factors[unit],rows[i][yi]]; })};
+    }).filter(Boolean);
   }
   function offer(info) {
     if (!eligible(info)) return;
@@ -437,13 +457,17 @@
     (async function () {
       var check = await validate(true);
       overview.append(node("strong",{text:info.file_name}),node("p",{text:"扫描 " + check.scan_count + " · RT " + check.rt_range_min.map(fmt).join("–") + " min · m/z " + (check.mass_range||[]).map(fmt).join("–") + " · 质心证据：" + (check.centroided ? "缓存全部为质心谱" : "轮廓或状态未确认，请依据采集记录确认")}),
-        node("p",{text:"导入块：" + (info.ms_blocks||info.blocks||[]).map(function (b) { return b.label || b.id; }).join(" / ") + "；下图由同一扫描缓存重建 TIC / BPC。"}),
+        node("p",{text:"导入块：" + (info.ms_blocks||info.blocks||[]).map(function (b) { return b.label || b.id; }).join(" / ") + "；" + ((info.ms_block_previews||[]).length ? "下图保留导入块的实测 TIC / BPC；联动分析使用扫描缓存重建信号。" : "没有导入块预览，下图由扫描缓存重建 TIC / BPC。")}),
         node("p",{text:"读取告警：" + (info.reader_warnings||[]).join("；")}),
         node("details",{},[node("summary",{text:"文件与采集记录（保留原文与单位）"}),node("pre",{text:JSON.stringify({sha256:sha,instrument:info.instrument,acquisition:info.acquisition,ms_store:info.ms_store},null,2)})]));
       if (!check.valid) return;
       var data = await Promise.all(["tic","bpc"].map(function (k) { return post("gcms/chromatogram",req({kind:k,baseline_method:"none",smooth_window:0,max_points:1200})); }));
       state.overview = data; state.chart = data[0].chart; state.chromParameters = {kind:"tic",baseline_method:"none",smooth_window:0};
-      plot(overviewPlot,data.map(function (d) { return {points:d.chart.rows.map(function (r) { return [r[0],r[1]]; })}; }),{label:"Retention time (min) · TIC 蓝 / BPC 棕（" + (data.some(function (d) { return d.chart.decimated; }) ? "抽稀预览" : "完整色谱预览") + "；强度为输入单位）"}); drawChrom();
+      var previews = data.map(function (d,i) {
+        var block = (info.ms_block_previews||[]).find(function (b) { return b.kind === ["tic","bpc"][i]; });
+        return block || {rows:d.chart.rows.map(function (r) { return [r[0],r[1]]; }),decimated:d.chart.decimated};
+      });
+      plot(overviewPlot,previews.map(function (d) { return {points:d.rows}; }),{label:"Retention time (min) · TIC 蓝 / BPC 棕（" + (previews.some(function (d) { return d.decimated; }) ? "抽稀预览" : "完整色谱预览") + "；强度为输入单位）"}); drawChrom();
       status.textContent = "TIC / BPC 已显示；预检通过，尚未检测峰。";
     })().catch(fail);
     return modal;
