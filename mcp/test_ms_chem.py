@@ -259,7 +259,7 @@ class LibraryTests(unittest.TestCase):
         queries = [records[i]['peaks'] for i in (5, 90, 200)]
         for mode in ('identity', 'similarity'):
             for q in queries:
-                fast = library.match(q,loaded, mode=mode)
+                fast = library.match(q,loaded, mode=mode, approximate=True)
                 exact = library.match(q,loaded,mode=mode,exhaustive=True)
                 self.assertTrue(fast['summary']['parameters']['prefilter_used'])
                 self.assertEqual([h['id'] for h in fast['hits']], [h['id'] for h in exact['hits']])
@@ -292,6 +292,40 @@ class LibraryTests(unittest.TestCase):
         fractional = {'records':[{'name':'同名义箱','peaks':[[43.1,10],[43.2,20],[57.1,5]]}]}
         index,_ = library._index(fractional,fractional['records'])
         self.assertAlmostEqual(float(index['matrix'].multiply(index['matrix']).sum()),1)
+
+    def test_default_exhaustive_for_adversarial_prefilters(self):
+        q = [[10,1],[20,1],[30,1]]
+        composite_case = {'records':[{'id':'dot','name':'dot','peaks':[[10,100],[20,1],[30,1]]},
+                                    {'id':'ratio','name':'ratio','peaks':q+[[40,.1]]}]}
+        self.assertEqual(library.match(q, composite_case, top=1, prefilter_k=1)['hits'][0]['id'], 'ratio')
+        self.assertEqual(library.match(q, composite_case, top=1, prefilter_k=1, approximate=True)['hits'][0]['id'], 'dot')
+        query = [[43.49,100],[57.49,50]]
+        records = [{'id':'true','name':'true','peaks':[[43.51,100],[57.51,50]]},
+                   {'id':'wrong','name':'wrong','peaks':[[43,100],[57,50]]}]
+        loaded = {'records':records}
+        exact = library.match(query, loaded, top=1, prefilter_k=1, ion_tol_da=.05, exhaustive=True)
+        default = library.match(query, loaded, top=1, prefilter_k=1, ion_tol_da=.05)
+        approx = library.match(query, loaded, top=1, prefilter_k=1, ion_tol_da=.05, approximate=True)
+        self.assertEqual(default['hits'], exact['hits'])
+        self.assertEqual(default['hits'][0]['id'], 'true')
+        self.assertEqual(approx['hits'][0]['id'], 'wrong')
+        self.assertEqual(default['summary']['parameters']['ranking_guarantee'], 'exhaustive')
+        self.assertEqual(approx['summary']['parameters']['ranking_guarantee'], 'approximate')
+        self.assertTrue(any('近似检索' in w for w in approx['summary']['warnings']))
+        self.assertFalse(library.match(query, loaded, approximate=True, exhaustive=True)['summary']['parameters']['prefilter_used'])
+        # Exercise ties, no overlap, >K groups, per-record RI and both ranking modes.
+        records += [{**records[0], 'id':'copy','ri':1000},
+                    {'id':'same-score','name':'other name','peaks':records[0]['peaks'],'ri':999}]
+        loaded = {'records':records}
+        for mode, grouped, q in itertools.product(('identity','similarity'), (True,False), (query, [[999,1]])):
+            params = dict(top=3, prefilter_k=1, ion_tol_da=.05, mode=mode, group_duplicates=grouped, ri=1000, ri_tol=20)
+            a = library.match(q, loaded, **params)
+            b = library.match(q, loaded, exhaustive=True, **params)
+            self.assertEqual(a['hits'], b['hits'])
+            self.assertEqual(a['ambiguity'], b['ambiguity'])
+        for value in ('false', 1, None):
+            with self.assertRaises(ValueError):
+                library.match(query, loaded, approximate=value)
 
     def test_msp_metadata_quotes_cache_and_hash(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -522,6 +556,17 @@ class RouteTests(unittest.TestCase):
             batch = ms.dispatch('chem/library/match-batch',{'library_sha256':loaded['sha256'],
                 'queries':[query], 'centroided':True, 'group_duplicates':False},ctx)
             self.assertEqual(len(batch['results'][0]['hits']),3)
+            for route, api_request in [('chem/library/match', body), ('chem/library/match-batch',
+                    {'library_sha256':loaded['sha256'], 'queries':[query], 'centroided':True})]:
+                for approximate in (False, True):
+                    result = ms.dispatch(route, {**api_request,'approximate':approximate,'top':1,'prefilter_k':1},ctx)
+                    result = result['results'][0] if 'results' in result else result
+                    self.assertEqual(result['summary']['parameters']['prefilter_used'], approximate)
+                invalid = {**api_request, 'approximate':'false'}
+                with self.assertRaises(ValueError):
+                    ms.dispatch(route, invalid, ctx)
+                check = ms.dispatch('chem/validate', {**invalid, 'operation':route.removeprefix('chem/')},ctx)
+                self.assertFalse(check['valid'])
             json.dumps(record,allow_nan=False)
             with self.assertRaises(ms.NotFound):
                 ms.dispatch('chem/library/record',{**request,'record_id':'unknown'},ctx)

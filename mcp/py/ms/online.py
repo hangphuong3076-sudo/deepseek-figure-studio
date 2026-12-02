@@ -121,10 +121,20 @@ def fragmentation_matrix(masses, species, overrides=None):
     return np.column_stack(columns), sources
 
 
+def _normalised_matrix(a):
+    """Spectral geometry uses unit L2 columns, independent of column amplitude."""
+    norms = np.linalg.norm(a, axis=0)
+    scaled = a / np.where(norms == 0, 1, norms)
+    rank = int(np.linalg.matrix_rank(scaled))
+    condition = float(np.linalg.cond(scaled)) if rank == a.shape[1] else None
+    return scaled, norms, rank, condition
+
+
 def validate(data, species=(), overrides=None, saturation_limits=None, condition_limit=1e6, calibration=None):
     started = clock.perf_counter()
     errors, warnings = [], []
     counts = {}
+    diagnostics = {}
     try:
         t, channels = _data(data)
         counts = {'points': len(t), 'channels': len(channels)}
@@ -164,19 +174,21 @@ def validate(data, species=(), overrides=None, saturation_limits=None, condition
             errors.append('标定模式须为 gas 或 dems')
         if species:
             a, _ = fragmentation_matrix(list(channels), list(species), overrides)
-            if np.any(np.linalg.norm(a, axis=0) == 0):
+            _, norms, rank, condition = _normalised_matrix(a)
+            diagnostics = {'rank': rank, 'condition_number': condition, 'column_norms': norms.tolist()}
+            if np.any(norms == 0):
                 errors.append('所选物种缺少有效质量通道')
-            if np.linalg.matrix_rank(a) < len(species):
+            if rank < len(species):
                 errors.append('物种不可分离：质量通道不足或碎片列线性相关（如仅 28 的 CO/N2）')
-            elif np.linalg.cond(a) > _positive(condition_limit, '条件数阈值'):
+            elif condition > _positive(condition_limit, '条件数阈值'):
                 warnings.append('碎片矩阵病态，组分对噪声及仪器谱差异敏感')
     except (TypeError, ValueError) as exc:
         errors.append(str(exc))
     warnings.append('条件数阈值是经验默认值，可显式修改；未标定信号不能视为气体组成')
     return _result('validate', {'species': list(species), 'overrides': overrides,
                                'saturation_limits': saturation_limits, 'condition_limit': condition_limit,
-                               'calibration': calibration},
-                   started, warnings, counts, valid=not errors, errors=errors, templates=TEMPLATES)
+                               'calibration': calibration, 'condition_number_definition': '2-norm of unit-L2 columns'},
+                   started, warnings, counts, valid=not errors, errors=errors, templates=TEMPLATES, **diagnostics)
 
 
 def channels(data=None, scans=None, windows=None, target_time_s=None):
@@ -364,16 +376,15 @@ def unmix(data, species, overrides=None, sensitivities=None, output_unit=None, c
             raise ValueError('未提供灵敏度时不能指定浓度或分压单位')
         output_unit = next(iter(units))
         warnings.append('没有气体灵敏度标定；结果只是基峰信号幅度，不能归一化成摩尔组成')
-    norms = np.linalg.norm(a, axis=0)
+    scaled, norms, rank, condition = _normalised_matrix(a)
     missing = [s for s, norm in zip(species, norms) if norm == 0]
-    scaled = a / np.where(norms == 0, 1, norms)
-    rank = int(np.linalg.matrix_rank(scaled))
-    condition = float(np.linalg.cond(scaled)) if rank == len(species) else None
     separable = not missing and rank == len(species)
     params = {'species': species, 'overrides': overrides, 'sensitivities': sensitivities,
               'output_unit': output_unit, 'condition_limit': condition_limit,
+              'condition_number_definition': '2-norm of unit-L2 columns',
               'preset_sha256': hashlib.sha256(PRESET.read_bytes()).hexdigest()}
     common = dict(separable=separable, ambiguity=not separable, rank=rank, condition_number=condition,
+                  column_norms=norms.tolist(),
                   matrix=a.tolist(), masses=masses, species=species, sources=sources, time_s=t.tolist(), unit=output_unit)
     if not separable:
         warnings.append('物种不可分离，拒绝输出任意组分比例；请增加区分通道（CO/N2 需 12 / 14 等）或减少候选物种')

@@ -122,7 +122,7 @@ def library_match_route(body, ctx):
     result = library.match(query, loaded, top=body.get("top", 5), mode=body.get("mode", "identity"),
         ri=body.get("ri"), ri_tol=body.get("ri_tol"), ion_tol_da=body.get("ion_tol_da", 0.5),
         prefilter_k=body.get("prefilter_k", 200), exhaustive=body.get("exhaustive", False),
-        group_duplicates=body.get("group_duplicates", True))
+        group_duplicates=body.get("group_duplicates", True), approximate=body.get("approximate", False))
     result["summary"]["parameters"].update({"centroided": True, "sha256": body.get("sha256"),
         "scan_index": body.get("scan_index"), "ionization": body.get("ionization")})
     return result
@@ -136,7 +136,8 @@ def library_match_batch_route(body, ctx):
     return library.match_many(_required(body, "queries"), loaded, top=body.get("top", 5),
         mode=body.get("mode", "identity"), ri=body.get("ri"), ri_tol=body.get("ri_tol"),
         ion_tol_da=body.get("ion_tol_da", 0.5), prefilter_k=body.get("prefilter_k", 200),
-        exhaustive=body.get("exhaustive", False), group_duplicates=body.get("group_duplicates", True))
+        exhaustive=body.get("exhaustive", False), group_duplicates=body.get("group_duplicates", True),
+        approximate=body.get("approximate", False))
 
 
 @route("chem/labeling/correct")
@@ -162,6 +163,10 @@ def validate_route(body, ctx):
     if operation not in operations:
         errors.append("operation 必须是已支持的 chem 接口后缀")
     try:
+        if operation in ("library/match", "library/match-batch"):
+            for flag in ("approximate", "exhaustive"):
+                if not isinstance(body.get(flag, False), bool):
+                    errors.append(flag + " 必须是布尔值")
         if operation in ("library/match", "library/match-batch") and not isinstance(body.get("group_duplicates", True), bool):
             errors.append("group_duplicates 必须是布尔值")
         if operation == "library/record":

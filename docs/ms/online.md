@@ -122,6 +122,16 @@ answer = labeling.gas_enrichment(channels, species, tracer)
 无 sensitivity 时只输出各完整谱基峰信号幅度，明确禁止解释为组成或分压。
 输出：`species_signals`、`fitted`、`residuals`、逐时间 `residual_rms`、实际 `matrix/masses/species/sources`、
 列归一化后的条件数 `condition_number`、`rank/separable/ambiguity` 和单位。
+`online/validate` 和 `online/unmix` 共用同一定义：每列除以其 L2 范数，
+`κ₂=σ_max(A_normalized)/σ_min(A_normalized)`，秩也在该归一矩阵上判定；
+满列秩时返回 κ₂，缺列或秩不足时为 null 并拒绝可分离解释。
+两接口都返回 `rank/condition_number/column_norms`，summary 回显
+`condition_number_definition:"2-norm of unit-L2 columns"`。
+`column_norms` 单独保留实际矩阵每列 L2 范数，用于检查绝对响应大小，不能当作
+谱形共线性；validate 是原始碎片列，unmix 如有 sensitivity 则包含其标定缩放。
+它不是噪声、检出限或组分不确定度估计。条件数阈值 1e6 是经验默认值。
+例如 diag(1,1e-8) 的原矩阵 κ₂=1e8，但两个正交谱列的归一 κ₂=1，两接口均
+不报谱形病态；[[1,1],[0,1e-7]] 的归一 κ₂≈2e7，两接口均警告病态。
 若缺通道或秩不足（如仅 28 区分 CO/N2），`separable:false`，信号/拟合/残差为 null，拒绝任意比例。
 有满秩但条件数大时仍返回候选结果并标记 ambiguity，未报告假精确组分置信区间。
 NIST 数值谱和每次输入摘要均可追溯；16 个可用谱的电子能量未注明，按 EI 70 eV 使用属于**经验默认值**。
