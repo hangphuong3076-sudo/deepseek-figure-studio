@@ -523,7 +523,7 @@ class RenderFailureGateTests(unittest.TestCase):
             self.assertFalse(output.exists())
 
     def test_tool_contract_includes_instrument_tools_and_hides_host_internal_mode(self):
-        self.assertEqual(len(server.tools_spec.TOOLS), 31)
+        self.assertEqual(len(server.tools_spec.TOOLS), 33)
         review = server.tools_spec.get_tool("figure_review")
         self.assertNotIn("build_messages_only", review["input_schema"]["properties"])
         generated = json.loads((MCP_DIR / "tools.json").read_text(encoding="utf-8"))

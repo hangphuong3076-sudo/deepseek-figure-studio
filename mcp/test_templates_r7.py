@@ -175,10 +175,10 @@ class PresetValidationTests(unittest.TestCase):
         self.assertIn("preview", r["err"])
 
     def test_shipped_templates_all_valid(self):
-        # 正式库 90 个模板全部通过加载校验（load 已在 PRELUDE 执行；R9 +8 示意图）
+        # 正式库 93 个模板全部通过加载校验（含 3 个 MS 模板）。
         r = run("console.log(JSON.stringify({n: FigPresets.templates().length, "
                 "newOk: NEW_IDS.every(id=>!!FigPresets.template(id))}));")
-        self.assertEqual(r["n"], 90)
+        self.assertEqual(r["n"], 93)
         self.assertTrue(r["newOk"])
 
     def test_all_template_previews(self):
@@ -693,7 +693,7 @@ class TemplateGalleryUiTests(unittest.TestCase):
             for i in range(betCards.count()):
                 self.assertIn("BET", betCards.nth(i).inner_text(),
                               "搜索结果不应混入无关模板")
-            # 仅显示可用：R10 补齐 13 个图型渲染器后全部 90 个模板均可应用
+            # 仅显示可用：含 MS 模板的全部 93 个模板均可应用
             # （full/layout），过滤器当前无可滤项——断言 nOk<=nAll 且开关
             # 本身不报错；若未来新增 unsupported 模板，此处应恢复 nOk<nAll。
             modal.locator(".tl-search").fill("")

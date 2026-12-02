@@ -101,7 +101,7 @@ class SpreadsheetIntegrationTests(unittest.TestCase):
         try:
             client.start()
             tools = client.request("tools/list")["result"]["tools"]
-            self.assertEqual(len(tools), 31)
+            self.assertEqual(len(tools), 33)
             open_schema = next(tool for tool in tools if tool["name"] == "figure_open_data")
             properties = open_schema["inputSchema"]["properties"]
             self.assertTrue({"xlsx_base64", "sheet_name", "sheet", "header_row"} <= set(properties))

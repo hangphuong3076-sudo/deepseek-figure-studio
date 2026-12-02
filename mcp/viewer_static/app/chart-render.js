@@ -347,7 +347,7 @@
     if (isEmptyLayoutChart(element.chart)) return emptyLayoutSVG(g.t, g.w, g.h);
 
     var key = specKey(element.chart, g.w, g.h, g.dpi);
-    var useBackend = !(opts && opts.useBackend === false);
+    var useBackend = !isMS(element.chart) && !(opts && opts.useBackend === false);
 
     // 1. A resolved backend SVG wins whenever we have one.
     if (useBackend && backendCache[key] && backendCache[key].state === 'ok') {
@@ -385,7 +385,7 @@
       }
       return { svg: placeFragment(frag, g.t, g.w, g.h, g.dpi), source: 'local', warnings: [] };
     }
-    var b = !(opts && opts.useBackend === false) ? backend() : null;
+    var b = !isMS(element.chart) && !(opts && opts.useBackend === false) ? backend() : null;
     if (!b) return Promise.resolve().then(localPack);
     var key = specKey(element.chart, g.w, g.h, g.dpi);
     var spec = element.chart || {};
@@ -431,6 +431,162 @@
   // ------------------------------------------------------------------
   // self-install
   // ------------------------------------------------------------------
+
+  // MS rendering is opt-in by declared technique; every existing chart keeps
+  // the exact original renderer. No change to raw inline rows or kernel schema.
+  function isMS(spec) {
+    var technique = spec && spec.characterization && spec.characterization.technique;
+    return technique === 'MS stick' || technique === 'GC-MS TIC overlay' || technique === 'GC-MS class composition';
+  }
+
+  function renderComposition(original, spec, opts) {
+    var dpi = opts.dpi || 300, u = dpi / 72;
+    var W = opts.width_mm * dpi / 25.4, H = opts.height_mm * dpi / 25.4;
+    var meta = spec.data && spec.data.source_info && spec.data.source_info.ms_figure || {};
+    var note = meta.caption || '峰面积百分比不等于质量分数或浓度；未应用响应因子';
+    var prepared = JSON.parse(JSON.stringify(spec)), table = prepared.data.inline;
+    var gi = table.columns.indexOf(prepared.mapping.group), categories = [];
+    table.rows.forEach(function (row) { if (categories.indexOf(String(row[gi])) < 0) categories.push(String(row[gi])); });
+    var palette = global.FigPalette && global.FigPalette.get(prepared.paletteId || 'npg');
+    var count = palette && palette.colors ? palette.colors.length : 10;
+    // 经验显示约定：大类别集合用明暗变体区分重复的期刊配色。
+    // shortcut: three palette cycles, use explicit series colors beyond that.
+    if (categories.length > count) {
+      prepared.presentation = prepared.presentation || {};
+      prepared.presentation.series = prepared.presentation.series || {};
+      categories.forEach(function (category, i) {
+        var key = 'group|' + prepared.mapping.group + '|s:' + category;
+        if (i >= count) {
+          var base = palette && palette.colors[i % count] || '#3C5488';
+          var light = Math.floor(i / count) % 2, amount = light ? 0.4 : 0.25;
+          var color = '#' + [1, 3, 5].map(function (start) {
+            var value = parseInt(base.slice(start, start + 2), 16);
+            return Math.round(value + ((light ? 255 : 0) - value) * amount).toString(16).padStart(2, '0');
+          }).join('');
+          prepared.presentation.series[key] = Object.assign({stroke: color}, prepared.presentation.series[key] || {});
+        }
+      });
+    }
+    var fragment = original(prepared, Object.assign({}, opts, {height_mm: opts.height_mm - 9}));
+    return '<g data-render="ms-composition">' + fragment + '<text x="' + fmt(W / 2) + '" y="' + fmt(H - 3 * u) +
+      '" text-anchor="middle" font-family="Arial, Microsoft YaHei, sans-serif" font-size="' + fmt(7 * u) + '">' + esc(note) + '</text></g>';
+  }
+
+  function renderMS(spec, opts) {
+    opts = opts || {};
+    var table = spec.data && spec.data.inline, map = spec.mapping || {}, ch = spec.characterization;
+    if (!table || !Array.isArray(table.columns) || !Array.isArray(table.rows) || !table.rows.length) fail('MS 图表需要非空 inline 数据');
+    var xi = table.columns.indexOf(map.x), yi = table.columns.indexOf(map.y), gi = table.columns.indexOf(map.group);
+    if (xi < 0 || yi < 0) fail('MS 图表 x/y 映射列不存在');
+    var meta = spec.data.source_info && spec.data.source_info.ms_figure || {};
+    var stick = ch.technique === 'MS stick', groups = [], max = 0;
+    table.rows.forEach(function (row) {
+      var x = row[xi], y = row[yi], label = gi < 0 ? map.y : String(row[gi]);
+      if (typeof x !== 'number' || !isFinite(x) || typeof y !== 'number' || !isFinite(y)) fail('MS x/y 必须是有限数值');
+      if (x < 0 || (!stick && y < 0)) fail('MS 质量/时间或 TIC 强度不能为负');
+      var group = groups.find(function (g) { return g.label === label; });
+      if (!group) { group = { label: label, points: [] }; groups.push(group); }
+      group.points.push([x, y]); max = Math.max(max, Math.abs(y));
+    });
+    var dpi = opts.dpi || 300, u = dpi / 72, W = opts.width_mm * dpi / 25.4, H = opts.height_mm * dpi / 25.4;
+    if (!(W > 0 && H > 0)) fail('MS 图表需要正数物理尺寸');
+    var fs = (opts.fontSizePt || 8) * u, font = opts.fontFamily || 'Arial, Microsoft YaHei, sans-serif';
+    var colors = ['#3C5488', '#E64B35', '#00A087', '#4DBBD5', '#7E6148', '#8491B4'];
+    if (global.FigPalette && spec.paletteId) {
+      var palette = global.FigPalette.get(spec.paletteId);
+      if (palette && palette.colors && palette.colors.length) colors = palette.colors;
+    }
+    var longest = Math.max.apply(null, groups.map(function (g) { return g.label.length; }));
+    var right = stick ? 12 * u : Math.min(W * 0.35, Math.max(45 * u, longest * fs * 0.57 + 10 * u));
+    var left = 48 * u, top = 12 * u, bottom = H - 35 * u, pw = W - left - right, ph = bottom - top;
+    if (pw < 40 * u || ph < 40 * u) fail('MS 图表过小，请增大画布');
+    var axes = spec.axes || {}, fraction = ch.offset_each_series == null ? 0.35 : ch.offset_each_series;
+    if (!isFinite(fraction) || fraction < 0) fail('TIC 偏移比例必须为非负有限数值');
+    var all = [], ymin = 0, ymax = 0;
+    groups.forEach(function (g, index) {
+      g.points.sort(function (a, b) { return a[0] - b[0]; });
+      var positive = Math.max.apply(null, g.points.map(function (p) { return Math.max(0, p[1]); }));
+      var negative = Math.max.apply(null, g.points.map(function (p) { return Math.max(0, -p[1]); }));
+      g.points = g.points.map(function (p) {
+        var y = stick ? (p[1] >= 0 ? (positive ? p[1] / positive * 100 : 0) : p[1] / negative * 100) : p[1] + index * fraction * max;
+        var point = [p[0], y]; all.push(point); ymin = Math.min(ymin, y); ymax = Math.max(ymax, y); return point;
+      });
+    });
+    var xs = all.map(function (p) { return p[0]; }), xmin = Math.min.apply(null, xs), xmax = Math.max.apply(null, xs);
+    var dx = xmax - xmin || 1;
+    xmin = axes.xMin == null ? Math.max(0, xmin - dx * 0.025) : axes.xMin;
+    xmax = axes.xMax == null ? xmax + dx * 0.025 : axes.xMax;
+    ymin = axes.yMin == null ? (ymin < 0 ? ymin * 1.4 : 0) : axes.yMin;
+    ymax = axes.yMax == null ? (ymax || 1) * (stick ? 1.4 : 1.08) : axes.yMax;
+    if (stick && all.some(function (p) { return p[1] < 0; }) && ymin === 0) ymin = -140;
+    if (!(xmax > xmin && ymax > ymin) || (stick && (ymin > 0 || ymax < 0))) fail('MS 坐标范围无效；杆谱必须包含零');
+    function sx(x) { return left + (x - xmin) / (xmax - xmin) * pw; }
+    function sy(y) { return bottom - (y - ymin) / (ymax - ymin) * ph; }
+    var out = [], labels = [];
+    function text(x, y, value, anchor, color, extra) {
+      out.push('<text x="' + fmt(x) + '" y="' + fmt(y) + '" font-size="' + fmt(fs) + '" text-anchor="' + (anchor || 'middle') + '" fill="' + (color || '#222222') + '"' + (extra || '') + '>' + esc(value) + '</text>');
+    }
+    function line(x1, y1, x2, y2, color, extra) {
+      out.push('<line x1="' + fmt(x1) + '" y1="' + fmt(y1) + '" x2="' + fmt(x2) + '" y2="' + fmt(y2) + '" stroke="' + color + '" stroke-width="' + fmt(0.65 * u) + '"' + (extra || '') + '/>');
+    }
+    line(left, top, left, bottom, '#222222'); line(left, bottom, left + pw, bottom, '#222222');
+    if (stick) line(left, sy(0), left + pw, sy(0), '#888888');
+    var targetStep = (xmax - xmin) / 5, magnitude = Math.pow(10, Math.floor(Math.log10(targetStep)));
+    var ratio = targetStep / magnitude, step = (ratio < 1.5 ? 1 : ratio < 3.5 ? 2 : ratio < 7.5 ? 5 : 10) * magnitude;
+    for (var xv = Math.ceil(xmin / step) * step; xv <= xmax + step * 1e-8; xv += step) {
+      line(sx(xv), bottom, sx(xv), bottom + 3 * u, '#222222');
+      text(sx(xv), bottom + fs * 1.6, +xv.toPrecision(8));
+    }
+    if (stick) [0, 50, 100, -50, -100].forEach(function (value) {
+      if (value < ymin || value > ymax) return;
+      line(left - 3 * u, sy(value), left, sy(value), '#222222'); text(left - 5 * u, sy(value) + fs * 0.32, Math.abs(value), 'end');
+    });
+    var clipId = 'ms-' + Math.abs(hashCode(stableJson(spec)));
+    out.push('<defs><clipPath id="' + clipId + '"><rect x="' + fmt(left) + '" y="' + fmt(top) + '" width="' + fmt(pw) + '" height="' + fmt(ph) + '"/></clipPath></defs><g clip-path="url(#' + clipId + ')">');
+    groups.forEach(function (g, index) {
+      var color = colors[index % colors.length];
+      if (stick) g.points.forEach(function (p) {
+        line(sx(p[0]), sy(0), sx(p[0]), sy(p[1]), color, ' data-ms-stick="true" data-mz="' + fmt(p[0]) + '" data-abundance="' + fmt(p[1]) + '"');
+      });
+      else out.push('<polyline points="' + g.points.map(function (p) { return fmt(sx(p[0])) + ',' + fmt(sy(p[1])); }).join(' ') + '" fill="none" stroke="' + color + '" stroke-width="' + fmt(0.7 * u) + '" data-ms-offset="' + fmt(index * fraction * max) + '"/>');
+    });
+    out.push('</g>');
+    if (!stick) groups.forEach(function (g, index) {
+      var p = g.points[g.points.length - 1];
+      text(left + pw + 5 * u, sy(p[1]) + fs * 0.3, g.label, 'start', colors[index % colors.length], ' data-ms-trace-label="true"');
+    });
+    var n = meta.top_n === undefined ? 6 : meta.top_n; // 经验默认值：最强 6 个 m/z 标签。
+    if (!Number.isInteger(n) || n < 0 || n > 20) fail('top_n 必须是 0–20 的整数（经验显示上限）');
+    var candidates = stick ? all.filter(function (p) { return p[1] !== 0 && p[0] >= xmin && p[0] <= xmax && p[1] >= ymin && p[1] <= ymax; })
+      .sort(function (a, b) { return Math.abs(b[1]) - Math.abs(a[1]) || a[0] - b[0]; }).slice(0, n)
+      .map(function (p) { return {x:p[0], y:p[1], label:String(+p[0].toFixed(2))}; })
+      : (ch.peak_annotations || []).map(function (pa) {
+        var nearest = all.reduce(function (a, b) { return Math.abs(b[0] - pa.x) < Math.abs(a[0] - pa.x) ? b : a; });
+        return {x:pa.x, y:nearest[1], label:pa.label || String(pa.x)};
+      });
+    candidates.forEach(function (p) {
+      var width = p.label.length * fs * 0.6 + fs * 0.6, sign = p.y < 0 ? 1 : -1;
+      var x = Math.max(left + width / 2, Math.min(left + pw - width / 2, sx(p.x)));
+      var near = all.filter(function (q) { return Math.abs(sx(q[0]) - x) < width / 2 && (q[1] < 0) === (p.y < 0); });
+      var y = (sign < 0 ? Math.min.apply(null, near.map(function (q) { return sy(q[1]); })) : Math.max.apply(null, near.map(function (q) { return sy(q[1]); }))) + sign * fs * 0.7;
+      if (!isFinite(y)) y = sy(p.y) + sign * fs;
+      while (labels.some(function (box) { return Math.abs(box.x - x) < (box.w + width) / 2 && Math.abs(box.y - y) < fs * 1.45; })) y += sign * fs * 1.5;
+      if (y - fs < 0 || y + fs * 0.4 > bottom) fail('MS 峰标签空间不足，请增大图高或减少 top_n');
+      labels.push({x:x, y:y, w:width});
+      if (!stick) line(sx(p.x), sy(p.y), x, y + (sign < 0 ? fs * 0.3 : -fs), '#777777');
+      text(x, y, p.label, 'middle', null, ' data-ms-peak-label="true" data-label-width="' + fmt(width) + '"');
+    });
+    text(left + pw / 2, H - fs * 0.3, ch.x_label || axes.xLabel || 'm/z');
+    var ylabel = stick ? (ch.y_label || 'Relative abundance (%)') : 'Intensity (a.u.; offset = ' + fraction + ' × max)';
+    out.push('<text transform="translate(' + fmt(13 * u) + ' ' + fmt(top + ph / 2) + ') rotate(-90)" text-anchor="middle" font-size="' + fmt(fs) + '">' + esc(ylabel) + '</text>');
+    return '<g data-render="ms-publication" font-family="' + esc(font) + '" data-ms-zero-y="' + fmt(sy(0)) + '">' + out.join('') + '</g>';
+  }
+
+  function hashCode(value) {
+    var hash = 0;
+    for (var i = 0; i < value.length; i++) hash = (hash * 31 + value.charCodeAt(i)) | 0;
+    return hash;
+  }
 
   // ChartRender.install() -> boolean
   // Wraps FigData.renderChartSVG in place. With a Backend adapter: a cached
@@ -479,6 +635,8 @@
       return entry.svg;
     }
     var wrapped = function (chartSpec, opts) {
+      if (chartSpec && chartSpec.characterization && chartSpec.characterization.technique === 'GC-MS class composition') return renderComposition(original, chartSpec, opts || {});
+      if (isMS(chartSpec)) return renderMS(chartSpec, opts);
       if (!backend()) return callOriginal(chartSpec, opts);
       var w = opts && isFinite(Number(opts.width_mm)) ? Number(opts.width_mm) : 0;
       var h = opts && isFinite(Number(opts.height_mm)) ? Number(opts.height_mm) : 0;

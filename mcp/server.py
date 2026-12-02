@@ -2102,6 +2102,130 @@ def _layout_audit_result(doc):
     return result
 
 
+def tool_figure_ms_analyze(a):
+    import ms
+    name, body = a.get("route"), a.get("body")
+    ms.discover()
+    if not isinstance(name, str) or name not in ms.ROUTES:
+        raise ToolError("未找到已注册 MS 接口：%s" % name)
+    if not isinstance(body, dict):
+        raise ToolError("MS body 必须是对象")
+    try:
+        return {"ok": True, "result": ms.dispatch(name, body, {"data_dir": FIGPATHS.data_dir()})}
+    except (ValueError, LookupError, TypeError) as exc:
+        raise ToolError("MS 分析失败：%s" % exc) from exc
+
+
+def tool_figure_ms_figure(a):
+    doc = _require_doc(a)
+    template_id = a.get("template_id")
+    if template_id not in ("tpl-gcms-tic-overlay", "tpl-ms-stick", "tpl-gcms-class-composition"):
+        raise ToolError("MS 图表只支持三种已注册 MS 模板")
+    if ("data" in a) == ("result" in a):
+        raise ToolError("须且只能提供 data 或 result")
+    p = a.get("parameters", {})
+    if not isinstance(p, dict):
+        raise ToolError("MS 图表 parameters 必须是对象")
+    allowed = ({"offset_fraction", "peak_labels"} if template_id == "tpl-gcms-tic-overlay" else
+               {"top_n", "mirror_query_peaks"} if template_id == "tpl-ms-stick" else set())
+    if set(p) - allowed:
+        raise ToolError("当前 MS 模板不支持参数：%s" % "、".join(sorted(set(p) - allowed)))
+    result = a.get("result", {})
+    if not isinstance(result, dict) or result.get("requires_confirmation"):
+        raise ToolError("请提供已确认的 MS 分析结果")
+    data = a.get("data")
+    if data is None:
+        if template_id == "tpl-ms-stick":
+            source = result.get("spectrum", result)
+            rows = source.get("query_peaks")
+            if rows is None and "mz" in source and "intensity" in source:
+                if len(source["mz"]) != len(source["intensity"]):
+                    raise ToolError("mz/intensity 长度必须一致")
+                rows = list(map(list, zip(source["mz"], source["intensity"])))
+            if rows is None and isinstance(source.get("peaks"), list):
+                rows = [[r["mz"], r["intensity"]] for r in source["peaks"]]
+            data = {"columns": ["m/z", "Relative abundance (%)"], "rows": rows}
+        elif template_id == "tpl-gcms-class-composition":
+            totals = result.get("totals", {})
+            units = {str(v.get("condition")): v.get("condition_unit") for v in totals.values()}
+            rows = [[str(x) + (" " + units[str(x)] if units.get(str(x)) else ""), value, category]
+                    for x, category, value in result.get("chart_rows", [])]
+            basis = result.get("summary", {}).get("parameters", {}).get("basis")
+            data = {"columns": ["Condition", "Peak area (a.u.)" if basis == "area" else "Peak area (%)", "Category"], "rows": rows}
+        else:
+            traces = result.get("traces", [result])
+            rows = []
+            for trace in traces:
+                chart = trace.get("chart", {})
+                columns = chart.get("columns", [])
+                if "rt_min" not in columns or "raw" not in columns:
+                    raise ToolError("TIC trace.chart 需要 rt_min、raw 列")
+                rows.extend([[r[columns.index("rt_min")], r[columns.index("raw")], trace.get("run_label", "TIC")]
+                             for r in chart.get("rows", [])])
+            data = {"columns": ["Retention time (min)", "Intensity (a.u.)", "Run"], "rows": rows}
+    if not isinstance(data, dict) or not isinstance(data.get("columns"), list) or not isinstance(data.get("rows"), list) or not data["rows"]:
+        raise ToolError("MS data 需要非空 {columns,rows}")
+    data = json.loads(json.dumps(data, ensure_ascii=False, allow_nan=False))
+    needed = 2 if template_id == "tpl-ms-stick" else 3
+    if len(data["columns"]) != needed or any(not isinstance(r, list) or len(r) != needed for r in data["rows"]):
+        raise ToolError("MS 显式表格列顺序必须是 x、y、group（杆谱仅 x、y）")
+    for row in data["rows"]:
+        indices = (0, 1) if template_id != "tpl-gcms-class-composition" else (1,)
+        if any(isinstance(row[i], bool) or not isinstance(row[i], (int, float)) or not math.isfinite(row[i]) or row[i] < 0 for i in indices):
+            raise ToolError("MS 质量/时间与强度必须是非负有限数值")
+    meta = {"template_id": template_id, "top_n": p.get("top_n", 6)}
+    if isinstance(meta["top_n"], bool) or not isinstance(meta["top_n"], int) or not 0 <= meta["top_n"] <= 20:
+        raise ToolError("top_n 必须是 0–20 的整数（经验显示上限）")
+    if "mirror_query_peaks" in p:
+        mirror = p["mirror_query_peaks"]
+        if not isinstance(mirror, list) or not mirror:
+            raise ToolError("mirror_query_peaks 必须是非空参考谱")
+        for row in mirror:
+            if not isinstance(row, list) or len(row) != 2 or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0 for v in row):
+                raise ToolError("镜像参考谱需要非负有限 [m/z,intensity]")
+        data["rows"].extend([[x, -y] for x, y in mirror])
+        meta["mirror"] = True
+    summary = {"template": template_id, "parameters": {**p, "top_n": meta["top_n"]} if template_id == "tpl-ms-stick" else p,
+               "source_summary": result.get("summary"), "defaults_basis": "经验默认值：TIC 最大强度偏移比例 0.35、杆谱最强标签数 6、显示上限 20",
+               "warnings": list(result.get("warnings", []))}
+    data["source_info"] = {**data.get("source_info", {}), "ms_figure": meta, "ms_summary": summary}
+    _require_template_applicable(template_id)
+    built = bcall("presets.template_from_stats", template_id=template_id, data=data, palette_id=a.get("palette_id"))
+    charts = [e for e in built.get("elements", []) if e.get("type") == "chart"]
+    if len(charts) != 1:
+        raise ToolError("MS 模板未生成唯一图表")
+    element = charts[0]
+    element.pop("parent_id", None)
+    element["transform"] = a.get("transform") or {"x": 4, "y": 4, "w": doc["canvas"]["width_mm"] - 8,
+                                                   "h": doc["canvas"]["height_mm"] - 8, "rotation": 0}
+    spec = element["chart"]
+    spec["mapping"] = {"x": data["columns"][0], "y": data["columns"][1]}
+    if needed == 3:
+        spec["mapping"]["group"] = data["columns"][2]
+    spec["data"]["source_info"] = data["source_info"]
+    if template_id == "tpl-gcms-tic-overlay":
+        offset = p.get("offset_fraction", 0.35)
+        if isinstance(offset, bool) or not isinstance(offset, (int, float)) or not math.isfinite(offset) or offset < 0:
+            raise ToolError("offset_fraction 必须是非负有限数值")
+        spec["characterization"]["offset_each_series"] = offset
+        annotations = p.get("peak_labels", [])
+        if not isinstance(annotations, list) or any(not isinstance(v, dict) or not isinstance(v.get("x"), (int, float)) or isinstance(v.get("x"), bool) or not math.isfinite(v["x"]) or not isinstance(v.get("label"), str) for v in annotations):
+            raise ToolError("peak_labels 必须是 [{x:有限数值,label:字符串}]")
+        spec["characterization"]["peak_annotations"] = annotations
+        summary["parameters"] = {"offset_fraction": offset, "peak_labels": annotations}
+    if template_id == "tpl-gcms-class-composition":
+        basis = result.get("summary", {}).get("parameters", {}).get("basis", "area_pct_reported")
+        spec["axes"]["yLabel"] = "Peak area (a.u.)" if basis == "area" else "Peak area (%)"
+        # A raw-area result must never acquire a percent label through the template.
+        spec["characterization"]["y_label"] = spec["axes"]["yLabel"]
+        meta["caption"] = ("峰面积不等于质量；未应用响应因子" if basis == "area" else "峰面积百分比不等于质量分数或浓度；未应用响应因子")
+        summary["warnings"].append(meta["caption"])
+    # Render before adding: invalid geometry or label crowding cannot create a broken canvas chart.
+    _ms_render_svg({**doc, "elements": [element], "panels": []})
+    out, _ = _apply_ops_with_history(doc, [{"op": "add_element", "element": element}], "创建 MS 发表图", "template")
+    return {"ok": True, "doc": out, "template_id": template_id, "summary": summary, "warnings": summary["warnings"]}
+
+
 def tool_figure_create_chart(a):
     doc = _require_doc(a)
     parsed, source_info = _parse_data_source_with_info(a.get("data"))
@@ -2622,12 +2746,50 @@ def _svg_physical_dimensions(svg):
     return tuple(dimensions)
 
 
+def _ms_render_svg(doc, panel_id=None):
+    """MS-only adapter; shared bridge remains owned by the integration lead."""
+    charts = _charts_for_render(doc, panel_id)
+    if not any((e.get("chart", {}).get("characterization") or {}).get("technique") in
+               ("MS stick", "GC-MS TIC overlay", "GC-MS class composition") for e in charts):
+        return _render_svg(doc, panel_id=panel_id)
+    for element in charts:
+        chart = element.get("chart")
+        if _is_empty_layout_chart(chart):
+            continue
+        if not isinstance(chart, dict):
+            raise ToolError("图表元素缺少 chart 对象，已停止真实渲染")
+        _require_chart_renderable(chart.get("chartType"))
+    script = r"""
+const fs=require('fs'), path=require('path');
+const a=JSON.parse(fs.readFileSync(0,'utf8'));
+for(const f of ['figdoc','diagram','ops','science','palette','presets','data','lineage','render','tiff','export','ai','storage']) require('./lib/'+f+'.js');
+const b={}; for(const k of ['journals','templates','palettes','styles']) b[k]=JSON.parse(fs.readFileSync(path.join(a.presets,k+'.json'),'utf8'));
+FigPresets.load(b); require('./viewer_static/app/chart-render.js');
+process.stdout.write(FigRender.toSVG(a.doc,{scale:1,panel_id:a.panel_id}));
+"""
+    scope = _export_scope_element(doc, panel_id)
+    env = dict(os.environ)
+    env.pop("ELECTRON_RUN_AS_NODE", None)
+    proc = subprocess.run([_resolve_node(), "-e", script], cwd=str(PLUGIN_DIR),
+        input=json.dumps({"doc": doc, "presets": str(SHARED_PRESETS_DIR),
+                          "panel_id": panel_id if scope and scope.get("type") == "panel" else None}, ensure_ascii=False),
+        capture_output=True, text=True, encoding="utf-8", timeout=60, env=env)
+    if proc.returncode or "<svg" not in proc.stdout:
+        raise ToolError("MS 图表渲染失败：%s" % proc.stderr[-2000:])
+    svg = proc.stdout
+    if ('data-render="unsupported-preview"' in svg or 'data-render="placeholder"' in svg or "需 v2" in svg):
+        raise ToolError("MS 文档含未生成的图表，已停止 render/export")
+    if scope and scope.get("type") == "chart":
+        svg = _crop_chart_svg(svg, doc, panel_id)
+    return svg
+
+
 def tool_figure_render(a):
     doc = _require_doc(a)
     fmt = a.get("format", "svg")
     if fmt != "svg":
         raise ToolError("figure_render 目前仅支持 format=svg，位图/PDF 请用 figure_export")
-    return {"ok": True, "svg": _render_svg(doc)}
+    return {"ok": True, "svg": _ms_render_svg(doc)}
 
 
 def _export_filename(doc, ext, dpi, size_mm=None, panel_id=None):
@@ -2677,7 +2839,7 @@ def tool_figure_export(a):
         panel_id = _validate_export_panel(doc, a.get("panel_id"))
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
-    svg = _render_svg(doc, panel_id=panel_id)
+    svg = _ms_render_svg(doc, panel_id=panel_id)
     if fmt != "svg" and panel_id is not None:
         svg = _filter_scoped_svg_content(svg, doc, panel_id)
     size_mm = _svg_physical_dimensions(svg)
@@ -3574,6 +3736,8 @@ def tool_figure_export_bundle(a):
 
 
 HANDLERS = {
+    "figure_ms_analyze": tool_figure_ms_analyze,
+    "figure_ms_figure": tool_figure_ms_figure,
     "figure_schematic": tool_figure_schematic,
     "figure_lineage": tool_figure_lineage,
     "figure_export_bundle": tool_figure_export_bundle,

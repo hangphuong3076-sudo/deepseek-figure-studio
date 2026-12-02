@@ -44,6 +44,34 @@ _OPEN_INSTRUMENT_DESCRIPTION = (
 
 TOOLS = [
     {
+        "name": "figure_ms_analyze",
+        "description": "调用本地 MS 分析接口，仅允许 ms.ROUTES 已注册路由。先用 validate 预检并核对参数，需确认的接口再提交 confirmed=true；扫描缓存来自 FIGURE_DATA_DIR。谱库结果是候选，面积百分比不等于质量分数。返回：{ok,result}，保留接口 summary。",
+        "output": "{ok,result}",
+        "input_schema": {"type": "object", "properties": {
+            "route": {"type": "string", "description": "已注册的 MS 路由，如 gcms/composition、link/gcms-library"},
+            "body": {"type": "object", "description": "接口请求对象，参数形状见 docs/ms/"}},
+            "required": ["route", "body"], "additionalProperties": False},
+    },
+    {
+        "name": "figure_ms_figure",
+        "description": "从 MS 分析结果或显式表格创建一张可编辑图表：TIC 叠放、EI 杆谱或类别面积组成。TIC result 可含 traces:[{run_label,chart}]；杆谱接受 query_peaks/mz+intensity/peaks；组成接受 gcms/composition 结果。显式 data 列顺序为 x、y、group（组成图也按此顺序）；不自动鉴定、不对齐跨运行峰。面积百分比不等于质量分数。返回：{ok,doc,template_id,summary,warnings}。",
+        "output": "{ok,doc,template_id,summary,warnings}",
+        "input_schema": {"type": "object", "properties": {
+            "doc": {"type": "object"},
+            "template_id": {"type": "string", "enum": ["tpl-gcms-tic-overlay", "tpl-ms-stick", "tpl-gcms-class-composition"]},
+            "result": {"type": "object", "description": "MS 路由结果对象；与 data 二选一"},
+            "data": {"type": "object", "description": "显式 {columns,rows} 表格；与 result 二选一"},
+            "parameters": {"type": "object", "properties": {
+                "offset_fraction": {"type": "number", "minimum": 0, "description": "全部 TIC 最大强度的偏移比例，经验默认值 0.35"},
+                "top_n": {"type": "integer", "minimum": 0, "maximum": 20, "description": "杆谱最强 m/z 标签数，经验默认值 6；0 禁用"},
+                "mirror_query_peaks": {"type": "array", "items": {"type": "array"}, "description": "可选参考谱 [[mz,intensity]]，归一后向下绘制；仍是候选"},
+                "peak_labels": {"type": "array", "items": {"type": "object"}, "description": "可选 TIC 标注 [{x,label}]"}}, "additionalProperties": False},
+            "palette_id": {"type": "string"},
+            "transform": {"type": "object", "description": "图表位置与大小（mm）；缺省留 4 mm 页边距"}},
+            "required": ["doc", "template_id"], "oneOf": [{"required": ["data"]}, {"required": ["result"]}],
+            "additionalProperties": False},
+    },
+    {
         "name": "figure_create",
         "description": "创建空的图表文档（FigureDocument）。可同时指定画布尺寸、分辨率、标题；给定 journal_id 时按期刊预设套用画布。返回：{doc, warnings?}，doc 为 figure-document.schema.json 文档对象。",
         "output": "{doc, warnings?}",

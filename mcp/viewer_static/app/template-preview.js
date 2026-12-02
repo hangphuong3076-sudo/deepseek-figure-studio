@@ -1670,6 +1670,28 @@
     return T[template.id] ? T[template.id](template) : null;
   }
 
+  PREVIEW['gcms-tic-overlay'] = function (template) {
+    var rows = [];
+    ['260 °C', '300 °C', '340 °C'].forEach(function (label, j) {
+      for (var i = 0; i <= 180; i++) {
+        var x = 0.5 + i * 0.15;
+        rows.push([x, 3 + (50 + j * 15) * Math.exp(-Math.pow((x - 5.4) / 0.18, 2)) + 42 * Math.exp(-Math.pow((x - 16 - j * 0.12) / 0.3, 2)), label]);
+      }
+    });
+    return kernelPreview(spec('line_multi', ['RT', 'Intensity', 'Run'], rows,
+      {x:'RT', y:'Intensity', group:'Run'}, {}, template.characterization, 'inline'), FOOTER_LOCAL_SPECTRUM, template);
+  };
+  PREVIEW['ms-stick'] = function (template) {
+    return kernelPreview(spec('line', ['m/z', 'Relative abundance (%)'],
+      [[27, 20], [39, 42], [53, 34], [67, 68], [79, 25], [94, 100], [95, 8]],
+      {x:'m/z', y:'Relative abundance (%)'}, {}, template.characterization, 'none'), FOOTER_LOCAL_SPECTRUM, template);
+  };
+  PREVIEW['gcms-class-composition'] = function (template) {
+    var s = G.barStacked();
+    s.characterization = template.characterization;
+    return kernelPreview(s, FOOTER_LOCAL_CHART, template);
+  };
+
   function tagTemplate(markup, template) {
     return markup.replace("<svg ", '<svg data-template-id="' + esc(template.id) + '" ');
   }
@@ -1731,6 +1753,7 @@
   }
 
   function backendSVG(template, opts) {
+    if (['tpl-gcms-tic-overlay', 'tpl-ms-stick', 'tpl-gcms-class-composition'].indexOf(template.id) >= 0) return Promise.resolve(null);
     var adapter = global.Backend;
     if (!adapter || adapter.available !== true || typeof adapter.renderChart !== "function") return Promise.resolve(null);
     var chart = specForTemplate(template);
