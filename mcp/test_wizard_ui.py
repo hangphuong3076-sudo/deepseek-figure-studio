@@ -3287,8 +3287,9 @@ class WizardUITest(unittest.TestCase):
                 self._open_instrument(page, path)
                 page.locator('[data-wizard-action="next"]').click()
                 self.goto_step(page, 4)
+                # The class shares a viewer: start a new canvas before adding sample two.
                 if before:
-                    page.locator('input[name="wizard-place"]').nth(1).check()
+                    page.locator('input[name="wizard-place"]').nth(0 if number == 1 else 1).check()
                 self.goto_step(page, 5)
                 page.locator('[data-wizard-action="create"]').click()
                 self.wait_overlays(page, 0, timeout=30000)
