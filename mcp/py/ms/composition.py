@@ -2,11 +2,12 @@
 import math
 from copy import deepcopy
 from time import perf_counter
+from statistics import stdev
 from .peak_tables import similarity_scale, SIMILARITY_SCALES
 
 AREA_NOTE = "峰面积百分比不等于质量分数或浓度；未应用响应因子"
 DEFAULTS = {"basis": "area_pct_computed", "unassigned_label": "未归类", "merge_below_pct": None,
-            "report_rule": None}
+            "report_rule": None, "replicate_mode": "separate"}
 RULE_DEFAULTS = {"min_similarity": None, "similarity_scale": "0-100", "top_n_by_area": None,
                  "min_area_pct": None, "percent_basis": "of_total", "rule_label": None,
                  "on_missing_similarity": "error"}
@@ -18,8 +19,10 @@ def parameters(value=None):
     if value is None:
         value = {}
     if not isinstance(value, dict) or set(value) - set(DEFAULTS):
-        raise ValueError("组成参数只支持 basis、unassigned_label、merge_below_pct、report_rule")
+        raise ValueError("组成参数只支持 basis、unassigned_label、merge_below_pct、report_rule、replicate_mode")
     p = {**DEFAULTS, **value}
+    if p["replicate_mode"] not in ("separate", "mean"):
+        raise ValueError('replicate_mode 只能为 separate 或 mean；禁止 sum（重复运行不可相加）')
     if p["basis"] not in ("area_pct_reported", "area_pct_computed", "area"):
         raise ValueError("basis 必须为 area_pct_reported、area_pct_computed 或 area")
     if not isinstance(p["unassigned_label"], str) or not p["unassigned_label"].strip():
@@ -84,6 +87,9 @@ def validate(runs, p):
         if isinstance(condition, bool) or not isinstance(condition, (str, int, float)) or (
                 isinstance(condition, (int, float)) and not math.isfinite(condition)):
             raise ValueError("condition 必须是有限数值或字符串")
+        for key in ("condition_unit", "condition_label"):
+            if run.get(key) is not None and not isinstance(run[key], str):
+                raise ValueError(key + " 必须是字符串或 null")
         peaks = run.get("peaks")
         if not isinstance(peaks, list):
             raise ValueError("peaks 必须是列表")
@@ -96,6 +102,12 @@ def validate(runs, p):
                 _number(peak.get(key), key)
             if p["report_rule"]:
                 _number(peak.get("rt_min"), "rt_min")
+        if p["basis"] == "area_pct_reported":
+            missing = [peak.get("row", i + 1) for i, peak in enumerate(peaks) if peak.get("area_pct") is None]
+            if len(missing) == len(peaks):
+                raise ValueError("%s：area_pct_reported 全部缺失，阻断；请显式选择 area_pct_computed" % label)
+            if missing:
+                warnings.append("%s：%d 个峰缺少 area_pct_reported，未补零或重归一；详见 missing_rows" % (label, len(missing)))
         if p["report_rule"] and p["report_rule"]["min_similarity"] is not None:
             warnings.extend(_run_similarity(run, p["report_rule"])[1])
     return {"valid": True, "parameters": p, "run_count": len(runs),
@@ -180,11 +192,14 @@ def compose(runs, options=None):
     categories, sums, totals, warnings = [], {}, {}, []
     rule = p["report_rule"]
     excluded, kept_share, notes, resolved = [], {}, [], {}
+    missing_rows = {}
     field = "area_pct" if p["basis"] == "area_pct_reported" else "area"
     for run in runs:
         label, peaks = run["run_label"], run["peaks"]
         by_category = {}
-        missing, uncategorized, external = [], [], []
+        missing = [peak.get("row", i + 1) for i, peak in enumerate(peaks) if peak.get(field) is None]
+        missing_rows[label] = missing
+        uncategorized, external = [], []
         total_area = math.fsum(peak["area"] for peak in peaks if peak.get("area") is not None)
         percentages = [(peak.get("area_pct") or 0.0) if field == "area_pct" else
                        (peak.get("area") or 0.0) / total_area * 100 if total_area else 0.0 for peak in peaks]
@@ -209,7 +224,6 @@ def compose(runs, options=None):
                 categories.append(category)
             value = peak.get(field)
             if value is None:
-                missing.append(peak.get("row", i + 1))
                 value = 0.0
             if rule:
                 value = percentages[i]
@@ -231,7 +245,9 @@ def compose(runs, options=None):
         if rule and field == "area_pct" and abs(math.fsum(percentages) - 100) > SUM_TOLERANCE:
             warnings.append("%s：全部报告百分比合计 %.6g%%，未补齐缺失值；请核对原表" % (label, math.fsum(percentages)))
         if missing:
-            warnings.append("%s：%d 个峰缺少 %s，未贡献数值（详见 totals.missing_value_rows）" % (label, len(missing), field))
+            message = "%s：%d 个峰缺少 %s，未贡献数值（原表行 %s；详见 missing_rows / totals.missing_value_rows）" % (label, len(missing), field, ", ".join(map(str, missing)))
+            warnings.append(message)
+            notes.append(message)
         if uncategorized:
             warnings.append("%s：%d 个峰未归类，保留为「%s」" % (label, len(uncategorized), p["unassigned_label"]))
         if external:
@@ -243,6 +259,7 @@ def compose(runs, options=None):
                          "peak_count": len(selected), "input_peak_count": len(peaks),
                          "of_total_percent_sum": share, "renormalized_percent_sum": 100.0 if share else 0.0,
                          "condition": run.get("condition", label),
+                         "condition_label": run.get("condition_label"),
                          "condition_unit": run.get("condition_unit")}
     note = ("由每个运行的峰面积 / 该运行全部有效峰面积之和 × 100 计算；不是仪器报告百分比"
             if p["basis"] == "area_pct_computed" else "使用文件报告的峰面积百分比，不再归一化"
@@ -251,12 +268,12 @@ def compose(runs, options=None):
         note = "筛选前使用文件报告的峰面积百分比；缺失值不补齐"
     result = {"categories": categories, "table": [{"category": c, "values": {
                 r["run_label"]: sums[r["run_label"]].get(c, 0.0) for r in runs}} for c in categories],
-            "chart_rows": [[r.get("condition", r["run_label"]), c,
+            "chart_rows": [[r["run_label"], c,
                             sums[r["run_label"]].get(c, 0.0)] for r in runs for c in categories],
-            "totals": totals, "warnings": warnings,
+            "totals": totals, "warnings": warnings, "missing_rows": missing_rows,
             "summary": {"template": "gcms-class-composition", "parameters": p,
-                "engine_version": "ms-composition/1.1", "basis_note": note, "area_note": AREA_NOTE,
-                "defaults_basis": "经验默认值：basis=area_pct_computed、空类别标签=未归类、百分比合计容差=1 个百分点、类别合并阈值=null（不合并）、report_rule=null（不筛选）；显式 report_rule 缺省 percent_basis=of_total",
+                "engine_version": "ms-composition/1.2", "basis_note": note, "area_note": AREA_NOTE,
+                "defaults_basis": "经验默认值：basis=area_pct_computed、空类别标签=未归类、百分比合计容差=1 个百分点、类别合并阈值=null（不合并）、report_rule=null（不筛选）、replicate_mode=separate（独立柱）；显式 report_rule 缺省 percent_basis=of_total",
                 "percent_sum_tolerance": SUM_TOLERANCE, "cross_run_alignment": False,
                 "counts": {"runs": len(runs), "categories": len(categories), "peaks": sum(len(r["peaks"]) for r in runs)},
                 "warnings": warnings, "timings": {"total_s": perf_counter() - started}}}
@@ -297,11 +314,49 @@ def _duplicate_warnings(runs):
             for run in runs if isinstance(run.get("possible_duplicates"), list) and run["possible_duplicates"]]
 
 
+def _english_notes(result):
+    p = result["summary"].get("parameters", {})
+    rule = result.get("report_rule")
+    notes = []
+    if rule is None:
+        notes.append("Reporting rule: none; all input peaks retained.")
+    else:
+        parts = []
+        if rule.get("min_similarity") is not None:
+            parts.append("SI >= %g (%s scale)" % (rule["min_similarity"], rule["similarity_scale"]))
+        if rule.get("min_area_pct") is not None:
+            parts.append("area >= %g%% of total" % rule["min_area_pct"])
+        if rule.get("top_n_by_area") is not None:
+            parts.append("top %d by area (ties: RT ascending)" % rule["top_n_by_area"])
+        notes.append("Reporting rule (user selected): " + "; ".join(filter(None, [rule.get("rule_label"), *parts])) + ".")
+    basis = p.get("basis")
+    if basis == "area":
+        notes.append("Basis: original peak areas; no percentage conversion.")
+    else:
+        notes.append("Percent basis: " + ("retained peaks renormalized to 100%." if rule and rule.get("percent_basis") == "renormalized" else "all integrated peak area; no renormalization after filtering."))
+        notes.append("Source: " + ("computed from each run's valid input areas." if basis == "area_pct_computed" else "file-reported area percentages; missing values not imputed."))
+        notes.append("Kept share of total: " + "; ".join("%s %.6g%%" % item for item in result.get("kept_share_of_total", {}).items()) + ".")
+    for label, rows in result.get("missing_rows", {}).items():
+        if rows:
+            notes.append("%s: missing %s at source rows %s; excluded from numerical contributions." % (label, basis, ", ".join(map(str, rows))))
+    if rule and rule.get("min_similarity") is not None:
+        skipped = [label for label, scale in rule.get("resolved_similarity_scales", {}).items()
+                   if scale is None and rule.get("on_missing_similarity") == "skip_rule"]
+        if skipped:
+            notes.append("No SI column in %s: SI step skipped (skip_rule); SI eligibility NOT verified; other rules applied." % ", ".join(skipped))
+    if any("重复/重叠" in w for w in result.get("warnings", [])):
+        notes.append("Input tables flag possible duplicate/overlapping integrals; top-N may count split peaks twice; no deduplication.")
+    # Source warnings without a fixed English counterpart remain verbatim evidence.
+    notes.extend(w for w in result.get("warnings", []) if any(s in w for s in ("有歧义", "原始 area 不完整", "未混用")))
+    notes.append("Peak area % is not mass % or concentration; no response factors applied; library names are candidates." if basis != "area" else "Peak area is not mass; no response factors applied; library names are candidates.")
+    return notes
+
+
 def present(result, merge_below_pct=None, unassigned_label=None):
     result = deepcopy(result)
     result.setdefault("warnings", [])
-    summary = result.get("summary", {})
-    params = summary.get("parameters", {})
+    summary = result.setdefault("summary", {})
+    params = summary.setdefault("parameters", {})
     existing = params.get("merge_below_pct")
     if existing is not None and merge_below_pct is not None and existing != merge_below_pct:
         raise ValueError("峰表结果已按不同 merge_below_pct 合并，不能再次改变阈值")
@@ -334,8 +389,34 @@ def present(result, merge_below_pct=None, unassigned_label=None):
             values[category] = {run: table.get(category, {}).get(run, 0.0) for run in run_labels}
     result["categories"] = ordered
     result["table"] = [{"category": category, "values": values[category]} for category in ordered]
-    result["chart_rows"] = [[result["totals"][run].get("condition", run), category, values[category][run]]
-                            for run in run_labels for category in ordered]
+    # Keep per-run tables intact; average only at the explicitly selected presentation stage.
+    groups = []
+    for run in run_labels:
+        total = result["totals"][run]
+        identity = (str(total.get("condition", run)), total.get("condition_unit"))
+        group = next((g for g in groups if g[0] == identity), None) if params.get("replicate_mode") == "mean" else None
+        if group is None:
+            group = (identity, [])
+            groups.append(group)
+        group[1].append(run)
+    bars, chart_rows = [], []
+    for identity, members in groups:
+        key, n = members[0], len(members)
+        duplicate = sum(str(t.get("condition", r)) == identity[0] for r, t in result["totals"].items()) > 1
+        mixed_units = len({t.get("condition_unit") for t in result["totals"].values()}) > 1
+        label = identity[0] + (" " + identity[1] if mixed_units and identity[1] else "") + (" (mean)" if params.get("replicate_mode") == "mean" else " (" + key + ")" if duplicate else "")
+        sd = {category: stdev(values[category][r] for r in members) if n > 1 else None for category in ordered}
+        bars.append({"key": key, "label": label, "condition": result["totals"][key].get("condition", key),
+                     "condition_unit": identity[1], "condition_label": result["totals"][key].get("condition_label"),
+                     "run_labels": members, "n": n, "sd": sd})
+        chart_rows.extend([key, category, math.fsum(values[category][r] for r in members) / n] for category in ordered)
+    result["bars"], result["chart_rows"] = bars, chart_rows
+    summary["bars"] = bars
+    summary["kept_share_of_total"] = result.get("kept_share_of_total", {})
+    summary["missing_rows"] = result.get("missing_rows", {})
+    summary["figure_notes"] = result.get("figure_notes", [])
+    summary["figure_notes_en"] = _english_notes(result)
+    result["figure_notes_en"] = summary["figure_notes_en"]
     params["merge_below_pct"] = threshold
     params.setdefault("unassigned_label", unassigned)
     summary["merged_categories"] = summary.get("merged_categories", []) if already_merged else merge

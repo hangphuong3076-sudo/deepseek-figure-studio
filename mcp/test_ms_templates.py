@@ -25,6 +25,28 @@ def assert_label_boxes(case, svg, width, height, selector=".//text[@data-ms-peak
 
 
 class MSTemplateTests(unittest.TestCase):
+    def test_composition_run_keys_mean_caption_and_condition_axis_metadata(self):
+        bars=[{"key":"A","label":"300 (A)","condition_unit":"°C","condition_label":"Temperature","run_labels":["A"],"n":1,"sd":{}},
+              {"key":"B","label":"300 (B)","condition_unit":"°C","condition_label":"Temperature","run_labels":["B"],"n":1,"sd":{}}]
+        data={"columns":["Run","Area","Category"],"rows":[["A",75,"X"],["A",25,"Y"],["B",25,"X"],["B",75,"Y"]]}
+        r=render("tpl-gcms-class-composition",data,"s.data.source_info={ms_figure:{bars:%s}};" % json.dumps(bars),height=150)
+        root=ET.fromstring(r["svg"])
+        rects=root.findall(".//rect[@data-ms-run]")
+        self.assertEqual({b.get("data-ms-run") for b in rects},{"A","B"})
+        self.assertEqual({k:sum(float(b.get("data-ms-value")) for b in rects if b.get("data-ms-run")==k) for k in ("A","B")},{"A":100,"B":100})
+        self.assertIn("300 (A)",r["svg"])
+        self.assertIn("Temperature (°C)",r["svg"])
+
+    def test_tic_honors_labels_title_normalized_axis_and_single_trace_no_offset(self):
+        data={"columns":["RT","I","Run"],"rows":[[1,1,"A"],[2,2,"A"]]}
+        r=render("tpl-gcms-tic-overlay",data,"s.characterization.y_label='TIC (counts)';s.axes.title='Supplied title';")
+        self.assertIn("TIC (counts)",r["svg"])
+        self.assertIn("Supplied title",r["svg"])
+        self.assertNotIn("Vertical offset",r["svg"])
+        data["rows"] += [[1,.2,"B"],[2,1,"B"]]
+        r=render("tpl-gcms-tic-overlay",data,"s.characterization.normalize='max_to_unity';")
+        self.assertIn("Relative TIC (offset)",r["svg"])
+
     def test_stick_zero_baseline_and_normalization(self):
         r = render("tpl-ms-stick", {"columns": ["m/z", "Intensity"], "rows": [[43, 20], [44, 10], [94, 40]]})
         root = ET.fromstring(r["svg"])

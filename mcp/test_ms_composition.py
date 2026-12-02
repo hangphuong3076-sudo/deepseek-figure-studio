@@ -149,7 +149,7 @@ class CompositionTests(unittest.TestCase):
         self.assertEqual(r["categories"], ["吡嗪类", "其他/外源", "未归类"])
         self.assertEqual(r["table"][0]["values"], {"A": 50, "B": 25})
         self.assertEqual(r["table"][2]["values"], {"A": 10, "B": 75})
-        self.assertEqual(r["chart_rows"][-2], [320, "其他/外源", 0])
+        self.assertEqual(r["chart_rows"][-2], ["B", "其他/外源", 0])
         self.assertTrue(all(v["sum_to_100"] for v in r["totals"].values()))
         self.assertEqual(r["totals"]["A"]["uncategorized_rows"], [4])
         self.assertIn("外源", " ".join(r["warnings"]))
@@ -160,12 +160,41 @@ class CompositionTests(unittest.TestCase):
 
     def test_reported_missing_not_silently_recomputed(self):
         self.runs[0]["peaks"][0]["area_pct"] = 15
+        self.runs[1]["peaks"][0]["area_pct"] = 25
         r = composition.compose(self.runs, {"basis": "area_pct_reported", "unassigned_label": "未分配"})
         self.assertEqual(r["totals"]["A"]["percent_sum"], 86)
         self.assertFalse(r["totals"]["A"]["sum_to_100"])
-        self.assertEqual(r["totals"]["B"]["missing_value_rows"], [1, 2])
-        self.assertEqual(r["totals"]["B"]["total"], 0)
+        self.assertEqual(r["totals"]["B"]["missing_value_rows"], [2])
+        self.assertEqual(r["missing_rows"]["B"], [2])
+        self.assertEqual(r["totals"]["B"]["total"], 25)
+        self.assertTrue(any("B" in n and "缺少" in n for n in r["figure_notes"]))
         self.assertIn("未分配", r["categories"])
+
+    def test_all_reported_missing_blocks_execution_and_preflight_names_run(self):
+        for preflight in (False, True):
+            with self.assertRaisesRegex(ValueError, "B.*area_pct_computed"):
+                dispatch("gcms/composition", {"runs": self.runs, "validate": preflight,
+                    "parameters": {"basis": "area_pct_reported"}}, {})
+
+    def test_replicates_keep_run_identity_and_explicit_mean_sd_n(self):
+        runs = [{"run_label": name, "condition": 300, "condition_unit": "°C", "peaks": [
+            {"area": a, "category": "X"}, {"area": b, "category": "Y"}]}
+            for name, a, b in (("A", 3, 1), ("B", 1, 3))]
+        separate = composition.compose(runs)
+        self.assertEqual([b["key"] for b in separate["bars"]], ["A", "B"])
+        self.assertEqual([b["label"] for b in separate["bars"]], ["300 (A)", "300 (B)"])
+        self.assertEqual({row[0] for row in separate["chart_rows"]}, {"A", "B"})
+        mean = composition.compose(runs, {"replicate_mode": "mean"})
+        self.assertEqual(mean["chart_rows"], [["A", "X", 50], ["A", "Y", 50]])
+        self.assertEqual(mean["bars"][0]["n"], 2)
+        self.assertAlmostEqual(mean["bars"][0]["sd"]["X"], math.sqrt(1250))
+        # Merge before calculating SD: the X+Y total has zero variance, not summed SD.
+        merged = composition.compose(runs, {"replicate_mode": "mean", "merge_below_pct": 80})
+        self.assertEqual(list(merged["bars"][0]["sd"].values()), [0])
+        runs[1]["condition_unit"] = "K"
+        self.assertEqual(len(composition.compose(runs, {"replicate_mode": "mean"})["bars"]), 2)
+        with self.assertRaisesRegex(ValueError, "sum"):
+            composition.compose(runs, {"replicate_mode": "sum"})
 
     def test_area_basis_is_raw_area(self):
         r = composition.compose(self.runs, {"basis": "area"})

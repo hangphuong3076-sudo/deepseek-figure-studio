@@ -8,6 +8,68 @@ from test_schematic_mcp import MCP
 
 
 class MSToolTests(unittest.TestCase):
+    def test_replicates_are_separate_and_mean_has_sample_sd_and_n_in_caption(self):
+        runs=[{"run_label":name,"condition":300,"condition_unit":"°C","condition_label":"Temperature","peaks":[
+            {"area":a,"category":"X"},{"area":b,"category":"Y"}]} for name,a,b in (("A",3,1),("B",1,3))]
+        doc=self.mcp.call("figure_create",{"width_mm":183,"height_mm":155})["doc"]
+        for mode in ("separate","mean"):
+            result=self.mcp.call("figure_ms_analyze",{"route":"gcms/composition","body":{"runs":runs,"parameters":{"replicate_mode":mode}}})["result"]
+            built=self.mcp.call("figure_ms_figure",{"doc":doc,"template_id":"tpl-gcms-class-composition","result":result})
+            chart=next(e["chart"] for e in built["doc"]["elements"] if e["type"]=="chart")
+            rows=chart["data"]["inline"]["rows"]
+            self.assertEqual(len({r[0] for r in rows}),2 if mode=="separate" else 1)
+            self.assertEqual(sum(r[1] for r in rows),200 if mode=="separate" else 100)
+            svg=self.mcp.call("figure_render",{"doc":built["doc"],"format":"svg"})["svg"]
+            self.assertIn("Temperature (°C)",svg)
+            self.assertIn("Percent basis",svg)
+            if mode=="mean":
+                self.assertIn("n = 2",svg)
+                self.assertIn("50.00 +/- 35.36",svg)
+
+    def test_preview_refusal_explicit_preview_and_full_resolution_rerequest(self):
+        import numpy as np
+        from ms import store, dispatch
+        sha="f"*64
+        n=40
+        store.capture({"source":{"sha256":sha},"ms_scans":{
+            "rt_min":np.linspace(0,4,n),"ms_level":np.ones(n),"polarity":np.ones(n),
+            "centroided":np.ones(n),"offsets":np.arange(n+1)*2,
+            "mz":np.tile([43,94],n),"intensity":np.tile([10,20],n)}},self.temp.name)
+        source=dispatch("gcms/chromatogram",{"sha256":sha,"confirmed":True,"parameters":{"max_points":4,"kind":"eic","ions":[43]}}, {"data_dir":self.temp.name})
+        self.assertTrue(source["chart"]["decimated"])
+        doc=self.mcp.call("figure_create",{"width_mm":183,"height_mm":145})["doc"]
+        built=self.mcp.call("figure_ms_figure",{"doc":doc,"template_id":"tpl-gcms-tic-overlay","result":source})
+        rows=built["doc"]["elements"][0]["chart"]["data"]["inline"]["rows"]
+        self.assertEqual(len(rows),n)
+        self.assertTrue(all(row[1]==10 for row in rows))
+        self.assertTrue(any("max_points=10000" in w for w in built["warnings"]))
+        for template,bad in (("tpl-gcms-tic-overlay",{"chart":{"columns":["rt_min","raw"],"rows":[[0,1],[1,2]],"decimated":True}}),
+                             ("tpl-ms-stick",{"query_peaks":[[43,100]],"omitted_points":10}),
+                             ("tpl-ms-stick",{"spectrum":{"query_peaks":[[43,100]],"omitted_points":10}})):
+            self.assertFalse(self.mcp.call("figure_ms_figure",{"doc":doc,"template_id":template,"result":bad},succeed=False)["ok"])
+            preview=self.mcp.call("figure_ms_figure",{"doc":doc,"template_id":template,"result":bad,"parameters":{"allow_preview":True}})
+            svg=self.mcp.call("figure_render",{"doc":preview["doc"],"format":"svg"})["svg"]
+            self.assertIn("PREVIEW",svg)
+            self.assertTrue(preview["warnings"])
+        flagged={"columns":["mz","I"],"rows":[[43,100]],"omitted_points":5}
+        self.assertFalse(self.mcp.call("figure_ms_figure",{"doc":doc,"template_id":"tpl-ms-stick","data":flagged},succeed=False)["ok"])
+        linked=self.mcp.call("figure_ms_figure",{"doc":doc,"template_id":"tpl-ms-stick",
+            "result":{"match":{"hits":[]},"spectrum":{"query_peaks":[[43,100]],"omitted_points":3}}},succeed=False)
+        self.assertIn("link/gcms-library",linked["error"])
+
+    def test_spectrum_caption_provenance_and_editable_language(self):
+        doc=self.mcp.call("figure_create",{"width_mm":183,"height_mm":145})["doc"]
+        for language in ("en","zh"):
+            built=self.mcp.call("figure_ms_figure",{"doc":doc,"template_id":"tpl-ms-stick",
+                "result":{"query_peaks":[[43,50],[94,100]],"rt_min":5.44},"parameters":{
+                    "run_label":"HTL-300-oil","background_window":"5.37-5.38; 5.72-5.73 min",
+                    "query_name":"2-methylpyrazine candidate","library_name":"MS-DIAL EI",
+                    "library_record_id":"7228","score_scale":"squared cosine (0-1), not NIST SI",
+                    "library_score":.67,"mirror_query_peaks":[[43,50],[94,100]],"language":language}})
+            svg=self.mcp.call("figure_render",{"doc":built["doc"],"format":"svg"})["svg"]
+            for text in ("HTL-300-oil","RT 5.44","5.37-5.38","2-methylpyrazine","MS-DIAL EI","7228","not NIST SI"):
+                self.assertIn(text,svg)
+
     @classmethod
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory(prefix="ms-tools-")
@@ -117,7 +179,8 @@ class MSToolTests(unittest.TestCase):
         doc = self.mcp.call("figure_create", {})["doc"]
         for parameters in ({"language": "fr"}, {"label_map": []}, {"label_map": {"A": ""}},
                            {"figure_notes": "caption"}, {"x_range": [5, 1]}, {"x_range": [0, True]},
-                           {"nominal_mass": "yes"}, {"library_score": "88"}, {"journal_id": "unknown"}):
+                           {"nominal_mass": "yes"}, {"library_score": "88"}, {"journal_id": "unknown"},
+                           {"allow_preview": "true"}, {"rt_min": True}, {"background_window": []}):
             r = self.mcp.call("figure_ms_figure", {"doc": doc, "template_id": "tpl-ms-stick",
                 "result": {"query_peaks": [[43, 10]]}, "parameters": parameters}, succeed=False)
             self.assertFalse(r["ok"], parameters)

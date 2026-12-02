@@ -485,7 +485,8 @@
       var bMean = conditions.reduce(function (sum, condition) { return sum + (rowsByCondition[condition].values[b] || 0); }, 0);
       return bMean - aMean || categories.indexOf(a) - categories.indexOf(b);
     });
-    return {categories:categoryOrder, conditions:conditions, values:rowsByCondition, unassigned:unassigned};
+    var bars = meta.bars || sourceSummary.bars || [];
+    return {categories:categoryOrder, conditions:conditions, values:rowsByCondition, unassigned:unassigned, bars:bars};
   }
 
   /* MS-only layout: physical point sizes, conservative CJK/Latin text bounds,
@@ -558,14 +559,31 @@
     var m = c.meta, info = spec.data.source_info || {}, notes = [];
     function add(value) { if (typeof value === 'string' && value && notes.indexOf(value) < 0) notes.push(value); }
     // Source notes and reporting labels are verbatim evidence, never machine translated.
-    if (spec.title) add(spec.title);
-    (m.figure_notes || []).concat(info.figure_notes || []).forEach(add);
+    add(m.title || spec.characterization.title || spec.title || (spec.axes || {}).title);
+    var summary = info.ms_summary && info.ms_summary.source_summary || {};
+    var sourceNotes = m.figure_notes || [];
+    if (!c.zh && summary.figure_notes_en && JSON.stringify(sourceNotes) === JSON.stringify(summary.figure_notes)) sourceNotes = summary.figure_notes_en;
+    sourceNotes.concat(info.figure_notes || []).forEach(add);
     var rule = m.report_rule || info.report_rule;
-    if (rule) add(rule.rule_label);
-    (defaults || []).forEach(add);
+    if (rule && !notes.some(function(n){return rule.rule_label && n.indexOf(rule.rule_label)>=0;})) add(rule.rule_label);
+    (defaults || []).forEach(function(value) {
+      var areaNote=/no response factors|响应因子/.test(value);
+      if (!notes.some(function(n){return n.indexOf(value)>=0 || (areaNote && /no response factors|响应因子/.test(n));})) add(value);
+    });
     if (m.normalization_note) add(m.normalization_note);
     if (m.library_name) add((c.zh ? '参考谱（候选）：' : 'Library reference (candidate): ') + m.library_name);
     if (m.library_score !== undefined) add((c.zh ? '谱库分数 = ' : 'Library score = ') + m.library_score);
+    if (spec.characterization.technique === 'MS stick') {
+      var wb = info.ms_workbench || {}, spectrum = wb.spectrum || {};
+      var run = m.run_label || wb.run_label || wb.file_name || info.file_name || (info.source || {}).file_name;
+      var rt = m.rt_min === undefined ? spectrum.rt_min : m.rt_min;
+      if (run || rt !== undefined) add((c.zh ? '运行：' : 'Run: ') + (run || (c.zh ? '未提供' : 'not supplied')) + '; RT ' + (rt === undefined ? (c.zh ? '未提供' : 'not supplied') : rt + ' min'));
+      if (m.background_window) add((c.zh ? '背景窗口：' : 'Background window: ') + m.background_window);
+      else if (spectrum.background_indices) add((c.zh ? '背景扫描：' : 'Background scans: ') + spectrum.background_indices.join(', '));
+      if (run || rt !== undefined || m.mirror) add((c.zh ? '向上：查询谱 ' : 'Up: query ') + (m.query_name || (c.zh ? '输入谱' : 'input spectrum')) + (m.mirror ? (c.zh ? '；向下：候选参考谱 ' : '; down: library candidate ') + (m.library_name || (c.zh ? '未提供' : 'not supplied')) : ''));
+      if (m.mirror || m.library_record_id) add((c.zh ? '记录 ID：' : 'Record ID: ') + (m.library_record_id || (c.zh ? '未提供' : 'not supplied')) + '; ' + (c.zh ? '分数量表：' : 'score scale: ') + (m.score_scale || (c.zh ? '未提供' : 'not supplied')));
+      if (m.background_subtracted || spectrum.background_indices) add(c.zh ? '扫描均值减侧翼背景；共洗脱组分未解卷积。' : 'Scan mean minus flanking background; coeluting components not deconvolved.');
+    }
     return notes.flatMap(function (note) { return msWrap(note, c.W - 8*c.u, c.fs); });
   }
 
@@ -585,9 +603,14 @@
   function renderComposition(original, spec, opts) {
     var c = msContext(spec, opts), m = c.meta, fs = c.fs, u = c.u, p = prepareMSComposition(spec);
     var horizontal = m.horizontal === true, categories = p.categories, conditions = p.conditions;
+    function barLabel(key) { var bar=p.bars.find(function(b){return b.key===key;}); return bar ? bar.label : key; }
     var raw = (spec.characterization.y_label || '').indexOf('a.u.') >= 0;
     var notes = msNotes(c, spec, [m.caption || (c.zh ? (raw ? '峰面积不等于质量；未应用响应因子' : '峰面积百分比不等于质量分数或浓度；未应用响应因子') :
       (raw ? 'Peak area is not mass; no response factors applied.' : 'Peak area % is not mass % or concentration; no response factors applied.'))]);
+    p.bars.filter(function(b){return b.run_labels.length>1 || /\(mean\)$/.test(b.label);}).forEach(function(b) {
+      var line=b.label+'; n = '+b.n+'; '+(c.zh?'均值 ± 样本 SD：':'mean +/- sample SD: ')+categories.map(function(k){return c.label(k)+' '+Number(p.values[b.key].values[k]||0).toFixed(2)+' +/- '+(b.sd[k]===null?'NA':Number(b.sd[k]).toFixed(2));}).join('; ');
+      notes=notes.concat(msWrap(line,c.W-8*u,fs));
+    });
     var legendWidth = c.W - 12*u, legend = [], legendY = 0;
     categories.forEach(function (category, i) {
       var lines = msWrap(c.label(category), legendWidth - 18*u, fs);
@@ -602,7 +625,7 @@
       legendY = 0;
       legend.forEach(function (e) { e.lines=msWrap(c.label(e.category),legendWidth-20*u,fs); e.y=legendY; legendY+=e.lines.length*fs*1.45; });
     }
-    var left = horizontal ? Math.max(43*u,Math.max.apply(null,conditions.map(function(s){return msWidth(s,fs); }))+25*u) : 43*u;
+    var left = horizontal ? Math.max(43*u,Math.max.apply(null,conditions.map(function(s){return msWidth(barLabel(s),fs); }))+25*u) : 43*u;
     var right = c.W - (side ? legendWidth+10*u : 8*u), top = 9*u;
     var bottom = c.H - notes.length*fs*1.5 - 40*u - (side ? 0 : legendY+8*u);
     if (right-left < 45*u || bottom-top < 45*u || (side && legendY > bottom-top)) fail('MS 组成图空间不足，请增大图高/图宽以容纳图例与图注');
@@ -631,7 +654,7 @@
         var value=p.values[condition].values[category]||0, start=sum/limit, size=value/limit; sum+=value;
         var x=horizontal?left+start*pw:pos-band*.32, y=horizontal?pos-band*.32:bottom-(start+size)*ph;
         var w=horizontal?size*pw:band*.64, h=horizontal?band*.64:size*ph;
-        c.out.push('<rect x="'+fmt(x)+'" y="'+fmt(y)+'" width="'+fmt(w)+'" height="'+fmt(h)+'" fill="'+fills[i]+'" data-chart-part="series" data-ms-category="'+esc(category)+'" data-ms-value="'+fmt(value)+'"/>');
+        c.out.push('<rect x="'+fmt(x)+'" y="'+fmt(y)+'" width="'+fmt(w)+'" height="'+fmt(h)+'" fill="'+fills[i]+'" data-chart-part="series" data-ms-run="'+esc(condition)+'" data-ms-category="'+esc(category)+'" data-ms-value="'+fmt(value)+'"/>');
         var label=+value.toFixed(!raw && c.W/u<=360 ? 0 : 1)+(raw?'':'%');
         var rotated = w < msWidth(label,fs)+2*u && w >= fs*1.35 && h >= msWidth(label,fs)+2*u;
         if (valueThreshold !== null && value >= valueThreshold) {
@@ -642,9 +665,14 @@
           c.text(x+w/2,y+h/2+fs*.32,label,null,' data-ms-value-label="true"',null,rotated);
         }
       });
-      c.text(horizontal?left-6*u:pos,horizontal?pos+fs*.32:bottom+fs*1.6,condition,horizontal?'end':'middle');
+      c.text(horizontal?left-6*u:pos,horizontal?pos+fs*.32:bottom+fs*1.6,barLabel(condition),horizontal?'end':'middle');
     });
-    var xlabel=c.zh?'条件':'Condition', ylabel=c.zh?(raw?'峰面积 (a.u.)':'峰面积 (%)'):(raw?'Peak area (a.u.)':'Peak area (%)');
+    var xlabel=m.x_label || spec.characterization.x_label || (spec.axes||{}).xLabel || (c.zh?'条件':'Condition');
+    var units=Array.from(new Set(p.bars.map(function(b){return b.condition_unit;}).filter(Boolean)));
+    var conditionLabel=p.bars.map(function(b){return b.condition_label;}).find(Boolean);
+    if (conditionLabel && !m.x_label) xlabel=conditionLabel;
+    if (units.length===1 && xlabel.indexOf(units[0])<0) xlabel+=' ('+units[0]+')';
+    var ylabel=m.y_label || (c.zh?(raw?'峰面积 (a.u.)':'峰面积 (%)'):(raw?'Peak area (a.u.)':'Peak area (%)'));
     c.text((left+right)/2,bottom+fs*3.5,horizontal?ylabel:xlabel);
     c.out.push('<text transform="translate('+fmt(12*u)+' '+fmt((top+bottom)/2)+') rotate(-90)" text-anchor="middle" font-size="'+fmt(fs)+'">'+esc(horizontal?xlabel:ylabel)+'</text>');
     legend.forEach(function (e) {
@@ -709,10 +737,10 @@
       var p=g.points.reduce(function(a,b){return Math.abs(b[0]-pa.x)<Math.abs(a[0]-pa.x)?b:a;});
       candidates.push({x:pa.x,y:p[1],label:m.numbered_labels?String(index+1):pa.label,source:pa.label,run:g.label,number:index+1,down:false});
     });
-    var defaults=stick?[]:[(c.zh?'垂直偏移 = ':'Vertical offset = ')+fraction+' × '+(c.zh?'全局最大强度':'global max intensity')];
+    var defaults=stick||groups.length===1?[]:[(c.zh?'垂直偏移 = ':'Vertical offset = ')+fraction+' × '+(c.zh?'全局最大强度':'global max intensity')];
     if (m.normalization_note===true) c.meta=Object.assign({},m,{normalization_note:stick?
       (c.zh?'各谱基峰独立归一为 100%':'Each spectrum normalized independently to base peak = 100%.'):
-      (c.zh?'保留原始 TIC 强度；仅施加垂直偏移':'Raw TIC intensities retained; vertical offsets only.')});
+      (c.zh?'保留原始 TIC 强度':'Raw TIC intensities retained.')});
     var notes=msNotes(c,spec,defaults);
     if (m.numbered_labels) {
       var annotationRuns=Array.from(new Set(candidates.map(function(p){return p.run;})));
@@ -780,7 +808,10 @@
       c.text(b.x,y,p.label,null,' data-ms-peak-label="true" data-label-width="'+fmt(b.w)+'"');
     });
     c.text((left+right)/2,bottom+lanes[1].length*fs*1.65+fs*3.5,stick?'m/z':c.zh?'保留时间 (min)':'Retention time (min)');
-    var ylabel=stick?(c.zh?'相对丰度 (%)':'Relative abundance (%)'):(c.zh?'强度 (a.u.)':'Intensity (a.u.)');
+    var normalized=ch.normalize && ch.normalize!=='none';
+    var ylabel=m.y_label || ch.y_label || axes.yLabel || (stick?(c.zh?'相对丰度 (%)':'Relative abundance (%)'):(c.zh?'强度 (a.u.)':'Intensity (a.u.)'));
+    if (c.zh && !m.y_label) ylabel=({'Relative abundance (%)':'相对丰度 (%)','Intensity (a.u.)':'强度 (a.u.)'})[ylabel] || ylabel;
+    if (!stick && normalized && groups.length>1) ylabel=m.y_label || (c.zh?'相对 TIC（偏移）':'Relative TIC (offset)');
     c.out.push('<text transform="translate('+fmt(12*u)+' '+fmt((top+bottom)/2)+') rotate(-90)" text-anchor="middle" font-size="'+fmt(fs)+'">'+esc(ylabel)+'</text>');
     msCaption(c,notes);
     return c.finish('ms-publication',' data-ms-zero-y="'+fmt(sy(0))+'" data-ms-nominal="'+nominal+'"');
