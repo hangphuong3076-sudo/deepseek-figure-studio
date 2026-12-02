@@ -98,7 +98,7 @@ TIC 和杆谱均支持 `x_range:[min,max]`，优先于自动取景；裁剪不�
 {"sha256":"<扫描缓存sha>","rt_min":5.439,"parameters":{"apex_scans":2},"library_sha256":"<谱库sha>","match":{"top":5,"mode":"similarity","ion_tol_da":0.5},"confirmed":true}
 ```
 
-rt_min 与 peak_id 二选一；template/parameters 原样送 gcms/spectrum。`library_sha256` 与 `library:{path|text,format?}` 二选一，后者调用既有 library/load。match 支持 top、mode、ri、ri_tol、ion_tol_da、ionization，默认值完全沿用现有 chem/library/match。结果 `{spectrum,match,library?,summary}`，不把候选写成鉴定结论。
+rt_min 与 peak_id 二选一；template/parameters 原样送 gcms/spectrum。`library_sha256` 与 `library:{path|text,format?}` 二选一，后者调用既有 library/load。match 支持 chem/library/match 的全部评分选项：top、mode、ri、ri_tol、ion_tol_da、group_duplicates、prefilter_k、exhaustive、approximate，以及条件记录 ionization；由直接/批量入口共用的选项表校验，未知选项仍报错。默认 `approximate:false` 对全部合格记录精确评分，有限 K 不是默认；`exhaustive:true` 可显式选择逐记录诊断路径，并优先于 approximate。只有显式 approximate=true 的有限 K 检索可能改变全局排名。结果 `{spectrum,match,library?,summary}`，不把候选写成鉴定结论。
 
 `link/hrms-formula`：
 

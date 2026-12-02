@@ -327,6 +327,63 @@ class LibraryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 library.match(query, loaded, approximate=value)
 
+    def test_vector_scores_all_rows_and_exact_ranking_on_alignment_edges(self):
+        rng = np.random.default_rng(1203)
+        records = [{'id': str(i), 'name': 'same' if i < 4 else 'row%03d' % i,
+                    'ri': None if i % 3 == 0 else 900+i,
+                    'peaks': np.column_stack((np.sort(rng.choice(np.arange(1, 100), 12, replace=False)),
+                                              rng.uniform(1, 100, 12))).tolist()} for i in range(60)]
+        records += [dict(records[0], id='copy', ri=1000),
+                    {'id': 'fractional', 'name': 'same', 'ri': 1000,
+                     'peaks': [[10.49, 100], [10.51, 50], [11.49, 20], [43, 10]]},
+                    {'id': 'scaled1', 'name': 'tie', 'peaks': [[10, 10], [20, 5]]},
+                    {'id': 'scaled2', 'name': 'tie', 'peaks': [[10, 20], [20, 10]]}]
+        loaded = {'records': records}
+        index, _ = library._index(loaded, records)
+        queries = (records[0]['peaks'], [[10, 100], [12, 20], [44, 5]],
+                   [[10.5, 100], [11.5, 40], [43.1, 5]],  # shared query / greedy tie
+                   [[10.49, 100], [10.51, 40], [43.49, 5]],  # several queries per bin
+                   [[10, 10], [20, 5]], [[999, 1]], [[.1, 100], [1, 10]],
+                   [[10, 1e-50], [20, 1e50]])
+        for query, tolerance in itertools.product(queries, (0, .02, .05, .5, .99, 1.1)):
+            q = chem.peak_array(query)
+            actual, _ = library._all_scores(q, index, tolerance, False)
+            expected = [[library._scores(q, index['arrays'][group[0]], tolerance)[key]
+                         for key in library._SCORE_FIELDS] for group in index['groups']]
+            np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)
+            for mode, grouped, ri in itertools.product(('identity', 'similarity'), (False, True), (None, 1000)):
+                params = dict(top=8, mode=mode, group_duplicates=grouped, ion_tol_da=tolerance,
+                              ri=ri, ri_tol=20 if ri is not None else None)
+                actual = library.match(query, loaded, **params)
+                expected = library.match(query, loaded, exhaustive=True, **params)
+                self.assertEqual(actual['hits'], expected['hits'])
+                self.assertEqual(actual['ambiguity'], expected['ambiguity'])
+
+    def test_roundoff_ties_duplicate_ri_and_empty_eligible_set(self):
+        q = [[10, 100], [20, 40], [30, 20]]
+        records = [{'id': str(i), 'name': 'same', 'peaks': [[m, v*(1+i*1e-14)] for m, v in q],
+                    'ri': 1000+i} for i in range(12)]
+        records += [dict(records[0], id='copy', ri=1005)]
+        loaded = {'records': records}
+        for grouped, mode, ri in itertools.product((True, False), ('identity', 'similarity'), (1000, 2000)):
+            params = dict(top=5, group_duplicates=grouped, mode=mode, ri=ri, ri_tol=20)
+            actual = library.match(q, loaded, **params)
+            expected = library.match(q, loaded, exhaustive=True, **params)
+            self.assertEqual(actual['hits'], expected['hits'])
+            self.assertEqual(actual['ambiguity'], expected['ambiguity'])
+
+    def test_alignment_keeps_original_rounded_tolerance_endpoints(self):
+        # abs(1.1-1) > .1 in binary64, but 1.1-.1 == 1: the original
+        # inclusive searchsorted interval includes this match.
+        loaded = {'records': [{'id': 'edge', 'name': 'edge', 'peaks': [[1, 100], [2, 40]]},
+                              {'id': 'fractional', 'name': 'fractional', 'peaks': [[1.2, 100], [2.2, 40]]}]}
+        query = [[1.1, 100], [2.1, 40]]
+        actual = library.match(query, loaded, ion_tol_da=.1)
+        expected = library.match(query, loaded, ion_tol_da=.1, exhaustive=True)
+        self.assertEqual(actual['hits'], expected['hits'])
+        self.assertEqual(actual['ambiguity'], expected['ambiguity'])
+        self.assertTrue(all(h['matched_peaks'] == 2 for h in actual['hits']))
+
     def test_msp_metadata_quotes_cache_and_hash(self):
         with tempfile.TemporaryDirectory() as temp:
             first = library.load(text=SYNTHETIC_MSP, data_dir=temp)

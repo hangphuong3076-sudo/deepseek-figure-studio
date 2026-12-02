@@ -484,9 +484,144 @@ def _index(library, records):
     index = {"matrix": matrix, "arrays": arrays, "name_rank": name_rank,
              "groups": groups, "group_membership": memberships, "group_ids": group_ids,
              "ri": np.array([np.nan if r.get("ri") is None else r["ri"] for r in records])}
+    representatives = np.array([g[0] for g in groups])
+    nominal = np.array([np.all(a[:, 0] == np.rint(a[:, 0])) and
+        np.min((a[:, 0]/a[:, 0].max())**3 * (a[:, 1]/a[:, 1].max())**0.6) >= 1e-40
+        for a in arrays])[representatives]
+    nominal_groups = np.flatnonzero(nominal)
+    nominal_arrays = [arrays[i] for i in representatives[nominal]]
+    exact_matrix = matrix[representatives[nominal]].copy()
+    exact_matrix.sort_indices()
+    presence = exact_matrix.copy()
+    presence.data[:] = 1
+    index["nominal"] = {"groups": nominal_groups, "matrix": exact_matrix, "presence": presence,
+        "rows": np.repeat(np.arange(len(nominal_groups)), np.diff(exact_matrix.indptr)),
+        "logs": np.concatenate([np.log(a[:, 1]) for a in nominal_arrays]) if nominal_arrays else np.array([])}
+    fractional_groups = [g for g, i in enumerate(representatives) if not nominal[g] and arrays[i][0, 0] >= 1 and
+        np.min((arrays[i][:, 0]/arrays[i][:, 0].max())**3 * (arrays[i][:, 1]/arrays[i][:, 1].max())**0.6) >= 1e-40]
+    fractional_arrays = [arrays[representatives[g]] for g in fractional_groups]
+    fractional_weights = [(a[:, 0]/a[:, 0].max())**3 * (a[:, 1]/a[:, 1].max())**0.6 for a in fractional_arrays]
+    index["fractional"] = {"groups": np.array(fractional_groups, dtype=int),
+        "rows": np.repeat(np.arange(len(fractional_groups)), [len(a) for a in fractional_arrays]),
+        "peaks": np.concatenate(fractional_arrays) if fractional_arrays else np.empty((0, 2)),
+        "weights": np.concatenate([w/np.linalg.norm(w) for w in fractional_weights]) if fractional_weights else np.array([])}
+    index["representatives"] = representatives
+    index["max_peaks"] = max(map(len, arrays))
+    index["name_code"] = np.unique([r["name"] for r in records], return_inverse=True)[1]
     if isinstance(library, dict):
         library["_index"] = index
     return index, hit
+
+
+_SCORE_FIELDS = ("weighted_dot", "reverse_match", "neighbor_ratio", "composite", "matched_peaks")
+
+
+def _query_intervals(query, masses, tolerance):
+    # Use the scalar alignment's q +/- tolerance endpoints, including their
+    # rounding, rather than the non-equivalent abs(q-r) <= tolerance test.
+    return (np.searchsorted(query[:, 0]+tolerance, masses, side="left"),
+            np.searchsorted(query[:, 0]-tolerance, masses, side="right"))
+
+
+def _fractional_scores(query, index, tolerance, values, remaining, weights, norm):
+    data = index["fractional"]
+    groups, peaks = data["groups"], data["peaks"]
+    if not len(groups):
+        return
+    starts, ends = _query_intervals(query, peaks[:, 0], tolerance)
+    matched = np.flatnonzero(ends > starts)
+    qi = starts[matched]
+    rows = data["rows"][matched]
+    distance = np.abs(query[qi, 0]-peaks[matched, 0])
+    order = np.lexsort((matched, distance, qi, rows))
+    first = np.r_[True, (np.diff(rows[order]) != 0) | (np.diff(qi[order]) != 0)] if len(order) else []
+    matched = np.sort(matched[order[first]])
+    qi, rows = starts[matched], data["rows"][matched]
+    aligned = (peaks[matched, 0]/query[:, 0].max())**3 * (query[qi, 1]/query[:, 1].max())**0.6 / norm
+    def total(terms):
+        return np.bincount(rows, weights=terms, minlength=len(groups))
+    dot_squared = np.square(total(aligned * data["weights"][matched]))
+    full_norm = 1 + total(np.square(aligned)-np.square(weights[qi]))
+    forward = np.clip(dot_squared/full_norm, 0, 1)
+    coverage = total(np.square(aligned))
+    reverse = np.clip(np.divide(dot_squared, coverage, out=np.zeros_like(forward), where=coverage > 0), 0, 1)
+    count = np.bincount(rows, minlength=len(groups))
+    adjacent = np.diff(rows) == 0
+    logs = np.diff(np.log(query[qi, 1]))-np.diff(np.log(peaks[matched, 1]))
+    ratio_sum = np.bincount(rows[1:][adjacent], weights=np.exp(-np.abs(logs[adjacent])), minlength=len(groups))
+    ratio = np.divide(ratio_sum, count-1, out=np.zeros_like(forward), where=count > 1)
+    composite = np.where(count > 1, (len(query)*forward + count*ratio)/(len(query)+count), forward)
+    values[groups] = np.column_stack((forward, reverse, ratio, composite, count))
+    remaining[groups] = False
+    # With at most one possible query per reference, choosing the closest
+    # reference independently per query is exactly the greedy alignment.
+    conflicts = np.unique(data["rows"][ends-starts > 1])
+    remaining[groups[conflicts]] = True
+
+
+def _all_scores(query, index, tolerance, exhaustive):
+    """All groups are scored; the CSR is exact only on an integer mass grid."""
+    values = np.zeros((len(index["groups"]), 5))
+    weights = (query[:, 0]/query[:, 0].max())**3 * (query[:, 1]/query[:, 1].max())**0.6
+    # shortcut: keep extreme dynamic ranges / sub-unit masses on the scalar
+    # path; the normal-arithmetic roundoff envelope below applies to this grid.
+    nominal = not exhaustive and tolerance < 1 and query[:, 0].min() >= 1 and weights.min() >= 1e-40
+    remaining = np.ones(len(values), dtype=bool)
+    if nominal:
+        data = index["nominal"]
+        matrix, presence = data["matrix"], data["presence"]
+        width = matrix.shape[1]
+        masses = np.arange(width)
+        starts, ends = _query_intervals(query, masses, tolerance)
+        right = np.minimum(np.searchsorted(query[:, 0], masses), len(query)-1)
+        left = np.clip(right-1, starts, np.maximum(starts, ends-1))
+        right = np.clip(right, starts, np.maximum(starts, ends-1))
+        left, right = np.minimum(left, len(query)-1), np.minimum(right, len(query)-1)
+        nearest = np.where(np.abs(query[left, 0]-masses) <= np.abs(query[right, 0]-masses), left, right)
+        occupied = (ends > starts).astype(float)
+        norm = np.linalg.norm(weights)
+        weights = weights/norm
+        vector = (masses/query[:, 0].max())**3 * (query[nearest, 1]/query[:, 1].max())**0.6
+        vector *= occupied/norm
+        logs = np.log(query[nearest, 1])
+        dot_squared = np.square(matrix @ vector)
+        full_norm = 1 + presence @ (np.square(vector)-occupied*np.square(weights[nearest]))
+        forward = np.clip(dot_squared/full_norm, 0, 1)
+        coverage = presence @ np.square(vector)
+        reverse = np.clip(np.divide(dot_squared, coverage, out=np.zeros_like(forward), where=coverage > 0), 0, 1)
+        count = presence @ occupied
+        matched = occupied[matrix.indices].astype(bool)
+        rows = data["rows"][matched]
+        differences = logs[matrix.indices[matched]] - data["logs"][matched]
+        adjacent = np.diff(rows) == 0
+        ratio_sum = np.bincount(rows[1:][adjacent], weights=np.exp(-np.abs(np.diff(differences)[adjacent])),
+                                minlength=matrix.shape[0])
+        ratio = np.divide(ratio_sum, count-1, out=np.zeros_like(forward), where=count > 1)
+        composite = np.where(count > 1, (len(query)*forward + count*ratio)/(len(query)+count), forward)
+        values[data["groups"]] = np.column_stack((forward, reverse, ratio, composite, count))
+        remaining[data["groups"]] = False
+        # A query peak chosen by two reference masses needs the original greedy
+        # one-to-one alignment. Only rows containing both masses can conflict.
+        repeated = np.flatnonzero((np.diff(nearest) == 0) & (occupied[:-1] > 0) & (occupied[1:] > 0))
+        for mass in repeated:
+            conflicts = np.asarray(presence[:, mass:mass+2].sum(axis=1)).ravel() > 1
+            remaining[data["groups"][conflicts]] = True
+        _fractional_scores(query, index, tolerance, values, remaining, weights, norm)
+    for group in np.flatnonzero(remaining):
+        scores = _scores(query, index["arrays"][index["representatives"][group]], tolerance)
+        values[group] = [scores[key] for key in _SCORE_FIELDS]
+    return values, nominal
+
+
+def _rank_candidates(candidates, scores, index):
+    ordered = candidates[np.lexsort((index["name_rank"][candidates], -scores[candidates]))]
+    groups = index["group_membership"][ordered]
+    _, first = np.unique(groups, return_index=True)
+    _, reverse_first = np.unique(groups[::-1], return_index=True)
+    distinct = ordered[first]
+    # Preserve the legacy reversed-dict insertion order for equal score/name groups.
+    distinct = distinct[np.lexsort((reverse_first, index["name_code"][distinct], -scores[distinct]))]
+    return ordered, distinct
 
 
 def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, ion_tol_da=0.5,
@@ -516,7 +651,7 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
     penalties = np.ones(len(records))
     if ri is not None:
         delta = np.abs(index["ri"] - ri)
-        penalties = np.where(np.isnan(delta), 1, np.exp(-0.5 * (delta/ri_tol)**2))
+        penalties = np.array([1.0 if np.isnan(d) else math.exp(-0.5 * (float(d)/ri_tol)**2) for d in delta])
         if mode == "identity":
             eligible = np.isnan(delta) | (delta <= ri_tol)
     candidates = np.flatnonzero(eligible)
@@ -544,47 +679,59 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
             candidates = ordered[np.isin(ordered_groups, chosen_groups)]
         else:
             candidates = ordered[:k]
-    hits, group_scores = [], {}
-    for idx in candidates:
+    memberships = index["group_membership"]
+    if exhaustive:
+        vectorized = False
+        values = np.zeros((len(records), 5))
+        for idx in candidates:
+            exact = _scores(query, index["arrays"][idx], tolerance)
+            values[idx] = [exact[key] for key in _SCORE_FIELDS]
+    else:
+        group_values, vectorized = _all_scores(query, index, tolerance, False)
+        values = group_values[memberships]
+    column = 3 if mode == "identity" else 0
+    scores = values[:, column] * penalties
+    ordered, distinct = _rank_candidates(candidates, scores, index)
+    if vectorized and len(ordered):
+        # Full scores already exist. Re-evaluate leaders and all overlapping
+        # roundoff intervals with the scalar oracle, including record/group ties.
+        threshold = min(scores[ordered[min(1, len(ordered)-1)]],
+                        scores[distinct[min(max(top, 2), len(distinct))-1]])
+        error = 16384 * np.finfo(float).eps * (len(query) + index["max_peaks"] + 1)
+        leaders = candidates[scores[candidates] >= threshold - 2*error]
+        for group in np.unique(memberships[leaders]):
+            exact = _scores(query, index["arrays"][index["representatives"][group]], tolerance)
+            group_values[group] = [exact[key] for key in _SCORE_FIELDS]
+        values = group_values[memberships]
+        scores = values[:, column] * penalties
+        ordered, distinct = _rank_candidates(candidates, scores, index)
+    gap = float(scores[ordered[0]] - scores[ordered[1]]) if len(ordered) > 1 else None
+    distinct_gap = float(scores[distinct[0]] - scores[distinct[1]]) if len(distinct) > 1 else None
+    scored_count = len(candidates)
+    ambiguity = {"candidate_count": int(np.count_nonzero(eligible)), "scored_candidates": scored_count,
+                 "top1_top2_score_gap": gap, "distinct_candidate_count": distinct_count,
+                 "scored_distinct_candidates": len(distinct), "top1_top2_distinct_gap": distinct_gap,
+                 "ambiguous": distinct_gap is not None and distinct_gap < 0.05}
+    selected = distinct if group_duplicates else ordered
+    hits = []
+    for idx in selected[:top]:
         record = records[idx]
-        group = index["group_membership"][idx]
+        group = memberships[idx]
         members = index["groups"][group]
-        # Group keys include identical canonical peak arrays; RI remains per record.
-        # exhaustive=True keeps independent per-record scoring as the reference.
-        if exhaustive or group not in group_scores:
-            scores = _scores(query, index["arrays"][idx], tolerance)
-            group_scores[group] = scores
-        else:
-            scores = group_scores[group]
+        spectral = {key: float(value) for key, value in zip(_SCORE_FIELDS, values[idx])}
+        spectral["matched_peaks"] = int(spectral["matched_peaks"])
         delta_ri = abs(chem.finite(record["ri"], "谱库 RI", nonnegative=True) - ri) if ri is not None and record.get("ri") is not None else None
         penalty = math.exp(-0.5 * (delta_ri / ri_tol)**2) if delta_ri is not None else 1.0
-        spectral_score = scores["composite"] if mode == "identity" else scores["weighted_dot"]
-        score = spectral_score * penalty
-        # Empirical thresholds; these statuses never establish identification.
-        status = "low confidence" if score < 0.7 or scores["matched_peaks"] < 3 else "supported by RI" if delta_ri is not None and delta_ri <= ri_tol else "tentative"
+        score = spectral["composite" if mode == "identity" else "weighted_dot"] * penalty
+        status = "low confidence" if score < 0.7 or spectral["matched_peaks"] < 3 else "supported by RI" if delta_ri is not None and delta_ri <= ri_tol else "tentative"
         hits.append({"id": record.get("id"), "name": record["name"], "formula": record.get("formula"),
                      "record_id": record.get("id"), "group_id": index["group_ids"][group],
-                     "group_size": len(members),
-                     "group_record_ids": [records[i].get("id", str(i)) for i in members],
+                     "group_size": len(members), "group_record_ids": [records[i].get("id", str(i)) for i in members],
                      "cas": record.get("cas"), "ri": record.get("ri"), "ri_delta": delta_ri,
                      "mw": record.get("mw"), "exact_mass": record.get("exact_mass"),
                      "ri_penalty": penalty, "score": score, "status": status,
                      "status_label": {"tentative": "暂定候选", "supported by RI": "RI 支持的候选", "low confidence": "低置信度候选"}[status],
-                     **scores})
-    hits.sort(key=lambda hit: (-hit["score"], hit["name"]))
-    gap = hits[0]["score"] - hits[1]["score"] if len(hits) > 1 else None
-    distinct_hits = list({hit["group_id"]: hit for hit in reversed(hits)}.values())
-    distinct_hits.sort(key=lambda hit: (-hit["score"], hit["name"]))
-    distinct_gap = distinct_hits[0]["score"]-distinct_hits[1]["score"] if len(distinct_hits) > 1 else None
-    scored_count = len(hits)
-    ambiguity = {"candidate_count": int(np.count_nonzero(eligible)), "scored_candidates": len(hits), "top1_top2_score_gap": gap,
-                 "distinct_candidate_count": distinct_count, "scored_distinct_candidates": len(distinct_hits),
-                 "top1_top2_distinct_gap": distinct_gap,
-                 "ambiguous": distinct_gap is not None and distinct_gap < 0.05}
-    if group_duplicates:
-        hits = distinct_hits
-    for hit in hits[:top]:
-        hit["ambiguity"] = dict(ambiguity)
+                     **spectral, "ambiguity": dict(ambiguity)})
     warnings = [chem.EMPIRICAL, "相似度分数不是鉴定概率，也不等同于商业 NIST Match Factor",
                 "EI 及其他离子化条件、能量、RI 柱型和温度程序须匹配；缺失 RI 的条目不能获得 RI 支持"]
     if fast:
@@ -595,6 +742,7 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
                 "ri_tol": ri_tol, "ion_tol_da": tolerance, "mz_exponent": 3, "intensity_exponent": 0.6,
                 "prefilter_k": k, "exhaustive": exhaustive, "prefilter_used": fast, "index_version": INDEX_VERSION,
                 "group_duplicates": group_duplicates, "approximate": approximate,
+                "scoring_path": "nominal-csr-exact" if vectorized else "scalar-exact",
                 "ranking_guarantee": "approximate" if fast else "exhaustive",
                 "duplicate_group_definition": "NFKC+casefold+空白归一名称及完全相同峰表；不合并同义词、异构体或不同实测谱",
                 "score_definition": "squared-cosine-with-valid-neighbor-pairs",
@@ -602,7 +750,7 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
                 "ambiguity_gap_threshold": 0.05, "library_sha256": library.get("sha256") if isinstance(library, dict) else None},
                 {"library_records": len(records), "library_groups": len(index["groups"]),
                  "ri_filtered": filtered, "scored_candidates": scored_count,
-                 "index_cache_hit": cache_hit, "returned": min(top, len(hits))}, warnings, started)}
+                 "index_cache_hit": cache_hit, "returned": len(hits)}, warnings, started)}
 
 
 def match_many(queries, library, **parameters):
@@ -613,4 +761,4 @@ def match_many(queries, library, **parameters):
     results = [match(query, library, **parameters) for query in queries]
     return {"results": results, "summary": chem.summary("library-match-batch", results[0]["summary"]["parameters"],
         {"queries": len(queries), "library_records": len(library["records"] if isinstance(library, dict) else library)},
-        [chem.EMPIRICAL, "批次共用一套参数；候选不代表鉴定，预筛限制见每条 summary"], started)}
+        [chem.EMPIRICAL, "批次共用一套参数；默认精确完整评分，只有 approximate=true 才允许有限 K 近似；候选不代表鉴定"], started)}
