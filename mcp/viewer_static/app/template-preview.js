@@ -1413,6 +1413,53 @@
       undefined, "right"), FOOTER_LOCAL_SPECTRUM, template);
   };
 
+  function batteryCurves(template, derivative) {
+    var rows = [], styles = {}, colors = ["#440154", "#31688e", "#35b779", "#fde725"];
+    [1, 2, 50, 100].forEach(function (cycle, ci) {
+      ["charge", "discharge"].forEach(function (branch) {
+        var label = "Cycle " + cycle + " " + branch;
+        styles["group|Battery curve|s:" + label] = { stroke: colors[ci] };
+        for (var i = 0; i <= 70; i++) {
+          var f = i / 70, charge = branch === "charge";
+          var x = derivative ? 2.7 + f * 1.5 : f * (2 - ci * 0.1);
+          var y = derivative ? (charge ? 1 : -1) *
+            (gaussian(x, charge ? 3.65 : 3.45, 0.09 + ci * 0.008, 5 - ci * 0.4) +
+             gaussian(x, charge ? 3.95 : 3.8, 0.055, 2)) :
+            (charge ? 3.25 + 0.35 * f + 0.5 * Math.pow(f, 7) : 3.85 - 0.35 * f - 0.65 * Math.pow(f, 7));
+          rows.push([x, y, label]);
+        }
+      });
+    });
+    var s = spec("line_multi", ["x", "y", "Battery curve"], rows,
+      { x: "x", y: "y", group: "Battery curve" },
+      { xLabel: derivative ? "Voltage (V)" : "Capacity (mAh)",
+        yLabel: derivative ? "dQ/dV (mAh V⁻¹)" : "Voltage (V)" }, undefined, "right");
+    s.presentation = { version: 1, series: styles };
+    return kernelPreview(s, FOOTER_CHART, template);
+  }
+  PREVIEW["battery-dqdv"] = function (template) { return batteryCurves(template, true); };
+  PREVIEW["battery-voltage-capacity"] = function (template) { return batteryCurves(template, false); };
+  PREVIEW["battery-retention-ce"] = function (template) {
+    var rows = [];
+    for (var i = 1; i <= 100; i++) rows.push([i, 100 - 0.14 * (i - 1), 99.6 - 8 * Math.exp(-(i - 1) / 4)]);
+    return kernelPreview(spec("line_multi", ["cycle", "retention_pct", "coulombic_efficiency_pct"], rows,
+      { x: "cycle", ys: ["retention_pct", "coulombic_efficiency_pct"] },
+      { y2: { series: ["coulombic_efficiency_pct"], label: "Coulombic efficiency (%)" } },
+      undefined, "right"), FOOTER_CHART, template);
+  };
+  PREVIEW["battery-rate-performance"] = function (template) {
+    var rows = [], bands = [], currents = [1, 2, 5, 10, 1], capacities = [2, 1.9, 1.65, 1.35, 1.9];
+    currents.forEach(function (current, si) {
+      var first = si * 8 + 1;
+      for (var i = 0; i < 8; i++) rows.push([first + i, capacities[si] - i * 0.006]);
+      bands.push({ x0: first - 0.5, x1: first + 7.5, label: current + " mA", color: "#E3F2FD", opacity: 0.3 });
+    });
+    var s = spec("scatter", ["cycle", "capacity"], rows, { x: "cycle", y: "capacity" },
+      { xLabel: "Cycle number", yLabel: "Capacity (mAh)" });
+    s.bands = bands;
+    return kernelPreview(s, FOOTER_CHART, template);
+  };
+
   PREVIEW["cycling-dual"] = function (template) {
     // 双 y 轴：左=容量（实心圆）、右=库仑效率（空心方块，markerFill
     // 逐系列覆盖——R7 新字段）；容量缓慢衰减、CE 早期爬升后稳定。

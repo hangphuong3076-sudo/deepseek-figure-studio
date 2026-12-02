@@ -175,10 +175,10 @@ class PresetValidationTests(unittest.TestCase):
         self.assertIn("preview", r["err"])
 
     def test_shipped_templates_all_valid(self):
-        # 正式库 93 个模板全部通过加载校验（含 3 个 MS 模板）。
+        # 正式库 97 个模板全部通过加载校验（含 3 个 MS 模板）。
         r = run("console.log(JSON.stringify({n: FigPresets.templates().length, "
                 "newOk: NEW_IDS.every(id=>!!FigPresets.template(id))}));")
-        self.assertEqual(r["n"], 93)
+        self.assertEqual(r["n"], 97)
         self.assertTrue(r["newOk"])
 
     def test_all_template_previews(self):
@@ -201,6 +201,123 @@ for (const tpl of FigPresets.templates()) {
 console.log(JSON.stringify(failures));
 """)
         self.assertEqual(failures, [])
+
+
+class BatteryTemplateTests(unittest.TestCase):
+    def test_selected_cycles_and_branch_colors(self):
+        result = run(r"""
+const data={columns:['cycle','branch','capacity','voltage_v','dq_dv'],rows:[]};
+for(const cycle of [100,3,1,50]) for(const branch of ['charge','discharge'])
+  for(let i=0;i<3;i++) data.rows.push([cycle,branch,i,3+i*.2,(branch==='charge'?1:-1)*(i+1)]);
+const results=[];
+for(const id of ['tpl-battery-voltage-capacity','tpl-battery-dqdv']) {
+  const applied=FigOps.applyAll(FigDoc.create(),[{op:'apply_template',template_id:id,data}]);
+  const c=applied.doc.elements.find(e=>e.type==='chart').chart;
+  const svg=FigData.renderChartSVG(c,{width_mm:150,height_mm:100});
+  const lines=[...svg.matchAll(/<path\b[^>]*data-series-key="group\|Battery curve\|s:([^"]+)"[^>]*>/g)]
+    .filter(m=>m[0].includes('data-chart-part="series"'))
+    .map(m=>({label:m[1],stroke:(m[0].match(/stroke="([^"]+)"/)||[])[1]}));
+  results.push({id,cycles:[...new Set(c.data.inline.rows.map(r=>r[0]))],lines,axes:c.axes,
+    values:c.data.inline.rows.map(r=>r[4])});
+}
+console.log(JSON.stringify(results));
+""")
+        for item in result:
+            self.assertEqual(item["cycles"], [1, 50, 100])
+            self.assertEqual(len(item["lines"]), 6)
+            colors = {}
+            for line in item["lines"]:
+                cycle = line["label"].split()[1]
+                if cycle in colors:
+                    self.assertEqual(colors[cycle], line["stroke"])
+                colors[cycle] = line["stroke"]
+            self.assertEqual(len(set(colors.values())), 3)
+        self.assertEqual(result[0]["axes"]["xLabel"], "Capacity (mAh)")
+        self.assertEqual(result[1]["axes"]["yLabel"], "dQ/dV (mAh V⁻¹)")
+        self.assertLess(min(result[1]["values"]), 0)
+
+    def test_ce_uses_independent_right_scale(self):
+        result = run(r"""
+const data={columns:['cycle','retention_pct','coulombic_efficiency_pct'],rows:[[1,100,1000],[2,50,2000]]};
+const {doc}=FigOps.applyAll(FigDoc.create(),[{op:'apply_template',template_id:'tpl-battery-retention-ce',data}]);
+const c=doc.elements.find(e=>e.type==='chart').chart;
+c.axes.yMin=-10;c.axes.yMax=110;c.axes.y2.min=-200;c.axes.y2.max=2200;
+const svg=FigData.renderChartSVG(c,{width_mm:150,height_mm:100});
+const points=[...svg.matchAll(/<[^>]*data-series-key="series\|([a-z_]+)\|s:[^"]+"[^>]*data-row="(\d+)"[^>]*>/g)]
+ .map(m=>({series:m[1],row:Number(m[2]),cy:Number((m[0].match(/cy="([^"]+)"/)||[])[1])}));
+console.log(JSON.stringify({axes:c.axes,ys:c.mapping.ys,points,svg}));
+""")
+        self.assertEqual(result["ys"], ["retention_pct", "coulombic_efficiency_pct"])
+        self.assertEqual(result["axes"]["y2"]["series"], ["coulombic_efficiency_pct"])
+        self.assertEqual(result["axes"]["yLabel"], "Capacity retention (%)")
+        self.assertIn("Coulombic efficiency (%)", result["svg"])
+        points = {(p["series"], p["row"]): p["cy"] for p in result["points"]}
+        self.assertEqual(len(points), 4, result["points"])
+        self.assertAlmostEqual(points[("retention_pct", 0)], points[("coulombic_efficiency_pct", 1)], places=2)
+        self.assertAlmostEqual(points[("retention_pct", 1)], points[("coulombic_efficiency_pct", 0)], places=2)
+
+    def test_current_stages_and_capacity_units(self):
+        result = run(r"""
+const data={columns:['cycle','Specific capacity (mAh g⁻¹)','current_ma'],rows:[[1,180,1],[2,179,1],[3,160,5],[4,158,5],[5,177,1]]};
+const {chart:c}=FigPresets.templateFromStats('tpl-battery-rate-performance',data,{});
+const svg=FigData.renderChartSVG(c,{width_mm:150,height_mm:100});
+const abs=FigPresets.templateFromStats('tpl-battery-rate-performance',
+ {columns:['cycle','capacity','current_ma'],rows:[[1,2,1]]},{}).chart;
+console.log(JSON.stringify({bands:c.bands,axes:c.axes,absolute:abs.axes.yLabel,svg}));
+""")
+        self.assertEqual([b["label"] for b in result["bands"]], ["1 mA", "5 mA", "1 mA"])
+        self.assertEqual([(b["x0"], b["x1"]) for b in result["bands"]], [(0.5, 2.5), (2.5, 4.5), (4.5, 5.5)])
+        self.assertEqual(result["axes"]["yLabel"], "Specific capacity (mAh g⁻¹)")
+        self.assertEqual(result["absolute"], "Capacity (mAh)")
+        self.assertIn("5 mA", result["svg"])
+
+    def test_previews_and_recommendations(self):
+        result = run(r"""
+require('./viewer_static/app/template-preview.js');
+const ids=['tpl-battery-dqdv','tpl-battery-voltage-capacity','tpl-battery-retention-ce','tpl-battery-rate-performance'];
+const rec=FigPresets.recommend(FigData.columnStats({columns:['cycle','capacity','voltage_v','dq_dv'],rows:[[1,1,3,2],[2,2,4,3]]}),{n:97}).map(r=>r.template_id);
+console.log(JSON.stringify(ids.map(id=>{const t=FigPresets.template(id);return {id,recommended:rec.includes(id),spec:TemplatePreview.specFor(t),svg:TemplatePreview.svg(t)};})));
+""")
+        self.assertEqual(len(result), 4)
+        for item in result:
+            self.assertTrue(item["recommended"], item["id"])
+            self.assertGreater(len(item["spec"]["data"]["inline"]["rows"]), 20)
+            self.assertNotIn('data-preview-empty="true"', item["svg"])
+        self.assertEqual(result[2]["spec"]["axes"]["y2"]["series"], ["coulombic_efficiency_pct"])
+        self.assertEqual([b["label"] for b in result[3]["spec"]["bands"]], ["1 mA", "2 mA", "5 mA", "10 mA", "1 mA"])
+
+    def test_missing_cycles_and_unsupported_table(self):
+        result = run(r"""
+const r=FigPresets.templateFromStats('tpl-battery-voltage-capacity',
+ {columns:['cycle','capacity','voltage_v'],rows:[[3,1,3]]},{});
+let error='';try {FigPresets.templateFromStats('tpl-battery-retention-ce',
+ {columns:['cycle','capacity'],rows:[[1,1]]},{});}catch(e){error=e.message;}
+console.log(JSON.stringify({rows:r.chart.data.inline.rows,warnings:r.warnings,error}));
+""")
+        self.assertEqual(result["rows"], [])
+        self.assertEqual(len([w for w in result["warnings"] if "已跳过" in w]), 4)
+        self.assertIn("retention", result["error"])
+
+    def test_declared_specific_units_and_explicit_mapping(self):
+        result = run(r"""
+const units=[];
+for(const [id,columns,rows] of [
+ ['tpl-battery-voltage-capacity',['cycle','Specific capacity (mAh g⁻¹)','voltage_v'],[[1,180,3]]],
+ ['tpl-battery-dqdv',['cycle','voltage_v','dQ/dV (mAh g⁻¹ V⁻¹)'],[[1,3,-2]]]]) {
+ const {elements}=FigPresets.templateFromStats(id,{columns,rows},{});
+ const doc=FigDoc.create();doc.elements=elements;
+ const c=elements.find(e=>e.type==='chart');
+ const applied=FigOps.applyAll(doc,FigPresets.templateOverrideOps(id,[c.id]));
+ units.push(applied.doc.elements.find(e=>e.type==='chart').chart.axes);
+}
+const {chart:c}=FigPresets.templateFromStats('tpl-battery-retention-ce',
+ {columns:['N','R','E'],rows:[[1,100,101]]},{mapping:{x:'N',ys:['R','E']}});
+console.log(JSON.stringify({units,mapping:c.mapping,y2:c.axes.y2}));
+""")
+        self.assertEqual(result["units"][0]["xLabel"], "Specific capacity (mAh g⁻¹)")
+        self.assertEqual(result["units"][1]["yLabel"], "dQ/dV (mAh g⁻¹ V⁻¹)")
+        self.assertEqual(result["mapping"]["ys"], ["R", "E"])
+        self.assertEqual(result["y2"]["series"], ["E"])
 
 
 class TemplateApplyTests(unittest.TestCase):
@@ -603,7 +720,8 @@ class TemplateGalleryUiTests(unittest.TestCase):
             topic.select_option("stats")
             self.assertTrue(modal.locator(".tl-card", has_text="黑白打印柱图").is_visible())
             topic.select_option("electrochem")
-            self.assertTrue(modal.locator(".tl-empty").is_visible())
+            self.assertEqual(modal.locator(".tl-card").count(), 4)
+            self.assertTrue(modal.locator(".tl-card", has_text="电池保持率与库仑效率").is_visible())
             category.select_option("characterization")
             self.assertTrue(modal.locator(".tl-card", has_text="充放电循环曲线").is_visible())
             self.assertEqual(headings.all_text_contents(), ["表征图"])
@@ -693,7 +811,7 @@ class TemplateGalleryUiTests(unittest.TestCase):
             for i in range(betCards.count()):
                 self.assertIn("BET", betCards.nth(i).inner_text(),
                               "搜索结果不应混入无关模板")
-            # 仅显示可用：含 MS 模板的全部 93 个模板均可应用
+            # 仅显示可用：含 MS 模板的全部 97 个模板均可应用
             # （full/layout），过滤器当前无可滤项——断言 nOk<=nAll 且开关
             # 本身不报错；若未来新增 unsupported 模板，此处应恢复 nOk<nAll。
             modal.locator(".tl-search").fill("")

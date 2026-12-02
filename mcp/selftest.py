@@ -1417,8 +1417,8 @@ function lineChart() {
       out[template.capability.status] = (out[template.capability.status] || 0) + 1;
       return out;
     }, {});
-    assert.strictEqual(templates.length, 93);
-    assert.deepStrictEqual(counts, {full: 79, layout: 14});
+    assert.strictEqual(templates.length, 97);
+    assert.deepStrictEqual(counts, {full: 83, layout: 14});
     for (const template of templates) {
       if (template.category === 'composite' && template.chart_type === null) {
         assert.strictEqual(template.capability.status, 'layout');
@@ -3092,14 +3092,14 @@ def main():
         default_templates = (client.call_tool("figure_templates", {})
                              .get("templates") or [])
         record("模板推荐默认仅含 full/layout，不包含 unsupported",
-               len(default_templates) == 93
+               len(default_templates) == 97
                and all(t.get("capability") in ("full", "layout")
                        and t.get("can_apply") is True for t in default_templates),
                "templates=%d" % len(default_templates))
         template_payload = client.call_tool("figure_templates", {"include_unsupported": True})
         templates = template_payload.get("templates") or []
-        record("模板能力表覆盖93个模板及 XPS / Raman / R7 表征谱图 / R9 示意图 / MS",
-               len(templates) == 93
+        record("模板能力表覆盖97个模板及 XPS / Raman / R7 表征谱图 / R9 示意图 / MS",
+               len(templates) == 97
                and all(t.get("capability") in ("full", "layout", "unsupported")
                        for t in templates)
                and any(t.get("id") == "tpl-xps-highres-fit" for t in templates)

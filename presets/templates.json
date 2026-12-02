@@ -4453,6 +4453,149 @@
         "fit_model": null,
         "fit_source": null
       }
+    },
+    {
+      "id": "tpl-battery-dqdv",
+      "name": "电池微分容量 dQ/dV",
+      "chart_type": "line_multi",
+      "default_mapping": {
+        "x": "电压数值列",
+        "y": "微分容量数值列",
+        "group": "循环圈数分组列"
+      },
+      "chart_overrides": {
+        "presentation": {
+          "plot": {
+            "seriesColors": {
+              "mode": "gradient",
+              "palette": "viridis",
+              "colorbar": {
+                "show": false,
+                "label": "Cycle"
+              }
+            }
+          }
+        },
+        "axes": {
+          "xLabel": "Voltage (V)"
+        }
+      },
+      "hints": [
+        "输入已分析的 voltage_v、dq_dv、cycle、branch 表；保留导数符号",
+        "只展示存在的 1/2/50/100 圈；同圈充放电同色，不混合分支"
+      ],
+      "preview": "battery-dqdv",
+      "category": "chart",
+      "panels": [
+        1,
+        1
+      ],
+      "group": "electrochem",
+      "journal_default": "nature-single",
+      "palette_default": "viridis",
+      "recommend_when": "电池分析结果表；显式列映射优先",
+      "notes": "仅消费已分析结果；不计算容量、质量归一化或库仑效率。"
+    },
+    {
+      "id": "tpl-battery-voltage-capacity",
+      "name": "电池选定循环电压容量",
+      "chart_type": "line_multi",
+      "default_mapping": {
+        "x": "容量数值列",
+        "y": "电压数值列",
+        "group": "循环圈数分组列"
+      },
+      "chart_overrides": {
+        "presentation": {
+          "plot": {
+            "seriesColors": {
+              "mode": "gradient",
+              "palette": "viridis",
+              "colorbar": {
+                "show": false,
+                "label": "Cycle"
+              }
+            }
+          }
+        },
+        "axes": {
+          "yLabel": "Voltage (V)"
+        }
+      },
+      "hints": [
+        "输入已分析的 capacity、voltage_v、cycle、branch 表；容量须为 mAh 或已声明比容量",
+        "只展示存在的 1/2/50/100 圈；同圈充放电同色，不补缺失圈"
+      ],
+      "preview": "battery-voltage-capacity",
+      "category": "chart",
+      "panels": [
+        1,
+        1
+      ],
+      "group": "electrochem",
+      "journal_default": "nature-single",
+      "palette_default": "viridis",
+      "recommend_when": "电池分析结果表；显式列映射优先",
+      "notes": "仅消费已分析结果；不计算容量、质量归一化或库仑效率。"
+    },
+    {
+      "id": "tpl-battery-retention-ce",
+      "name": "电池保持率与库仑效率",
+      "chart_type": "line_multi",
+      "default_mapping": {
+        "x": "循环数数值列",
+        "y": "保持率数值列"
+      },
+      "chart_overrides": {
+        "axes": {
+          "xLabel": "Cycle number",
+          "yLabel": "Capacity retention (%)"
+        }
+      },
+      "hints": [
+        "输入已分析的 cycle、retention_pct、coulombic_efficiency_pct 表",
+        "宽表 mapping.ys 顺序为保持率、库仑效率；效率绑定右轴，不裁剪到 100%"
+      ],
+      "preview": "battery-retention-ce",
+      "category": "chart",
+      "panels": [
+        1,
+        1
+      ],
+      "group": "electrochem",
+      "journal_default": "nature-single",
+      "palette_default": "viridis",
+      "recommend_when": "电池分析结果表；显式列映射优先",
+      "notes": "仅消费已分析结果；不计算容量、质量归一化或库仑效率。"
+    },
+    {
+      "id": "tpl-battery-rate-performance",
+      "name": "电池电流阶段容量",
+      "chart_type": "scatter",
+      "default_mapping": {
+        "x": "循环数数值列",
+        "y": "容量数值列"
+      },
+      "chart_overrides": {
+        "axes": {
+          "xLabel": "Cycle number"
+        }
+      },
+      "hints": [
+        "输入已分析的每圈容量与 current_ma；容量须为 mAh 或已声明比容量",
+        "连续相同电流标注为 mA；保留返回阶段，不从电流推测 C 倍率"
+      ],
+      "preview": "battery-rate-performance",
+      "category": "chart",
+      "panels": [
+        1,
+        1
+      ],
+      "group": "electrochem",
+      "journal_default": "nature-single",
+      "palette_default": "viridis",
+      "recommend_when": "电池分析结果表；显式列映射优先",
+      "notes": "仅消费已分析结果；不计算容量、质量归一化或库仑效率。"
     }
   ]
 }

@@ -285,10 +285,10 @@ class SchematicMCPTests(unittest.TestCase):
 
     def test_live_template_capability(self):
         templates = self.mcp.call("figure_templates", {"include_unsupported": True})["templates"]
-        # R7+R9+R10：模板库 90 项 = 79 full + 14 layout，0 unsupported
-        self.assertEqual(len(templates), 93)
+        # 含四个电池模板：97 项 = 83 full + 14 layout，0 unsupported
+        self.assertEqual(len(templates), 97)
         counts = collections.Counter(item["capability"] for item in templates)
-        self.assertEqual(dict(counts), {"full": 79, "layout": 14})
+        self.assertEqual(dict(counts), {"full": 83, "layout": 14})
         supported = {item["id"] for item in templates if item["category"] == "diagram" and item["capability"] == "full"}
         self.assertEqual(supported, {
             "tpl-diagram-flow", "tpl-diagram-arch", "tpl-diagram-pipeline",
