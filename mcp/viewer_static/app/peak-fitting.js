@@ -977,7 +977,8 @@
       ruleCards = [];
       components.forEach(function (item) {
         item.expressions = { center: "", fwhm: "", area: "" };
-        item.center_fixed = false;
+        item.center_fixed = !!item.center_bounds && item.center_bounds[0] === item.center_bounds[1];
+        if (item.center_fixed) item.expressions.center = "fix";
         item.fwhm_fixed = false;
       });
       (template && template.relations || []).forEach(function (relation) {

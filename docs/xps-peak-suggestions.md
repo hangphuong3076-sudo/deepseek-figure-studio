@@ -42,11 +42,11 @@
 
 出处：Moulder 等《Handbook of XPS》(1992)；NIST XPS 数据库 SRD 20；Biesinger 的 xpsfitting.com；Estrade-Szwarckopf, *Carbon* 42 (2004) 1713。
 
-**其他模板（共 37 个）**
+**其他模板（共 38 个）**
 
 | 类别 | 模板 | 说明 |
 |---|---|---|
-| 碳 / 杂原子 | C 1s 碳材料、C 1s 碳载金属（含碳化物 M–C、碳酸盐）、C 1s 氟化碳；N 1s（含金属氮化物、M–Nx）、O 1s、S 2p、P 2p、B 1s、F 1s、Cl 2p | C 1s 有 3 个模板，默认选“碳材料” |
+| 碳 / 杂原子 | C 1s 碳材料、C 1s 碳载金属（含碳化物 M–C、碳酸盐）、C 1s 合并主峰（284.8 eV）、C 1s 氟化碳；N 1s（含金属氮化物、M–Nx）、O 1s、S 2p、P 2p、B 1s、F 1s、Cl 2p | C 1s 有 4 个模板，默认选“碳材料” |
 | 贵金属 | Pt 4f、Pd 3d、Ru 3p、Ru 3d + C 1s 联合、Ir 4f、Rh 3d、Au 4f | 金属态用不对称线形；Ru 3d 与 C 1s 重叠，推荐用 Ru 3p 定量 |
 | 碳化物 / 氧化物 | Mo 3d、W 4f、Ti 2p（含 TiC、MXene）、Sn 3d、Bi 4f | |
 | 碱金属 / 碱土金属 | K 2p、Ca 2p | 区域名兼容 K2p/K、Ca2p/Ca；K 模板默认包含可移除的 C 1s 高结合能尾部（碳酸根/π–π*）；Ca 来源见 [取值记录](references/xps/alkali-earth.md) |
@@ -323,3 +323,9 @@ C–O/C–N 合并项的旧位移未获覆盖 C–N 的原文支持，保留为�
 `relation_conflicts:[{component,reference,parameter,expected,actual,bounds}]` 时，质量区提示
 「规则与范围冲突：…中心按规则应为…，已限制在范围…内（以有出处的范围为准）」及实际值；
 重开保存结果仍可查看，旧结果无此字段时不显示提示。
+
+## C 1s 合并主峰模板
+
+`xps-c1s-merged-284p8` 可在下拉框手动选择，不改变自动默认模板。合并 C–C/C=C 固定在荷电校正基准 284.8 eV，FWHM 范围 0.9–1.6 eV，使用伪 Voigt。C–O（C–OH/C–O–C）、C=O、O–C=O 相对主峰的文献位移分别为 1.45±0.25、3.15±0.35、4.05±0.25 eV，默认开启；C–O、C=O 按 Grey 2024 Table 4 与主峰等宽，默认开启，仅适用于外来碳/合并主峰模型；O–C=O 不强制等宽。来源及并集编码见 [位移核对](references/xps/carbon-shifts.md)。
+
+确认含碱金属/碱土金属时复用元素规则，将碳酸根与 O–C=O 合并为「CO₃²⁻/O–C=O」，沿用碳载金属模板的碳酸根范围和来源；此时 O–C=O 位移规则不套用于合并项。确认含 K 时加入同一 K 2p 双峰。不含 π–π* 或 sp²/sp³ 分离组分；本模型不区分 sp²/sp³；sp² 含量需 C KLL D 参数或标样峰形另行确定。

@@ -1929,7 +1929,7 @@ class WizardUITest(unittest.TestCase):
             template = open_fit("Pt 4f", 65, 82)
             self.assertEqual(template.input_value(), "xps-pt4f-supported")
             c1s_options = template.locator('optgroup[label="C 1s"] option')
-            self.assertEqual(c1s_options.count(), 3)
+            self.assertEqual(c1s_options.count(), 4)
             c1s_titles = c1s_options.all_text_contents()
             self.assertTrue(any("碳材料" in title for title in c1s_titles), c1s_titles)
             self.assertTrue(any("碳载金属" in title for title in c1s_titles), c1s_titles)
@@ -2353,6 +2353,54 @@ class WizardUITest(unittest.TestCase):
             page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR') && !document.querySelector('.peak-fit-status').textContent.includes('正在拟合')")
             for key in ('fwhm','alpha','beta','gauss_fwhm'):
                 self.assertTrue(requests[-1]['spec']['components'][0][key]['fixed'])
+        finally:
+            page.context.close()
+
+    def test_55_merged_carbon_template_rules_fixed_center_and_elements(self):
+        page = self.open_page(1280, 900)
+        try:
+            self.open_wizard(page)
+            page.locator('[data-wizard-quick]').click()
+            self.wait_overlays(page, 0, timeout=20000)
+            chart_id = page.evaluate("""() => {
+              const e=App.doc.elements.find(e=>e.type==='chart');
+              e.name='C 1s';e.chart.mapping={x:'BE',y:'Counts'};
+              e.chart.characterization={technique:'xps',x_reverse:true};
+              e.chart.data={source_info:{block_label:'C 1s',elements:{confirmed:['C','O','Ca','K'],
+                categories:{Ca:'metal',K:'metal'}}},inline:{columns:['BE','Counts'],
+                rows:Array.from({length:401},(_,i)=>{const x=280+i*.05;
+                  return [x,5+[[284.8,150],[286.25,40],[287.95,30],[289.3,40],[292.8,35],[295.6,17.5]]
+                    .reduce((y,[c,h])=>y+h*Math.exp(-4*Math.LN2*((x-c)/1.2)**2),0)];})}};
+              return e.id;
+            }""")
+            page.evaluate('id=>{PeakFitting.open(id);}',chart_id)
+            picker=page.get_by_test_id('peak-fit-template')
+            self.assertEqual(picker.input_value(),'xps-c1s-carbon-metal')
+            picker.select_option('xps-c1s-merged-284p8')
+            self.assertTrue(page.get_by_test_id('peak-fit-fixed-center-0').is_checked())
+            self.assertEqual(page.get_by_test_id('peak-fit-position-0').input_value(),'fix')
+            labels=page.locator('.peak-fit-component-row input[aria-label="组分名称"]').evaluate_all('els=>els.map(e=>e.value)')
+            self.assertEqual(labels[0],'C–C/C=C（合并主峰）')
+            self.assertIn('CO₃²⁻/O–C=O',labels)
+            self.assertNotIn('O–C=O',labels)
+            self.assertFalse(any('sp²' in l or 'sp³' in l or 'π–π*' in l for l in labels))
+            rules=page.get_by_test_id('peak-fit-rules')
+            literature=rules.locator('.peak-fit-rule-card').filter(has=page.locator('.peak-fit-rule-origin',has_text='文献值'))
+            self.assertEqual(literature.count(),4)
+            for card in literature.all():self.assertTrue(card.locator('input[type=checkbox]').is_checked())
+            self.assertEqual(page.get_by_test_id('peak-fit-width-rule-1').input_value(),'A*1')
+            self.assertEqual(page.get_by_test_id('peak-fit-width-rule-2').input_value(),'A*1')
+            self.assertIn('O–C=O 与其位置重叠，已合并',rules.inner_text())
+            carbonate=page.locator('[data-testid="peak-fit-element-rule"][data-element="CO₃²⁻/O–C=O"] input')
+            carbonate.uncheck()
+            self.assertEqual(page.get_by_test_id('peak-fit-position-3').input_value(),'A+4.05#0.25')
+            self.assertEqual(page.get_by_test_id('peak-fit-width-rule-3').input_value(),'')
+            carbonate.check()
+            with page.expect_request('**/api/fit/peaks') as request:
+                page.get_by_test_id('peak-fit-auto').click()
+            spec=request.value.post_data_json['spec']
+            self.assertEqual(spec['components'][0]['center'],dict(value=284.8,bounds=[284.8,284.8],fixed=True))
+            page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR') && !document.querySelector('.peak-fit-status').textContent.includes('正在拟合')",timeout=90000)
         finally:
             page.context.close()
 

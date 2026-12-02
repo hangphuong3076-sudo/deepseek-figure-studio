@@ -44,6 +44,52 @@ assert.throws(()=>f([a,b],{normalization:'intensity',energy:99}));
         subprocess.run(['node', '-e', script], cwd=root, check=True, capture_output=True, text=True)
 
 
+class MergedCarbonTests(unittest.TestCase):
+    def test_merged_template_synthetic_area_recovery(self):
+        from test_peak_fitting import _pv
+        root = Path(__file__).resolve().parents[1]
+        script = """
+require('./mcp/lib/ai.js');
+const refs = require('./presets/peak_references.json');
+const t = refs.templates.find(t => t.id === 'xps-c1s-merged-284p8');
+process.stdout.write(JSON.stringify(FigAI.templatePeakProposal(t,t.window_eV,
+ {confirmedElements:['C','O','Ca','K']})));
+"""
+        proposal = json.loads(subprocess.check_output(['node', '-e', script], cwd=root, text=True, encoding='utf8'))
+        self.assertEqual(len(proposal['components']), 6)
+        self.assertNotIn('O–C=O', [c['label'] for c in proposal['components']])
+        self.assertIn('CO₃²⁻/O–C=O', [c['label'] for c in proposal['components']])
+        components = []
+        for c in proposal['components']:
+            components.append(dict(id=c['id'], label=c['label'], shape=c['shape'],
+                center=dict(value=c['center'], bounds=c['center_bounds'], fixed=c['center_bounds'][0] == c['center_bounds'][1]),
+                fwhm=dict(value=c['fwhm'], bounds=c['fwhm_bounds']),
+                height=dict(value=40, bounds=[0,300]), eta=dict(value=.5, bounds=[0,1])))
+        constraints = proposal['constraints'][:]
+        for r in proposal['relations']:
+            if r['default_on']:
+                constraints.append(dict(type='relation', component=next(c['id'] for c in components if c['label']==r['target']),
+                    reference=next(c['id'] for c in components if c['label']==r['ref']),
+                    parameter=r['parameter'],op=r['op'],value=r['value'],tolerance=r.get('tolerance',0)))
+        # Independent known truth, including 2:1 potassium areas, with small seeded noise.
+        x = np.linspace(280,300,401)
+        truth = [(284.8,1.15,180,.3),(286.25,1.15,55,.35),(287.95,1.15,30,.4),
+                 (289.3,1.4,65,.3),(292.8,1.2,50,.4),(295.6,1.2,25,.4)]
+        curves = [_pv(x,*p) for p in truth]
+        y = sum(curves)+np.random.default_rng(1909).normal(0,.15,len(x))
+        # No background in this synthetic truth; retain template-generated components and relations.
+        spec = dict(background='none',window=proposal['window'],components=components,constraints=constraints)
+        result = fit_peaks(x,y,spec)
+        area_factor = lambda eta: (1-eta)*np.sqrt(np.pi/(4*np.log(2)))+eta*np.pi/2
+        areas = np.array([w*h*area_factor(eta) for _,w,h,eta in truth])
+        expected = 100*areas/sum(areas)
+        self.assertTrue(result['converged'])
+        self.assertEqual(result['components'][0]['center'],284.8)
+        self.assertEqual(result['relation_conflicts'],[])
+        for actual, target in zip(result['components'],expected):
+            self.assertLess(abs(actual['area_percent']-target),3,actual['label'])
+
+
 class InformationTests(unittest.TestCase):
     def test_mc_adapts_budget_to_point_work_and_converges_above_200(self):
         from fitting.peaks import _solve, _mc_budget

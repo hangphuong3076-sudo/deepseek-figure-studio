@@ -2642,6 +2642,252 @@
       ]
     },
     {
+      "id": "xps-c1s-merged-284p8",
+      "technique": "xps",
+      "region": "C 1s",
+      "title": "C 1s：合并主峰（C–C/C=C 定在 284.8 eV）",
+      "window_eV": [
+        280,
+        300
+      ],
+      "background": "shirley",
+      "sources": [
+        "biesinger_carbon_shifts",
+        "grey2024_carbon_shifts",
+        "morgan2024_carbon_shifts",
+        "thermo_xps",
+        "xpsfitting",
+        "halim2016",
+        "moulder1992",
+        "nist_srd20",
+        "susi2015"
+      ],
+      "components": [
+        {
+          "label": "C–C/C=C（合并主峰）",
+          "center_eV": [
+            284.8,
+            284.8
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "paper",
+          "sources": [
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
+          ],
+          "notes": "荷电校正后固定 284.8 eV，与荷电校正基准一致；合并主峰不区分 sp²/sp³。"
+        },
+        {
+          "label": "C–O（C–OH/C–O–C）",
+          "center_eV": [
+            286.0,
+            286.5
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "paper",
+          "sources": [
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
+          ],
+          "notes": "相对主峰的直接文献位移范围并集；中点±半宽为区间编码，非测量误差；见 carbon-shifts.md。"
+        },
+        {
+          "label": "C=O",
+          "center_eV": [
+            287.6,
+            288.3
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.6
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "paper",
+          "sources": [
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
+          ],
+          "notes": "相对主峰的直接文献位移范围并集；中点±半宽为区间编码，非测量误差；见 carbon-shifts.md。"
+        },
+        {
+          "label": "O–C=O",
+          "center_eV": [
+            288.6,
+            289.1
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "paper",
+          "sources": [
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
+          ],
+          "notes": "相对主峰的直接文献位移范围并集；中点±半宽为区间编码，非测量误差；见 carbon-shifts.md。"
+        },
+        {
+          "label": "CO₃²⁻/O–C=O",
+          "center_eV": [
+            288.7,
+            289.9
+          ],
+          "fwhm_eV": [
+            1.0,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "xpsfitting",
+            "thermo_xps"
+          ],
+          "notes": "Biesinger 289.3±0.6（18 种碳酸盐）；Thermo 288–290；与 O–C=O 重叠，需结合 O 1s 与样品历史",
+          "optional": true,
+          "include_when": {
+            "elements_any": [
+              "Li",
+              "Na",
+              "K",
+              "Rb",
+              "Cs",
+              "Mg",
+              "Ca",
+              "Sr",
+              "Ba"
+            ],
+            "replaces": [
+              "O–C=O"
+            ],
+            "note": "确认含碱金属或碱土金属时加入；与 O–C=O 位置重叠（288.5–289.9 eV），自动分峰时二者合并为本组分，可手动加回 O–C=O"
+          }
+        },
+        {
+          "label": "K 2p（K⁺）",
+          "center_eV": [
+            292.2,
+            293.4
+          ],
+          "fwhm_eV": [
+            0.9,
+            1.8
+          ],
+          "shape": "pseudo_voigt",
+          "evidence": "compilation",
+          "sources": [
+            "thermo_xps",
+            "nist_srd20"
+          ],
+          "optional": true,
+          "doublet": {
+            "subshell": "p",
+            "splitting_eV": 2.8,
+            "area_ratio": [
+              2,
+              1
+            ]
+          },
+          "notes": "K 2p3/2：常见钾盐 292.2–293.2（KCl 292.7–292.9、KF 292.8、K₂SO₄ 292.9、K₃PO₄ 292.5；K 金属 294.7，仅 1 条）；K 2p1/2 高 2.77–2.8 eV。可与 π–π* 卫星峰混淆（Thermo），建议用 K 2s（约 377–380 eV）佐证",
+          "include_when": {
+            "elements_any": [
+              "K"
+            ],
+            "note": "确认含 K 时加入"
+          }
+        }
+      ],
+      "relations": [
+        {
+          "target": "C–O（C–OH/C–O–C）",
+          "ref": "C–C/C=C（合并主峰）",
+          "parameter": "center",
+          "op": "+",
+          "value": 1.45,
+          "tolerance": 0.25,
+          "origin": "literature",
+          "default_on": true,
+          "sources": [
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
+          ],
+          "note": "文献值：相对 284.8 eV 主峰的直接位移范围并集，见 carbon-shifts.md；只适用于外来碳/合并主峰模型。"
+        },
+        {
+          "target": "C–O（C–OH/C–O–C）",
+          "ref": "C–C/C=C（合并主峰）",
+          "parameter": "fwhm",
+          "op": "*",
+          "value": 1.0,
+          "origin": "literature",
+          "default_on": true,
+          "sources": [
+            "grey2024_carbon_shifts"
+          ],
+          "note": "文献值：Grey 2024 Table 4 的 A*1 等宽；只适用于外来碳/合并主峰模型，不能推广到所有碳材料。"
+        },
+        {
+          "target": "C=O",
+          "ref": "C–C/C=C（合并主峰）",
+          "parameter": "center",
+          "op": "+",
+          "value": 3.15,
+          "tolerance": 0.35,
+          "origin": "literature",
+          "default_on": true,
+          "sources": [
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
+          ],
+          "note": "文献值：相对 284.8 eV 主峰的直接位移范围并集，见 carbon-shifts.md；只适用于外来碳/合并主峰模型。"
+        },
+        {
+          "target": "C=O",
+          "ref": "C–C/C=C（合并主峰）",
+          "parameter": "fwhm",
+          "op": "*",
+          "value": 1.0,
+          "origin": "literature",
+          "default_on": true,
+          "sources": [
+            "grey2024_carbon_shifts"
+          ],
+          "note": "文献值：Grey 2024 Table 4 的 A*1 等宽；只适用于外来碳/合并主峰模型，不能推广到所有碳材料。"
+        },
+        {
+          "target": "O–C=O",
+          "ref": "C–C/C=C（合并主峰）",
+          "parameter": "center",
+          "op": "+",
+          "value": 4.05,
+          "tolerance": 0.25,
+          "origin": "literature",
+          "default_on": true,
+          "sources": [
+            "biesinger_carbon_shifts",
+            "grey2024_carbon_shifts",
+            "morgan2024_carbon_shifts"
+          ],
+          "note": "文献值：相对 284.8 eV 主峰的直接位移范围并集，见 carbon-shifts.md；只适用于外来碳/合并主峰模型。"
+        }
+      ],
+      "notes": "荷电校正后合并主峰固定 284.8 eV；本模型不区分 sp²/sp³；sp² 含量需 C KLL D 参数或标样峰形另行确定。不含 π–π*；确认含碱金属/碱土金属时，碳酸根与 O–C=O 合并为 CO₃²⁻/O–C=O；确认含 K 时启用 K 2p 双峰。外来碳文献模型的适用性需结合样品核对。"
+    },
+    {
       "id": "xps-p2p-doped",
       "technique": "xps",
       "region": "P 2p",
