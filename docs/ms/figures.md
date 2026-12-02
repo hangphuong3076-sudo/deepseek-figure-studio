@@ -99,10 +99,16 @@ rt_min 与 peak_id 二选一；template/parameters 原样送 gcms/spectrum。`li
 `link/hrms-formula`：
 
 ```json
-{"spectrum":{"mz":[47.04914,48.05249],"intensity":[100,2.2],"centroided":true,"polarity":1,"parameters":{"snr_min":0}},"peak_index":0,"search":{"charge":1,"adducts":["[M+H]+"],"tolerance_ppm":3,"elements":{"C":[0,20],"H":[0,40],"O":[0,10]}},"confirmed":true}
+{"spectrum":{"mz":[47.04914,48.05249,500],"intensity":[100,2.2,1000000],"centroided":true,"polarity":1,"parameters":{"snr_min":0}},"peak_index":0,"envelope_peak_indices":[0,1],"search":{"charge":1,"adducts":["[M+H]+"],"tolerance_ppm":3,"elements":{"C":[0,20],"H":[0,40],"O":[0,10]}},"confirmed":true}
 ```
 
-spectrum 是原 hrms/peaks 请求（可使用 sha256 + scan_index/rt_window）。必须显式选 peak_index 和 search.charge；不自动把第一个簇/峰当成单同位素峰，不从有歧义电荷猜 charge。选中 m/z 和完整峰表作为 formula.search 证据；search 的其余参数遵循 chem/formula-search。结果 `{peaks,selected_peak,formula,summary}`；formula 仍是候选。
+spectrum 是原 hrms/peaks 请求（可使用 sha256 + scan_index/rt_window）。必须显式选 peak_index 和 search.charge；所选 m/z 仅是用户指定的单同位素假设。`envelope_peak_indices` 是**本次 hrms/peaks 输出峰表**的0基索引（非原始轮廓采样索引），须非空、互异、有效且包含 peak_index；只把这些峰送入同位素评分。也可改用 `cluster_id:"iso-1"`，必须来自相同输入与参数的峰表、包含所选峰且电荷与 search.charge 一致；保留簇的 mono/歧义信息。
+
+未提供这两者时采用保守策略：主结果 formula **省略同位素评分**（isotope_similarity=null，使用质量/规则权重0.5/0.5），即使只检测到一个簇也不自动选定，绝不使用全谱。结果增加 `envelope:{source,automatic:false,cluster_id,peak_indices,peaks_used,isotope_scoring,reason}`，并在主结果和联动 summary 的 isotope_evidence 中保留同样证据与中文告警。
+
+未选包络时，所有包含所选峰的簇及其每个 monoisotopic_candidate 分别返回在 `formula_hypotheses`；显式 cluster_id 时也分别返回该簇的 mono 假设。每项含 cluster_id、charge、monoisotopic_mz、missing_leading、peak_indices、ambiguous、ambiguous_link、isotope_evidence、formula、reason，不跨假设排名或自动采纳首项。假设的 isotope_evidence.automatic=true 表示按包含所选峰自动枚举，reason 说明并未选定包络；缺少匹配加合物时 isotope_scoring=false，实际使用峰为空。显式索引表示用户已选择包络，不再推断簇。簇假设评分仅使用该簇成员，不是全谱；缺失 mono 按预测质量假设搜索，不捏造观测峰。主结果仍只对应显式 peak_index 的 m/z 与 search.charge。
+
+`search.adducts` 可显式列出不同电荷的加合物，例如 `["[M+H]+","[M+2H]2+"]`，联动按每个假设的电荷分别筛选后调用 formula.search；主结果须至少有一个匹配 search.charge 的加合物。没有匹配加合物的簇假设仍返回，但 formula=null 并说明未搜索，不猜加合物。search 的其余参数遵循 chem/formula-search，禁止覆盖 mz、sha256、isotopes_observed。完整结果 `{peaks,selected_peak,formula,envelope,formula_hypotheses,summary}`；所有 formula 仍是候选。评分的缺失/额外峰规则见 [HRMS 文档](hrms.md#分子式联动与包络评分)。
 
 `link/online-label`：
 

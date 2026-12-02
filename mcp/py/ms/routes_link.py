@@ -67,10 +67,82 @@ def hrms_formula(body, ctx):
     charge = chem.charge_value(search["charge"])
     if polarity and (1 if charge > 0 else -1) != polarity:
         raise ValueError("search.charge 与 HRMS 极性不一致")
-    result = routes_chem.search_route({**search, "mz": selected["mz"], "centroided": True,
-        "polarity": polarity or None,
-        "isotopes_observed": [[p["mz"], p["intensity"]] for p in peaks["peaks"]]}, ctx)
-    return _finish("link/hrms-formula", body, {"peaks": peaks, "selected_peak": selected, "formula": result}, started)
+    adducts = search.get("adducts")
+    if not isinstance(adducts, list) or not adducts or any(not isinstance(a, str) for a in adducts):
+        raise ValueError("search.adducts 必须为非空列表")
+    adduct_charges = {a: chem.adduct_spec(a)["charge"] for a in adducts}
+    if charge not in adduct_charges.values():
+        raise ValueError("search.adducts 须包含与 search.charge 一致的加合物")
+    containing = [c for c in peaks["clusters"] if index in c["peak_indices"]]
+    if "envelope_peak_indices" in body and "cluster_id" in body:
+        raise ValueError("envelope_peak_indices 与 cluster_id 只能选择一个")
+    indices = []
+    source = "omitted"
+    reason = "未显式选择包络，主结果省略同位素评分；不使用全谱，簇候选按假设分别返回"
+    if "envelope_peak_indices" in body:
+        indices = body["envelope_peak_indices"]
+        if (not isinstance(indices, list) or not indices or
+                any(isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(peaks["peaks"]) for i in indices)):
+            raise ValueError("envelope_peak_indices 必须是有效峰索引的非空整数列表")
+        if len(set(indices)) != len(indices) or index not in indices:
+            raise ValueError("envelope_peak_indices 不可重复且须包含 peak_index")
+        indices = sorted(indices)
+        source = "explicit_peak_indices"
+        reason = "使用显式包络；所选 m/z 仅作为用户指定的单同位素假设"
+        containing = []
+    elif "cluster_id" in body:
+        cluster = next((c for c in containing if c["id"] == body["cluster_id"]), None)
+        if cluster is None:
+            raise ValueError("cluster_id 须为当前峰表中包含 peak_index 的同位素簇")
+        if cluster["charge"] != charge:
+            raise ValueError("cluster_id 的电荷与 search.charge 不一致；请分别评估电荷假设")
+        containing = [cluster]
+        indices = cluster["peak_indices"]
+        source = "explicit_cluster"
+        reason = "使用显式簇包络；主结果仅对应所选 m/z 假设，竞争单同位素假设分别返回"
+
+    def evidence(used, mode, why, cluster_id=None):
+        return {"source": mode, "automatic": mode == "cluster_hypothesis", "cluster_id": cluster_id,
+                "peak_indices": list(used),
+                "peaks_used": [[peaks["peaks"][i]["mz"], peaks["peaks"][i]["intensity"]] for i in used],
+                "isotope_scoring": bool(used), "reason": why}
+
+    def run_search(mz, z, isotope_evidence):
+        compatible = [a for a in adducts if adduct_charges[a] == z]
+        if not compatible:
+            return None
+        request = {**search, "charge": z, "adducts": compatible, "mz": mz,
+                   "centroided": True, "polarity": polarity or None}
+        if isotope_evidence["isotope_scoring"]:
+            request["isotopes_observed"] = isotope_evidence["peaks_used"]
+        result = routes_chem.search_route(request, ctx)
+        result["summary"]["isotope_evidence"] = isotope_evidence
+        result["summary"]["warnings"].append(isotope_evidence["reason"])
+        return result
+
+    envelope = evidence(indices, source, reason, body.get("cluster_id"))
+    result = run_search(selected["mz"], charge, envelope)
+    hypotheses = []
+    for cluster in containing:
+        used = evidence(cluster["peak_indices"], "cluster_hypothesis",
+                        "自动枚举包含所选峰的间距簇，未选定包络；单同位素峰及电荷仍须人工核对", cluster["id"])
+        for mono in cluster["monoisotopic_candidates"]:
+            hypothesis_result = run_search(mono["monoisotopic_mz"], cluster["charge"], used)
+            hypothesis_reason = used["reason"] if hypothesis_result is not None else \
+                "未提供与此电荷一致的加合物，未搜索该假设；不自动猜加合物"
+            hypotheses.append({"cluster_id": cluster["id"], "charge": cluster["charge"], **mono,
+                "peak_indices": cluster["peak_indices"],
+                "ambiguous": cluster["ambiguous"], "ambiguous_link": cluster["ambiguous_link"],
+                "isotope_evidence": used if hypothesis_result is not None else
+                    evidence([], "cluster_hypothesis", hypothesis_reason, cluster["id"]),
+                "formula": hypothesis_result, "reason": hypothesis_reason})
+    linked = _finish("link/hrms-formula", body,
+        {"peaks": peaks, "selected_peak": selected, "formula": result,
+         "envelope": envelope, "formula_hypotheses": hypotheses}, started)
+    linked["summary"]["isotope_evidence"] = envelope
+    linked["summary"]["warnings"] = list(dict.fromkeys(linked["summary"]["warnings"] +
+        [h["reason"] for h in hypotheses]))
+    return linked
 
 
 @route("link/online-label")
