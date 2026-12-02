@@ -47,7 +47,7 @@ MCP_DIR = Path(__file__).resolve().parent          # mcp/
 PLUGIN_ROOT = MCP_DIR.parent                        # 插件根目录
 SAMPLE_CSV = PLUGIN_ROOT / "examples" / "sample.csv"
 JOURNAL_ID = "nature-single"                        # 89 x 170 mm @ 300 dpi
-EXPECTED_TOOLS = 33
+EXPECTED_TOOLS = 34
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
