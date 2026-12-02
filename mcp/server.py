@@ -2103,6 +2103,17 @@ def _layout_audit_result(doc):
     return result
 
 
+def tool_figure_battery_analyze(a):
+    from battery import analyze
+    allowed = {"table", "column_roles", "units", "active_mass_mg", "selected_cycles", "dq_dv"}
+    if set(a) - allowed:
+        raise ToolError("未知电池分析参数：%s" % ", ".join(sorted(set(a) - allowed)))
+    try:
+        return {"ok": True, "result": analyze(**a)}
+    except (TypeError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def tool_figure_ms_analyze(a):
     import ms
     name, body = a.get("route"), a.get("body")
@@ -3928,6 +3939,7 @@ def tool_figure_export_bundle(a):
 
 
 HANDLERS = {
+    "figure_battery_analyze": tool_figure_battery_analyze,
     "figure_ms_analyze": tool_figure_ms_analyze,
     "figure_ms_figure": tool_figure_ms_figure,
     "figure_schematic": tool_figure_schematic,

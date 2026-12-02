@@ -1,7 +1,189 @@
 {
   "source": "mcp/tools_spec.py (single source of truth)",
-  "count": 33,
+  "count": 34,
   "tools": [
+    {
+      "name": "figure_battery_analyze",
+      "description": "纯电池循环分析：按语义列解析 Neware、LAND、BioLogic 表格，计算容量、CE、保持率、连续电流阶段及分支 dQ/dV；缺失质量保留 mAh 并告警，不推测质量或倍率，不保存数据。返回：{ok,result}。",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "table": {
+            "type": "object",
+            "description": "{columns,rows} 或单数据块 instrument-dataset；必须包含电池语义信号"
+          },
+          "column_roles": {
+            "type": "object",
+            "properties": {
+              "cycle": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "step": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "state": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "time": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "voltage": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "current": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "capacity": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "charge_capacity": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "discharge_capacity": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              },
+              "c_rate": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "units": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "语义角色或列名到单位；V/mV、A/mA、s/min/h/HH:MM:SS、Ah/mAh/mAh/g/mAh g⁻¹"
+          },
+          "active_mass_mg": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
+          "selected_cycles": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            },
+            "default": [
+              1,
+              2,
+              50,
+              100
+            ]
+          },
+          "dq_dv": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "grid_points": {
+                "type": "integer",
+                "minimum": 3,
+                "default": 200
+              },
+              "window": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "居中移动平均奇数窗口，不能超过网格点数",
+                "default": 7
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "table"
+        ],
+        "additionalProperties": false
+      }
+    },
     {
       "name": "figure_ms_analyze",
       "description": "调用本地 MS 分析接口，仅允许 ms.ROUTES 已注册路由。先用 validate 预检并核对参数，需确认的接口再提交 confirmed=true；扫描缓存来自 FIGURE_DATA_DIR。谱库结果是候选，面积百分比不等于质量分数。返回：{ok,result}，保留接口 summary。",

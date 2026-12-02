@@ -44,6 +44,29 @@ _OPEN_INSTRUMENT_DESCRIPTION = (
 
 TOOLS = [
     {
+        "name": "figure_battery_analyze",
+        "description": "纯电池循环分析：按语义列解析 Neware、LAND、BioLogic 表格，计算容量、CE、保持率、连续电流阶段及分支 dQ/dV；缺失质量保留 mAh 并告警，不推测质量或倍率，不保存数据。返回：{ok,result}。",
+        "output": "{ok,result}",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "table": {"type": "object", "description": "{columns,rows} 或单数据块 instrument-dataset；必须包含电池语义信号"},
+                "column_roles": {"type": "object", "properties": {
+                    role: {"oneOf": [{"type": "string"}, {"type": "integer", "minimum": 0}]}
+                    for role in ("cycle", "step", "state", "time", "voltage", "current", "capacity", "charge_capacity", "discharge_capacity", "c_rate")
+                }, "additionalProperties": False},
+                "units": {"type": "object", "additionalProperties": {"type": "string"}, "description": "语义角色或列名到单位；V/mV、A/mA、s/min/h/HH:MM:SS、Ah/mAh/mAh/g/mAh g⁻¹"},
+                "active_mass_mg": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                "selected_cycles": {"type": ["array", "null"], "items": {"type": "number"}, "default": [1, 2, 50, 100]},
+                "dq_dv": {"type": ["object", "null"], "properties": {
+                    "grid_points": {"type": "integer", "minimum": 3, "default": 200},
+                    "window": {"type": "integer", "minimum": 1, "description": "居中移动平均奇数窗口，不能超过网格点数", "default": 7}
+                }, "additionalProperties": False}
+            },
+            "required": ["table"], "additionalProperties": False
+        }
+    },
+    {
         "name": "figure_ms_analyze",
         "description": "调用本地 MS 分析接口，仅允许 ms.ROUTES 已注册路由。先用 validate 预检并核对参数，需确认的接口再提交 confirmed=true；扫描缓存来自 FIGURE_DATA_DIR。谱库结果是候选，面积百分比不等于质量分数。返回：{ok,result}，保留接口 summary。",
         "output": "{ok,result}",
