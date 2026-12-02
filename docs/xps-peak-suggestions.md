@@ -353,3 +353,43 @@ C–O/C–N 合并项的旧位移未获覆盖 C–N 的原文支持，保留为�
 接口：`POST /api/fit/peaks-series` 接收 `{datasets:[{id,x,y,spec?}], spec, offset_exceptions?}`，不修改文档；省略例外时贪心选择，显式数组时仅计算手动设置。返回 `{ok,result:{results,shared,quality,series_candidates,series_selection}}`。Python 为 `fit_peaks_series(datasets, spec, offset_exceptions=None)`；候选比较忽略 MC 请求，误差估计走现有独立/联合接口。
 
 验证边界：合成单一对称主峰要求推荐合并主峰；不对称 sp² 合成谱只要求返回两候选的 BIC、自由参数数与推荐理由，不承诺仅凭线形就稳定区分化学态，符合本任务允许的降级断言。区域报告的 `REPORT_MIN_SNR=3` 沿用既有**经验默认值**。真实用户文件仅可读，不作为测试 fixture 或入库；本轮使用公开 VAMAS 样例及明确的人为能量位移。
+
+## XPS v1.9.7：自动生成投稿组图（figs）
+
+浏览器接口为 `await XpsFigures.build({chartIds:[...], residual:false, includeSurvey:true})`，
+返回 `{figures:[{id,title,kind}]}`；kind 为 survey、region 或 si，id 是可单选导出的普通 panel。
+chartIds 指当前画布内已导入的 XPS 图表；可混合多个文件，来源 SHA-256 区分样品，
+样品名为文件名去扩展名，同名不同哈希追加短哈希。每个区域、每个样品选择一条谱；
+同源重复扫描优先选已拟合谱（多个已拟合谱按输入顺序取最后一条），不自动平均。
+
+选中至少两个 XPS 图表后打开工具栏「组图」，可点「生成 XPS 投稿组图」。
+所有结果追加到当前画布，来源谱不动，一次事务、一次撤销恢复画布尺寸及所有新面板；
+不自动导出。单选结果的外层面板，使用现有导出的「当前子图」范围即可导出整张组图和共享图例。
+
+窄谱按规范区域（含元素名/主壳层别名）分组，1/2/3 样品为 1×1/1×2/1×3，
+4 为 2×2，5–6 为 2×3，7–9 为 3×3。宽 180 mm、Arial 8 pt，
+子图内保留 (a)、(b)…及样品名，统一该区域所有子图的纵轴范围，结合能轴从高到低。
+复用 Compose、panelLayout、sharedLegend 及原生拟合曲线渲染；下方只保留一份共享图例。
+同名组分跨样品保持同色，同一子图组分不循环复用颜色，自旋双峰优先使用紫/品红色系。
+主文版删除残差显示偏移；residual:true 额外生成同布局 SI，已有 Residual 列的拟合图才显示残差，
+纵轴范围同时覆盖残差、零线偏移、数据与拟合曲线；未拟合谱保持原始数据，不创造残差。
+
+includeSurvey 缺省为 true；从所选样品的同源图表寻找全谱。已写入图表的荷电 Δ 不再叠加，
+未校正全谱复用同样品已保存的 Δ（没有则为 0，代表未校正，不估计新 Δ）。
+只使用 source_info.elements.confirmed 或 provenance.elements.confirmed 中人工确认的元素。
+在校正后的结合能轴、参考表主线附近寻找实际测量最大值并标注元素与样品名；
+没有该主线附近测量点时跳过，不补造元素。source_info.xps_figures 记录来源、Δ 和纵向偏移。
+全谱标签按实际横向位置分配不重叠行，并把引线起点放在标签区下方。
+
+经验默认值（不是测量结果或统计界限）：全谱跨度阈值 SURVEY_SPAN_EV=500 eV，
+纵向偏移为最大强度跨度的 SURVEY_OFFSET_FRACTION=0.8；
+主线搜索半窗 MAIN_LINE_SEARCH_EV=6 eV；纵轴上下余量 Y_PADDING_FRACTION=0.06；
+残差与数据间距 RESIDUAL_GAP_FRACTION=0.15 倍强度跨度；
+全谱上方每样品留白 SURVEY_LABEL_HEADROOM_PER_SAMPLE=0.12 倍纵轴跨度；
+标签水平间隔 XPS_PEAK_LABEL_GAP_EM=0.6 em、行距 XPS_PEAK_LABEL_LINE_EM=1.5 em。
+标准版式间距 GAP_MM=4 mm；大组分模型超出离散配色时按 COLOR_HUE_STEP_DEG=137.508° 分配后续色相，
+该色相步长同为经验默认值。上述启发式均为模块常量。
+
+回归使用公开多区域 VAMAS 样例的真实导入与 C1s 分峰，两次导入末尾增加不同数量换行以获得不同源哈希；
+该公开样例本身只有三条窄谱，因此全谱标签回归明确使用这些测量块拼成的测试全谱，不冒充实测全谱。
+真实 01–04 验证另使用已有报告工程中的实测全谱，输出主文及 SI 的 PNG 300 dpi、PDF、SVG。

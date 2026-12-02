@@ -1127,6 +1127,21 @@
       body: body,
       actions: [
         { label: "取消", variant: "ghost" },
+        { label: "生成 XPS 投稿组图", "data-xps-figures": "1",
+          hidden: !global.XpsFigures || (app().selection() || []).filter(function (id) {
+            var el = elById(doc(), id);
+            return el && el.chart && String((el.chart.characterization || {}).technique).toLowerCase() === "xps";
+          }).length < 2,
+          onClick: function () {
+            var ids = app().selection().filter(function (id) {
+              var el = elById(doc(), id);
+              return el && el.chart && String((el.chart.characterization || {}).technique).toLowerCase() === "xps";
+            });
+            return global.XpsFigures.build({chartIds:ids, residual:false, includeSurvey:true}).then(function () {
+              ui().toast("XPS 投稿组图已生成；单选面板可导出当前组图");
+              return true;
+            });
+          } },
         { label: "先建空版式", onClick: function () {
           var cfg = readCfg(ui2), slots = emptySlots(cfg);
           if (!slots.length) throw new Error("请设置 1–100 个位置");

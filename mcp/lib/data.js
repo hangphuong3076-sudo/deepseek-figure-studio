@@ -36,6 +36,9 @@
 (function (global) {
   "use strict";
 
+  // XPS publication survey label lanes: empirical defaults (经验默认值).
+  var XPS_PEAK_LABEL_GAP_EM = 0.6, XPS_PEAK_LABEL_LINE_EM = 1.5;
+
   /* ====================================================================
    * Errors
    * ==================================================================== */
@@ -4332,6 +4335,22 @@
     // presentation.peaks[id] 覆盖标签颜色/字号。
     var drawnPeaks = 0, skippedPeaks = 0;
     var f = fr.tickF;
+    var publicationSurvey = spec.data && spec.data.source_info && spec.data.source_info.xps_figures;
+    var peakLabels = {}, labelLanes = [];
+    if (publicationSurvey && publicationSurvey.kind === "survey") {
+      char.peak_annotations.map(function (pa, index) { return {pa:pa, index:index}; })
+        .filter(function (p) { return p.pa.label && xT(p.pa.x) >= tMin && xT(p.pa.x) <= tMax; })
+        .sort(function (a, b) { return sx(xT(a.pa.x)) - sx(xT(b.pa.x)); })
+        .forEach(function (p) {
+          var size = fontPx(presPeakStyle(ctx, p.pa.id).fontSizePt || f / u, ctx.dpi);
+          var width = textW(p.pa.label, size), gap = size * XPS_PEAK_LABEL_GAP_EM;
+          var left = Math.max(fr.x0, Math.min(sx(xT(p.pa.x)) - width / 2, fr.x0 + fr.pw - width));
+          var lane = 0;
+          while (lane < labelLanes.length && left < labelLanes[lane] + gap) lane++;
+          labelLanes[lane] = left + width;
+          peakLabels[p.index] = {x:left + width / 2, y:fr.y0 + size * (1.2 + lane * XPS_PEAK_LABEL_LINE_EM)};
+        });
+    }
     for (i = 0; i < char.peak_annotations.length; i++) {
       var pa = char.peak_annotations[i];
       if (typeof pa.x !== "number" || !isFinite(pa.x)) { skippedPeaks++; continue; }
@@ -4341,13 +4360,15 @@
       var pkStyle = presPeakStyle(ctx, pa.id);
       // R6：峰线止于数据区底（不压进 sticks 参考带）；tMin/tMax 已按
       // 用户范围收紧，范围外峰计入 skippedPeaks 如实报告。
-      parts.push(lineEl(ppx, fr.y0, ppx, plotDataBottom(fr), "#888888",
+      var labelFloor = labelLanes.length ? fr.y0 + f * (1.2 + labelLanes.length * XPS_PEAK_LABEL_LINE_EM) : fr.y0;
+      parts.push(lineEl(ppx, labelFloor, ppx, plotDataBottom(fr), "#888888",
         ' stroke-width="' + px(STYLE_DEFAULTS.zeroWidthPt * u) +
         '" stroke-dasharray="' + dashPt("3 2.25", u) +
         '" data-chart-part="peak"' +
         (pa.id ? ' data-peak-id="' + esc(pa.id) + '"' : "")));
       if (pa.label) {
-        parts.push(text(ppx, fr.y0 + f * 1.2, pa.label, {
+        var labelPosition = peakLabels[i] || {x:ppx, y:fr.y0 + f * 1.2};
+        parts.push(text(labelPosition.x, labelPosition.y, pa.label, {
           anchor: "middle",
           size: (typeof pkStyle.fontSizePt === "number") ? fontPx(pkStyle.fontSizePt, ctx.dpi) : f,
           fill: pkStyle.color || "#555555",
