@@ -1997,6 +1997,21 @@
       };
       reportButton.style.display = "";
     } else if (reportButton) reportButton.style.display = "none";
+    var seriesReportButton = refs.charWrap.querySelector(".xps-series-report-open");
+    if (fitTechnique === "xps") {
+      if (!seriesReportButton) {
+        seriesReportButton = document.createElement("button");
+        seriesReportButton.type = "button";
+        seriesReportButton.className = "ui-btn xps-series-report-open";
+        seriesReportButton.textContent = "XPS 系列报告…";
+        reportButton.insertAdjacentElement("afterend", seriesReportButton);
+      }
+      seriesReportButton.onclick = function () {
+        try { global.PeakFitting.seriesReport(el.id); }
+        catch (err) { if (global.Ui) global.Ui.toast(err.message, { type: "error" }); }
+      };
+      seriesReportButton.style.display = "";
+    } else if (seriesReportButton) seriesReportButton.style.display = "none";
     var analysisKind = global.AnalysisDialogs ? global.AnalysisDialogs.techniqueOf(chart) : null;
     var analysisButton = refs.charWrap.querySelector(".analysis-open");
     if (analysisKind) {

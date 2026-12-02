@@ -1565,6 +1565,7 @@
         reasons: ['按仪器数据推荐'] };
     });
     var sourceInfo = instrumentSourceInfo(dataset, blocks);
+    if (dataset.technique === 'xps') sourceInfo.import_batch_id = global.FigDoc.uid('xps-import');
     if (dataset.technique === 'xps' && (dataset.blocks || []).some(function (block) {
       return block.columns.some(function (column) { return column.role === 'x' && /kinetic|\bke\b/i.test(column.quantity + ' ' + column.name); });
     })) sourceInfo.instrument.energy_conversion = { formula: 'BE = source_energy - KE', source_energy: dataset.acquisition.source_energy };

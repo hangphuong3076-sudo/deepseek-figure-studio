@@ -12,7 +12,100 @@ from unittest.mock import patch
 
 from test_peak_fitting import _component
 import numpy as np
-from fitting import fit_peaks, fit_peaks_global
+from fitting import fit_peaks, fit_peaks_global, fit_peaks_series
+
+
+class SeriesSelectionTests(unittest.TestCase):
+    def fixture(self, moving=True):
+        from test_peak_fitting import _pv
+        x = np.linspace(-2, 9, 221)
+        components = [_component('anchor', 0, .65, 100, 0),
+                      _component('moving', 3, .65, 55, 0, 1.2),
+                      _component('stable', 6.5, .65, 40, 0, 1.2)]
+        for c in components:
+            c['shape'] = 'gaussian'
+            c['fwhm']['fixed'] = True
+        components[0]['center'] = dict(value=0, bounds=[0, 0], fixed=True)
+        spec = dict(background='none', components=components,
+                    uncertainty={'monte_carlo': 3, 'seed': 1})
+        rng = np.random.default_rng(19012)
+        data = [dict(id=str(i), x=x, y=_pv(x, 0, .65, 100, 0) +
+                     _pv(x, 3 + (.45*i if moving else 0), .65, 55, 0) +
+                     _pv(x, 6.5, .65, 40, 0) + rng.normal(0, .05, len(x))) for i in range(3)]
+        return data, spec
+
+    def test_greedy_selects_moving_component_and_keeps_stable_shared(self):
+        data, spec = self.fixture()
+        result = fit_peaks_series(data, spec)
+        self.assertEqual(result['shared']['offset_exceptions'], ['moving'])
+        self.assertIn('stable', result['shared']['shared_offsets'])
+        self.assertEqual(result['series_selection']['mode'], 'greedy_forward')
+        baseline = result['series_candidates'][0]
+        self.assertEqual(baseline['offset_exceptions'], [])
+        self.assertGreater(baseline['bic'] - result['quality']['bic'], 10)
+        self.assertIsNone(result['results']['0']['uncertainty'])
+        self.assertEqual(spec['uncertainty']['monte_carlo'], 3)  # Inputs are not mutated.
+        manual = fit_peaks_series(data, spec, ['moving'])
+        self.assertEqual(manual['series_selection']['mode'], 'manual')
+        self.assertAlmostEqual(manual['quality']['bic'], result['quality']['bic'])
+
+    def test_equal_centers_do_not_become_exceptions(self):
+        data, spec = self.fixture(moving=False)
+        result = fit_peaks_series(data, spec)
+        self.assertEqual(result['shared']['offset_exceptions'], [])
+        self.assertTrue(all(row['bic'] >= result['quality']['bic'] - 10 for row in result['series_candidates']))
+
+    def test_free_anchor_is_also_considered_for_release(self):
+        from test_peak_fitting import _pv
+        data, spec = self.fixture(moving=False)
+        spec['components'][0]['center'] = dict(value=0, bounds=[-1, 1])
+        x = data[0]['x']
+        for i, item in enumerate(data):
+            item['y'] = (_pv(x, .3*i, .65, 100, 0) + _pv(x, 3, .65, 55, 0) +
+                         _pv(x, 6.5, .65, 40, 0) + .01*np.sin(x*33))
+        result = fit_peaks_series(data, spec)
+        self.assertEqual(result['shared']['offset_exceptions'], ['anchor'])
+        self.assertIn('anchor', result['shared']['independent_offsets'])
+
+    def test_optional_group_absent_in_first_file_still_shares_and_can_release(self):
+        data, spec = self.fixture()
+        # First file lacks the optional moving group; the other two must still share it initially.
+        from test_peak_fitting import _pv
+        import copy
+        local = copy.deepcopy(spec)
+        local['components'] = [c for c in local['components'] if c['id'] != 'moving']
+        data[0]['spec'] = local
+        x = data[0]['x']
+        data[0]['y'] = _pv(x, 0, .65, 100, 0) + _pv(x, 6.5, .65, 40, 0) + .01*np.sin(x*33)
+        shared = fit_peaks_series(data, spec, [])
+        a, b = shared['results']['1']['components'][1], shared['results']['2']['components'][1]
+        self.assertAlmostEqual(a['center'], b['center'], places=10)
+        self.assertIn('offset', shared['shared']['parameters']['moving'])
+        self.assertIn('offset', shared['shared']['errors']['moving'])
+        result = fit_peaks_series(data, spec)
+        self.assertEqual(result['shared']['offset_exceptions'], ['moving'])
+        self.assertIn('moving', result['series_selection']['eligible_components'])
+
+    def test_series_http_adapter_and_invalid_exception(self):
+        import viewer
+        data, spec = self.fixture()
+        data = [dict(item, x=item['x'].tolist(), y=item['y'].tolist()) for item in data]
+        httpd = ThreadingHTTPServer(('127.0.0.1', 0), viewer.ViewerHandler)
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        try:
+            url = 'http://127.0.0.1:%d/api/fit/peaks-series' % httpd.server_address[1]
+            def request(exceptions):
+                body = json.dumps(dict(datasets=data, spec=spec, offset_exceptions=exceptions)).encode()
+                with urllib.request.urlopen(urllib.request.Request(url, data=body,
+                        headers={'Content-Type': 'application/json'})) as response:
+                    return json.load(response)
+            self.assertEqual(request(['moving'])['result']['shared']['offset_exceptions'], ['moving'])
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                request(['missing'])
+            self.assertEqual(error.exception.code, 400)
+        finally:
+            httpd.shutdown(); httpd.server_close(); thread.join(3)
 
 
 class ComparisonTests(unittest.TestCase):

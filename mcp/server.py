@@ -1102,6 +1102,20 @@ def tool_figure_open_instrument(args):
     return result
 
 
+def tool_figure_fit_peaks_series(args):
+    """Read-only series model comparison; fitting reuses the joint engine."""
+    if FITTING is None:
+        raise ToolError("分峰拟合引擎不可用")
+    if (not isinstance(args, dict) or set(args) - {"datasets", "spec", "offset_exceptions"} or
+            not isinstance(args.get("spec"), dict)):
+        raise ToolError("系列拟合请求需要 datasets、spec 及可选 offset_exceptions")
+    try:
+        result = FITTING.fit_peaks_series(args.get("datasets"), args["spec"], args.get("offset_exceptions"))
+    except (TypeError, ValueError, IndexError) as exc:
+        raise ToolError("系列拟合失败：%s" % exc) from exc
+    return {"ok": True, "result": result}
+
+
 def tool_figure_fit_peaks_global(args):
     """HTTP joint-fit adapter; no document mutation."""
     if FITTING is None:

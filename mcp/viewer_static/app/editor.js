@@ -2224,6 +2224,15 @@
             catch (err) { contextFailure('一键报告失败：', err); }
           });
           menu.appendChild(report);
+          var seriesReport = makeContextButton(5, 'XPS 系列报告…', 'XPS 系列报告…', false);
+          seriesReport.setAttribute('data-action', 'xps-series-report');
+          seriesReport.addEventListener('click', function (clickEvt) {
+            clickEvt.preventDefault(); clickEvt.stopPropagation();
+            closeContextMenu();
+            try { global.PeakFitting.seriesReport(fitEl.id); }
+            catch (err) { contextFailure('打开系列报告失败：', err); }
+          });
+          menu.appendChild(seriesReport);
         }
       }
     }

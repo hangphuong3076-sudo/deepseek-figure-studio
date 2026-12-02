@@ -2536,6 +2536,8 @@ class WizardUITest(unittest.TestCase):
             self._finish_instrument(page)
             chart_id=page.evaluate(r"() => App.doc.elements.find(e => e.type === 'chart' && /C\s*1s/i.test(e.name)).id")
             page.evaluate("id => { PeakFitting.open(id); }",chart_id)
+            # This regression covers LA method parameters; the smart default may now choose symmetric peaks.
+            page.locator('[data-testid="peak-fit-template"]').select_option('xps-c1s-carbon')
             page.locator('[data-testid="peak-fit-auto"]').click()
             page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR')",timeout=30000)
             count=page.locator('.peak-fit-results tbody tr').count()
@@ -2547,9 +2549,11 @@ class WizardUITest(unittest.TestCase):
             rows=list(csv.reader(io.StringIO(raw.decode('utf-8-sig'))))
             self.assertEqual(rows[0],['sample/chart','region','component','shape','center','center_err',
                 'fwhm','fwhm_err','area','area_pct','area_pct_sd','snr','constraints','charge_shift',
-                'background','r2','reduced_chi2','converged','fit_mode','calibration','conflicts'])
+                'background','r2','reduced_chi2','converged','fit_mode','calibration','conflicts',
+                'source_sha256','offset_exceptions','charge_reference','charge_target_eV','charge_reference_region',
+                'source_file','import_batch_id','chart_id'])
             self.assertEqual(len(rows),count+1)
-            self.assertTrue(all(len(row)==21 for row in rows))
+            self.assertTrue(all(len(row)==29 for row in rows))
             with page.expect_download() as download:
                 page.locator('[data-testid="peak-fit-download-methods"]').click()
             text=Path(download.value.path()).read_text(encoding='utf-8')
@@ -3070,6 +3074,205 @@ class WizardUITest(unittest.TestCase):
             self.assertTrue(chart["chart"]["mapping"].get("y"))
         page.context.close()
 
+
+    def test_57_series_report_elements_bic_export_and_one_undo(self):
+        import csv, io
+        path = INSTRUMENT_FIXTURES / 'vamas_4899130_3rd.vms'
+        if not path.is_file(): self.skipTest('缺少公开 VAMAS 样例')
+        page = self.open_page(1440, 1000)
+        try:
+            self._open_instrument(page, path)
+            self._finish_instrument(page)
+            first = page.evaluate("() => App.doc.elements.filter(e=>e.chart).map(e=>e.id)")
+            # Start with real saved fits, then remove N at series verification to catch stale results.
+            page.evaluate(r"""async () => {
+              const c=App.doc.elements.find(e=>e.chart && /C\s*1s/i.test(e.name));
+              await PeakFitting.report(c.id);
+            }""")
+            page.locator('.ui-modal-overlay').last.get_by_role('button',name='关闭',exact=True).click()
+            self._open_instrument(page, path)
+            page.locator('[data-wizard-action="next"]').click()
+            self.goto_step(page, 4)  # Instrument introduction precedes the canvas step.
+            page.locator('input[name="wizard-place"]').nth(1).check()
+            self.goto_step(page, 5)
+            page.locator('[data-wizard-action="create"]').click()
+            self.wait_overlays(page, 0, timeout=30000)
+            page.evaluate("""async first => {
+              for (const e of App.doc.elements.filter(e=>e.chart && !first.includes(e.id))) {
+                const d=e.chart.data.inline, xi=d.columns.indexOf(e.chart.mapping.x);
+                d.rows.forEach(row=>row[xi]+=0.6);
+                e.chart.data.source_info.series_test_manual_shift_eV=0.6;
+                const fp=e.chart.data.source_info.value_fingerprint;
+                if(fp) fp.sha256=FigDiagram.hash(d);
+              }
+              await App.commit([{op:'set_doc_title',title:'公开样例两次导入，第二份人为 +0.6 eV'}],
+                {label:'系列公开样例与明确的人为位移',source:'user'});
+            }""", first)
+            before = page.evaluate("() => App.doc.elements.filter(e=>e.chart)")
+            self.assertEqual(len(before), 2*len(first))
+            self.assertEqual(len({e['chart']['data']['source_info']['import_batch_id'] for e in before}), 2)
+            chart_id=next(e['id'] for e in before if 'C1s' in e['name'].replace(' ',''))
+            page.locator('#tab-layers').click()
+            page.locator('.layer-row[data-id="%s"]'%chart_id).click()
+            page.locator('#tab-props').click()
+            history=page.evaluate('App.doc.history.length')
+            page.get_by_role('button',name='XPS 系列报告…',exact=True).click()
+            dialog=page.locator('[data-testid="xps-series-dialog"]')
+            files=dialog.locator('[data-testid="xps-series-file"]')
+            self.assertEqual(files.count(),2)
+            self.assertEqual(sum(files.nth(i).is_checked() for i in range(2)),1)
+            for i in range(2):
+                files.nth(i).check()
+                dialog.locator('[data-testid="xps-series-confirmed"]').nth(i).fill('C, O, Au')
+            page.get_by_role('button',name='核验并计算系列报告',exact=True).click()
+            try: page.wait_for_selector('[data-testid="xps-series-summary"]',timeout=120000)
+            except Exception: self.fail(dialog.locator('[data-testid="xps-series-status"]').inner_text())
+            summary=page.locator('[data-testid="xps-series-summary"]')
+            self.assertIn('同一区域对所有文件使用同一模板',summary.inner_text())
+            self.assertGreater(summary.locator('[data-testid="xps-series-bic"]').count(),0)
+            self.assertGreater(summary.locator('[data-testid="xps-series-reason"]').count(),0)
+            self.assertIn('全部共享',summary.inner_text())
+            self.assertEqual(page.evaluate('App.doc.history.length'),history)
+            self.assertEqual(page.evaluate("() => App.doc.elements.filter(e=>e.chart)"),before)
+            if not page.evaluate('Boolean(globalThis.XpsFigures && XpsFigures.build)'):
+                self.assertTrue(summary.locator('[data-testid="xps-series-figures"]').is_disabled())
+                self.assertIn('投稿组图模块未加载',summary.inner_text())
+            # Contract stub only; the publication renderer belongs to the other worker.
+            page.evaluate("""() => { globalThis.XpsFigures={build:async options=>{
+              globalThis.seriesFigureOptions=options; return {figures:[{id:'fixture',title:'fixture',kind:'fit'}]};
+            }}; }""")
+            summary.locator('[data-testid="xps-series-exceptions"]').first.fill('')
+            summary.locator('[data-testid="xps-series-recalculate"]').first.click()
+            page.wait_for_function("() => document.querySelector('[data-testid=\"xps-series-summary\"] [data-testid=\"xps-series-status\"]').textContent.includes('手动例外重算')",timeout=60000)
+            summary.locator('[data-testid="xps-series-write-recommended"]').click()
+            page.wait_for_function("() => /已写入|写入失败/.test(document.querySelector('[data-testid=\"xps-series-summary\"] [data-testid=\"xps-series-status\"]').textContent)",timeout=30000)
+            self.assertIn('已写入',summary.locator('[data-testid="xps-series-status"]').inner_text())
+            self.assertEqual(page.evaluate('App.doc.history.length'),history+1)
+            fitted=page.evaluate("() => App.doc.elements.filter(e=>e.chart && e.chart.fit)")
+            self.assertGreaterEqual(len(fitted),2)
+            self.assertTrue(any(e['chart']['fit']['spec']['fit_mode']=='global' for e in fitted))
+            self.assertTrue(all(not e['chart']['fit']['result'].get('uncertainty') for e in fitted))
+            for e in page.evaluate("() => App.doc.elements.filter(e=>e.chart)"):
+                self.assertEqual(e['chart']['data']['source_info']['elements']['confirmed'],['C','O','Au'])
+                self.assertIn('Au',e['chart']['data']['source_info']['elements']['added'])
+                if e['chart']['data']['source_info']['block_label'].replace(' ','').lower()=='n1s':
+                    self.assertNotIn('fit',e['chart'])
+                    self.assertFalse(any(name.startswith('Component: ') for name in e['chart']['data']['inline']['columns']))
+            for region in {e['chart']['data']['source_info']['block_label'] for e in fitted}:
+                self.assertEqual(len({e['chart']['fit']['spec']['template_id'] for e in fitted
+                    if e['chart']['data']['source_info']['block_label']==region}),1)
+            with page.expect_download() as download: summary.locator('[data-testid="xps-series-csv"]').click()
+            raw=Path(download.value.path()).read_bytes()
+            self.assertTrue(raw.startswith(b'\xef\xbb\xbf'))
+            rows=list(csv.DictReader(io.StringIO(raw.decode('utf-8-sig'))))
+            self.assertEqual(len(rows),sum(len(e['chart']['fit']['components']) for e in fitted))
+            for key in ['fit_mode','offset_exceptions','conflicts','charge_reference','charge_target_eV','charge_shift','source_sha256']:
+                self.assertIn(key,rows[0])
+            self.assertTrue(any(r['fit_mode']=='global' for r in rows))
+            self.assertEqual(len({r['import_batch_id'] for r in rows}),2)
+            self.assertTrue(all(r['charge_reference'] and r['charge_target_eV']=='284.8' for r in rows))
+            with page.expect_download() as download: summary.locator('[data-testid="xps-series-methods"]').click()
+            methods=Path(download.value.path()).read_text(encoding='utf-8')
+            self.assertIn('外来碳 C 1s',methods)
+            self.assertIn('offset_exceptions',methods)
+            self.assertIn('English methods',methods)
+            summary.locator('[data-testid="xps-series-figures"]').click()
+            page.wait_for_function('Boolean(globalThis.seriesFigureOptions)')
+            options=page.evaluate('globalThis.seriesFigureOptions')
+            self.assertEqual(set(options['chartIds']),{e['id'] for e in fitted})
+            self.assertEqual(options['residual'],False)
+            self.assertEqual(options['includeSurvey'],True)
+            page.locator('.ui-modal-overlay').last.get_by_role('button',name='关闭',exact=True).click()
+            page.locator('#btn-undo').click()
+            page.wait_for_function("expected => App.doc.elements.filter(e=>e.chart && e.chart.fit).length===expected",
+                arg=sum(bool(e['chart'].get('fit')) for e in before))
+            self.assertEqual(page.evaluate("() => App.doc.elements.filter(e=>e.chart)"),before)
+        finally: page.context.close()
+
+    def test_58_template_candidates_and_au_custom_charge_reference(self):
+        page=self.open_page(1440,1000)
+        try:
+            path=INSTRUMENT_FIXTURES/'vamas_4899130_3rd.vms'
+            if not path.is_file(): self.skipTest('缺少公开 VAMAS 样例')
+            self._open_instrument(page,path)
+            self._finish_instrument(page)
+            recommendations=page.evaluate(r"""async () => {
+              const x=Array.from({length:401},(_,i)=>280+i*.05);
+              const symmetric=x.map((v,i)=>20+150*Math.exp(-4*Math.log(2)*((v-284.8)/1.15)**2)+.12*Math.sin(i*2.33));
+              const asym=x.map((v,i)=>20+150*(1+(2*(v-284.5))**2)**(-(v<284.5?1.3:.5))+.12*Math.sin(i*2.33));
+              return [await PeakFitting.recommendTemplate('C 1s',['C'],{x,y:symmetric}),
+                await PeakFitting.recommendTemplate('C 1s',['C'],{x,y:asym})];
+            }""")
+            self.assertEqual(recommendations[0]['templateId'],'xps-c1s-merged-284p8')
+            # Asymmetric chemical-state identifiability is model dependent: require inspectable evidence.
+            for recommendation in recommendations:
+                self.assertEqual({c['id'] for c in recommendation['candidates']},
+                    {'xps-c1s-carbon-metal','xps-c1s-merged-284p8'})
+                self.assertTrue(all(isinstance(c['bic'],(int,float)) and c['k']>0 for c in recommendation['candidates']))
+                self.assertIn('BIC',recommendation['reason'])
+            chart_id=page.evaluate(r"""async () => {
+              const c=JSON.parse(JSON.stringify(App.doc.elements.find(e=>e.chart)));
+              c.id=FigDoc.uid('au-reference-test'); c.name='Au 4f'; delete c.parent_id;
+              const d=c.chart.data.inline, xi=d.columns.indexOf(c.chart.mapping.x), yi=d.columns.indexOf(c.chart.mapping.y);
+              d.rows=Array.from({length:321},(_,i)=>{
+                const x=78+i*.05, row=new Array(d.columns.length).fill(null); row[xi]=x;
+                row[yi]=10+150*Math.exp(-4*Math.log(2)*((x-85.2)/.9)**2)+112.5*Math.exp(-4*Math.log(2)*((x-88.87)/.9)**2)+.08*Math.sin(i*2.31);
+                return row;
+              });
+              c.chart.data.source_info.block_label='Au 4f';
+              c.chart.data.source_info.elements.confirmed=['C','Au'];
+              if(c.chart.data.source_info.value_fingerprint) c.chart.data.source_info.value_fingerprint.sha256=FigDiagram.hash(d);
+              await App.commit([{op:'add_element',element:c}],{label:'已知 +1.2 eV 的 Au 标准合成谱',source:'user'});
+              return c.id;
+            }""")
+            page.evaluate('id => { PeakFitting.open(id); }',chart_id)
+            page.locator('[data-testid="peak-fit-reference"]').select_option('au')
+            page.locator('[data-testid="peak-fit-apply-reference"]').click()
+            self.assertIn('-1.20',page.locator('[data-testid="peak-fit-charge-delta"]').inner_text())
+            with page.expect_response('**/api/fit/peaks') as response:
+                page.locator('[data-testid="peak-fit-auto"]').click()
+            self.assertTrue(response.value.json()['ok'])
+            page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR')",timeout=30000)
+            with page.expect_download() as download: page.locator('[data-testid="peak-fit-download-methods"]').click()
+            text=Path(download.value.path()).read_text(encoding='utf-8')
+            self.assertIn('Au 4f7/2',text)
+            self.assertIn('Δ=-1.2000',text)
+            self.assertIn('84.0000 eV',text)
+            page.locator('[data-testid="peak-fit-reference"]').select_option('custom')
+            page.locator('[data-testid="peak-fit-reference-region"]').select_option('Au 4f')
+            page.locator('[data-testid="peak-fit-reference-target"]').fill('83.5')
+            page.locator('[data-testid="peak-fit-apply-reference"]').click()
+            self.assertIn('-1.70',page.locator('[data-testid="peak-fit-charge-delta"]').inner_text())
+            with page.expect_response('**/api/fit/peaks') as response:
+                page.locator('[data-testid="peak-fit-auto"]').click()
+            self.assertTrue(response.value.json()['ok'])
+            page.wait_for_function("() => document.querySelector('.peak-fit-stats').textContent.includes('区域 SNR') && !document.querySelector('.peak-fit-status').textContent.includes('正在拟合')",timeout=30000)
+            with page.expect_download() as download: page.locator('[data-testid="peak-fit-download-methods"]').click()
+            text=Path(download.value.path()).read_text(encoding='utf-8')
+            self.assertIn('自定义 Au 4f',text)
+            self.assertIn('Δ=-1.7000',text)
+            self.assertIn('83.5000 eV',text)
+            page.get_by_role('button',name='确认并写入图表',exact=True).click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',state='detached')
+            saved=page.evaluate('id => App.doc.elements.find(e=>e.id===id).chart',chart_id)
+            self.assertEqual(saved['fit']['spec']['charge_correction']['reference_type'],'custom')
+            self.assertAlmostEqual(saved['data']['source_info']['instrument']['charge_correction']['shift'],-1.7)
+            # Replacing a saved correction must use the preserved raw axis, not add the new Δ twice.
+            page.evaluate('id => { PeakFitting.open(id); }',chart_id)
+            page.locator('[data-testid="peak-fit-reference"]').select_option('au')
+            page.locator('[data-testid="peak-fit-apply-reference"]').click()
+            with page.expect_response('**/api/fit/peaks') as response:
+                page.locator('[data-testid="peak-fit-auto"]').click()
+            self.assertTrue(response.value.json()['ok'])
+            page.wait_for_function("() => !document.querySelector('.peak-fit-status').textContent.includes('正在拟合')")
+            page.get_by_role('button',name='确认并写入图表',exact=True).click()
+            page.wait_for_selector('[data-testid="peak-fit-dialog"]',state='detached')
+            replaced=page.evaluate('id => App.doc.elements.find(e=>e.id===id).chart',chart_id)
+            data=replaced['data']['inline']
+            self.assertAlmostEqual(data['rows'][0][data['columns'].index(replaced['mapping']['x'])],76.8)
+            self.assertAlmostEqual(data['rows'][0][data['columns'].index('Original '+replaced['mapping']['x'])],78)
+            self.assertAlmostEqual(replaced['fit']['spec']['charge_correction']['shift'],-1.2)
+        finally: page.context.close()
 
 if __name__ == "__main__":
     unittest.main()
