@@ -26,6 +26,7 @@ const assert = require('assert'), fs = require('fs'), vm = require('vm');
 class Element {
   constructor(tag) { this.tagName = tag.toUpperCase(); this.nodeType = 1; this.children = []; this.attributes = {}; this.style = {}; this.listeners = {}; this.parentNode = null; this.value = ''; this.checked = false; this._text = ''; }
   appendChild(c) { this.children.push(c); c.parentNode = this; return c; }
+  prepend(c) { this.children.unshift(c); c.parentNode = this; }
   removeChild(c) { this.children.splice(this.children.indexOf(c),1); }
   get firstChild() { return this.children[0] || null; }
   set textContent(v) { this._text = String(v); this.children = []; }
