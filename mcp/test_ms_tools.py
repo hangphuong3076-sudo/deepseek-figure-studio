@@ -11,6 +11,59 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "py"))
 
 
 class MSToolTests(unittest.TestCase):
+    def spectrum_cache(self):
+        import numpy as np
+        from ms import store
+        sha = "e" * 64
+        rt = np.linspace(0, 4, 81)
+        masses = np.arange(40, 50) + .1
+        signal = 10 + 1000 * np.exp(-((rt - 2) / .12) ** 2)
+        store.capture({"source": {"sha256": sha}, "ms_scans": {
+            "rt_min": rt, "ms_level": np.ones(len(rt)), "polarity": np.ones(len(rt)),
+            "centroided": np.ones(len(rt)), "offsets": np.arange(len(rt) + 1) * len(masses),
+            "mz": np.tile(masses, len(rt)),
+            "intensity": (signal[:, None] * np.arange(1, 11)).ravel()}}, self.temp.name)
+        return sha
+
+    def test_current_spectrum_summary_retries_preserving_auto_and_explicit_bins(self):
+        sha = self.spectrum_cache()
+        doc = self.mcp.call("figure_create", {"width_mm": 160, "height_mm": 130})["doc"]
+        for preparation in ({"query_mode": "auto"}, {"query_mode": "exact"},
+                            {"query_mode": "auto", "spectrum_bin_da": .3},
+                            {"query_mode": "exact", "spectrum_bin_da": 1}):
+            with self.subTest(preparation=preparation):
+                body = {"sha256": sha, "rt_min": 2, "confirmed": True,
+                        "parameters": {**preparation, "max_points": 4}}
+                source = self.mcp.call("figure_ms_analyze", {"route": "gcms/spectrum", "body": body})["result"]
+                self.assertGreater(source["omitted_points"], 0)
+                self.assertIn("query_mode_evidence", source["summary"]["parameters"])
+                full = self.mcp.call("figure_ms_analyze", {"route": "gcms/spectrum", "body": {
+                    **body, "parameters": {**preparation, "max_points": 10000}}})["result"]
+                built = self.mcp.call("figure_ms_figure", {"doc": doc, "template_id": "tpl-ms-stick", "result": source})
+                chart = built["doc"]["elements"][0]["chart"]
+                self.assertEqual(chart["data"]["inline"]["rows"], full["query_peaks"])
+                replay = chart["data"]["source_info"]["ms_summary"]["source_summary"]["parameters"]
+                for key in ("query_mode", "query_mode_resolved", "spectrum_bin_da", "spectrum_bin_source", "noise_threshold"):
+                    self.assertEqual(replay[key], full["summary"]["parameters"][key], key)
+
+    def test_link_and_nested_source_warnings_are_returned_once(self):
+        sha = self.spectrum_cache()
+        linked = self.mcp.call("figure_ms_analyze", {"route": "link/gcms-library", "body": {
+            "sha256": sha, "rt_min": 2, "confirmed": True,
+            "library": {"text": "Name: DEMO candidate\nNum Peaks: 2\n40 10; 49 100\n"}}})["result"]
+        self.assertNotIn("warnings", linked)
+        expected = linked["summary"]["warnings"]
+        self.assertTrue(expected)
+        doc = self.mcp.call("figure_create", {"width_mm": 160, "height_mm": 130})["doc"]
+        built = self.mcp.call("figure_ms_figure", {"doc": doc, "template_id": "tpl-ms-stick", "result": linked})
+        self.assertEqual(built["warnings"], list(dict.fromkeys(expected)))
+        trace = {"run_label": "A", "warnings": [expected[0]],
+                 "summary": {"warnings": ["Nested trace warning", expected[0]]},
+                 "chart": {"columns": ["rt_min", "raw"], "rows": [[0, 1], [1, 2]]}}
+        built = self.mcp.call("figure_ms_figure", {"doc": doc, "template_id": "tpl-gcms-tic-overlay",
+            "result": {"warnings": [expected[0]], "traces": [trace, {**trace, "run_label": "B"}]}})
+        self.assertEqual(built["warnings"], [expected[0], "Nested trace warning"])
+
     def test_stick_accepts_pinned_labels_on_both_sides_and_validates_them(self):
         doc = self.mcp.call("figure_create", {"width_mm": 89, "height_mm": 170})["doc"]
         args = {"doc": doc, "template_id": "tpl-ms-stick", "result": {"query_peaks": [[39, 10], [40, 11], [94, 100], [300, .01]]},

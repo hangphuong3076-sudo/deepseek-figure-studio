@@ -8,6 +8,10 @@
 
 结果或显式表格带 `decimated:true` / `omitted_points>0` 时默认拒绝投稿建图。若分析 summary 保留原 SHA-256 和提取参数，工具先以原参数、`max_points:10000` 重请求完整色谱或质谱，再检查是否仍截断；失败时不给部分成功图，并提示具体重请求方式。联动谱库匹配若用了截断查询，必须重新运行 `link/gcms-library` 并重新匹配，不能沿用原分数。只有显式 `parameters.allow_preview:true` 才允许原预览，warnings 和导出图注均标明 PREVIEW / 预览。超过接口 10000 点上限时仍拒绝完整图，不能把较大预览称作全分辨率。
 
+重取请求仅使用 GC-MS 模板接受的输入参数和路由接受的 SHA/提取位置；`query_mode_resolved`、`query_mode_evidence`、`spectrum_bin_source`、`noise_threshold` 等输出证据不回放。`spectrum_bin_source:"query_mode"` 时省略已解析的 `spectrum_bin_da`，继续由原始 query_mode 决定分箱；显式分箱则保留。返回 warnings 汇总并去重原结果、嵌套 spectrum/match/library、各 trace 和 summary.steps 的警告，同时保留重取产生的新警告。
+
+TIC 叠放在绘制时保持所选色盲友好色板的色相和顺序，将白底对比度不足的颜色等比例调暗，直到每条线及其对应运行标签达到至少 4.5:1；这是本工具的经验印刷显示策略，不是期刊合规保证。线与标签使用同一个调整后的颜色，包括已保存图表；不改色板注册表、杆谱、组成或非 MS 图表，也不改变强度或运行顺序。
+
 | 模板 | result 形状 | 参数与显示约定 |
 | --- | --- | --- |
 | TIC 叠放 | `{traces:[{run_label,chart:{columns:["rt_min","raw",...],rows:[...]}}]}`；单个 chromatogram 结果也可用 | `offset_fraction=0.35`；偏移 = 运行序号 × 所有输入曲线最大强度 × 比例，写入图注。运行名沿共同右边界标在各自基线上。`peak_labels:[{x,label,run_label?}]` 指定候选标注；不传 run_label 时绑定第一条曲线。密集峰用 `numbered_labels:true` 生成编号和图下注释表，保留重复 RT/候选。 |

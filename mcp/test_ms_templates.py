@@ -25,6 +25,25 @@ def assert_label_boxes(case, svg, width, height, selector=".//text[@data-ms-peak
 
 
 class MSTemplateTests(unittest.TestCase):
+    def test_seven_trace_colors_contrast_on_white_and_match_labels(self):
+        rows = [[x, y, "Run %d" % i] for i in range(7) for x, y in ((1, 2), (2, 8), (3, 1))]
+        data = {"columns": ["rt", "I", "run"], "rows": rows}
+        for palette in ("okabe-ito", "tol-muted", "tol-bright"):
+            r = render("tpl-gcms-tic-overlay", data, "s.paletteId=%s;" % json.dumps(palette), height=150)
+            root = ET.fromstring(r["svg"])
+            lines = root.findall(".//polyline")
+            labels = root.findall(".//text[@data-ms-trace-label='true']")
+            self.assertEqual(len(lines), 7)
+            colors = [line.get("stroke") for line in lines]
+            self.assertEqual(colors, [label.get("fill") for label in labels])
+            self.assertEqual(len(set(colors)), 7)
+            for color in colors:
+                rgb = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+                linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb]
+                luminance = sum(v * w for v, w in zip(linear, (.2126, .7152, .0722)))
+                self.assertGreaterEqual(1.05 / (luminance + .05), 4.5, color)
+            self.assertEqual(r["spec"]["data"]["inline"]["rows"], rows)
+
     def test_spectrum_auto_range_uses_both_sides_and_preserves_weak_points_and_pins(self):
         data = {"columns": ["mz", "I"], "rows": [
             [0, 0], [39, 20000], [40, 21000], [94, 100000], [399, .01],

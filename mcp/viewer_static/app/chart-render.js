@@ -693,6 +693,18 @@
     return c.finish('ms-composition');
   }
 
+  function msTraceColor(color) {
+    // Empirical print policy: preserve palette hue/order, darken for white paper.
+    var rgb=color.slice(1).match(/../g).map(function(v){return parseInt(v,16);});
+    function luminance() {
+      return rgb.reduce(function(sum,v,i){
+        v/=255;return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4));
+      },0);
+    }
+    while(1.05/(luminance()+.05)<4.5) rgb=rgb.map(function(v){return Math.floor(v*.95);});
+    return '#'+rgb.map(function(v){return ('0'+v.toString(16)).slice(-2);}).join('').toUpperCase();
+  }
+
   function renderMS(spec, opts) {
     opts = opts || {};
     var table=spec.data && spec.data.inline, map=spec.mapping||{}, ch=spec.characterization;
@@ -700,6 +712,7 @@
     var xi=table.columns.indexOf(map.x), yi=table.columns.indexOf(map.y), gi=table.columns.indexOf(map.group);
     if (xi<0 || yi<0) fail('MS 图表 x/y 映射列不存在');
     var c=msContext(spec,opts), m=c.meta, fs=c.fs, u=c.u, stick=ch.technique==='MS stick', groups=[], max=0;
+    if(!stick) c.colors=c.colors.map(msTraceColor);
     table.rows.forEach(function(row) {
       var x=row[xi], y=row[yi], label=gi<0?map.y:String(row[gi]);
       if (typeof x!=='number' || !isFinite(x) || typeof y!=='number' || !isFinite(y)) fail('MS x/y 必须是有限数值');
