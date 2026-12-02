@@ -1,10 +1,13 @@
 import os
+import sys
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from test_schematic_mcp import MCP
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "py"))
 
 
 class MSToolTests(unittest.TestCase):

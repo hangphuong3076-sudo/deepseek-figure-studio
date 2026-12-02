@@ -76,6 +76,102 @@
                   "type": "object"
                 },
                 "description": "可选 TIC 标注 [{x,label}]"
+              },
+              "title": {
+                "type": "string"
+              },
+              "x_label": {
+                "type": "string"
+              },
+              "y_label": {
+                "type": "string"
+              },
+              "journal_id": {
+                "type": "string"
+              },
+              "run_label": {
+                "type": "string"
+              },
+              "background_window": {
+                "type": "string"
+              },
+              "query_name": {
+                "type": "string"
+              },
+              "library_name": {
+                "type": "string"
+              },
+              "library_record_id": {
+                "type": "string"
+              },
+              "score_scale": {
+                "type": "string"
+              },
+              "allow_preview": {
+                "type": "boolean",
+                "description": "显式允许降采样/截断预览；默认拒绝或按原 SHA 重取完整数据；图注标明 PREVIEW"
+              },
+              "numbered_labels": {
+                "type": "boolean"
+              },
+              "nominal_mass": {
+                "type": "boolean"
+              },
+              "horizontal": {
+                "type": "boolean"
+              },
+              "language": {
+                "type": "string",
+                "enum": [
+                  "en",
+                  "zh"
+                ],
+                "default": "en"
+              },
+              "label_map": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "figure_notes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "x_range": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "normalization_note": {
+                "type": [
+                  "string",
+                  "boolean"
+                ]
+              },
+              "library_score": {
+                "type": "number"
+              },
+              "rt_min": {
+                "type": "number",
+                "minimum": 0
+              },
+              "merge_below_pct": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "value_label_min_pct": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100
               }
             },
             "additionalProperties": false
