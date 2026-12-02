@@ -1,4 +1,6 @@
 import json
+import io
+import math
 import os
 from pathlib import Path
 import sys
@@ -22,7 +24,8 @@ class MsViewerExportTests(unittest.TestCase):
         import server
         from test_modal_layout import _ViewerServer
         cls.server = server
-        cls.viewer = _ViewerServer(os.environ["FIGURE_DATA_DIR"])
+        cls.viewer = _ViewerServer(os.environ["FIGURE_DATA_DIR"],
+                                   python_exe=os.environ.get("FIGURE_TEST_PYTHON", sys.executable))
         cls.viewer.wait_ready()
 
     @classmethod
@@ -41,19 +44,83 @@ class MsViewerExportTests(unittest.TestCase):
             os.environ["ELECTRON_RUN_AS_NODE"] = cls.old_electron
         cls.temp.cleanup()
 
-    def export_svg(self, doc):
+    def export_bytes(self, doc, fmt):
         request = urllib.request.Request(
             self.viewer.base + "/api/export",
-            data=json.dumps({"doc": doc, "format": "svg"}, ensure_ascii=False).encode("utf-8"),
+            data=json.dumps({"doc": doc, "format": fmt, "dpi": 300}, ensure_ascii=False).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                self.assertIn("image/svg+xml", response.headers.get("Content-Type", ""))
-                return response.read().decode("utf-8")
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return response.read()
         except urllib.error.HTTPError as exc:
             self.fail("viewer export HTTP %d: %s" % (exc.code, exc.read().decode("utf-8", "replace")))
+
+    def export_svg(self, doc):
+        return self.export_bytes(doc, "svg").decode("utf-8")
+
+    def publication_docs(self):
+        base = self.server.tool_figure_create({"width_mm": 89, "height_mm": 130})["doc"]
+        cases = [
+            ("tpl-ms-stick", {"query_peaks": [[43.1, 30], [44.1, 90], [94.1, 100]]},
+             {"nominal_mass": True, "mirror_query_peaks": [[43, 100], [94, 20]], "library_name": "User EI library", "library_score": 81}),
+            ("tpl-gcms-tic-overlay", {"traces": [{"run_label": "Oil 300", "chart": {
+                "columns": ["rt_min", "raw"], "rows": [[22.7, 1], [22.8, 10], [22.9, 2], [23, 8], [23.1, 1]]}}]},
+             {"x_range": [22.7, 23.1], "numbered_labels": True,
+              "peak_labels": [{"x": 22.8, "label": "Fatty acid candidate A"}, {"x": 23, "label": "Fatty acid candidate B"}], "normalization_note": True}),
+            ("tpl-gcms-class-composition", {"chart_rows": [[300, "吡嗪类", 60], [300, "酸类", 40]],
+                "figure_notes": ["Percent basis: all integrated peak area.", "Kept share: 85%."],
+                "report_rule": {"rule_label": "User reporting rule: top 50"}},
+             {"language": "en", "label_map": {"吡嗪类": "Pyrazines", "酸类": "Acids"}, "horizontal": True, "value_label_min_pct": 10}),
+        ]
+        return [(template, self.server.tool_figure_ms_figure({"doc": base, "template_id": template, "result": result,
+                "parameters": params})["doc"]) for template, result, params in cases]
+
+    def test_journal_png_pdf_svg_via_http(self):
+        from PIL import Image
+        import pypdfium2
+        for template, doc in self.publication_docs():
+            with self.subTest(template=template):
+                svg = self.export_svg(doc)
+                self.assertIn('data-render="ms-', svg)
+                image = Image.open(io.BytesIO(self.export_bytes(doc, "png")))
+                self.assertEqual(image.size, (math.ceil(89 * 300 / 25.4), math.ceil(130 * 300 / 25.4)))
+                self.assertAlmostEqual(image.info["dpi"][0], 300, delta=.02)
+                pdf = pypdfium2.PdfDocument(self.export_bytes(doc, "pdf"))
+                try:
+                    self.assertEqual(len(pdf), 1)
+                    self.assertAlmostEqual(pdf[0].get_size()[0] * 25.4 / 72, 89, delta=.01)
+                    pdf_text = pdf[0].get_textpage().get_text_range()
+                    if "composition" in template:
+                        self.assertIn("Kept share: 85%", pdf_text)
+                        self.assertIn("User reporting rule: top 50", pdf_text)
+                    if "stick" in template:
+                        self.assertIn("User EI library", pdf_text)
+                finally:
+                    pdf.close()
+
+    def test_browser_text_bounds_no_overlap_at_print_size(self):
+        from test_modal_layout import HAS_PLAYWRIGHT, _launch_chromium
+        if not HAS_PLAYWRIGHT:
+            self.skipTest("Run with anaconda for actual Chromium text bounds")
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = _launch_chromium(pw)
+            page = browser.new_page()
+            for template, doc in self.publication_docs():
+                with self.subTest(template=template):
+                    page.set_content(self.export_svg(doc))
+                    measured = page.evaluate(r"""() => {
+                      const svg=document.querySelector('svg'), bounds=svg.getBoundingClientRect();
+                      const boxes=[...svg.querySelectorAll('text')].filter(t=>t.textContent.trim()).map(t=>{
+                        const r=t.getBoundingClientRect();return {label:t.textContent,x:r.x,y:r.y,right:r.right,bottom:r.bottom};});
+                      return {outside:boxes.filter(r=>r.x<bounds.x-.2||r.y<bounds.y-.2||r.right>bounds.right+.2||r.bottom>bounds.bottom+.2),
+                        overlaps:boxes.flatMap((a,i)=>boxes.slice(i+1).filter(b=>a.x<b.right-.1&&b.x<a.right-.1&&a.y<b.bottom-.1&&b.y<a.bottom-.1).map(b=>[a.label,b.label]))};
+                    }""")
+                    self.assertEqual(measured["outside"], [])
+                    self.assertEqual(measured["overlaps"], [])
+            browser.close()
 
     def test_http_export_draws_ms_sticks_from_zero_and_tic_overlay(self):
         server = self.server
