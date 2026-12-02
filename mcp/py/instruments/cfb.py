@@ -68,8 +68,10 @@ class CompoundFile:
             raise ValueError("CFB FAT 未覆盖全部文件扇区")
         if any(self.fat[i] != FAT for i in fat_ids) or any(self.fat[i] != DIF for i in seen):
             raise ValueError("CFB FAT/DIFAT 扇区标记无效")
+        regular_owned = set(fat_ids) | seen
 
         directory_ids = self._chain(directory, self.fat, self.sector_count, "目录")
+        self._claim(directory_ids, regular_owned, "目录")
         if major == 4 and len(directory_ids) != ndir:
             raise ValueError("CFB 目录扇区计数不一致")
         directory_raw = b"".join(self._sector(i) for i in directory_ids)
@@ -121,9 +123,21 @@ class CompoundFile:
                 self._streams[path] = self.entries[index]
 
         mini_ids = self._chain(mini_start, self.fat, self.sector_count, "miniFAT", nmini)
+        self._claim(mini_ids, regular_owned, "miniFAT")
         self.minifat = _uints(b"".join(self._sector(i) for i in mini_ids))
         root = self.entries[0]
-        self._mini_stream = self._normal_stream(root[5], root[6], "根 mini-stream")
+        root_ids = self._stream_chain(root[5], root[6], "根 mini-stream", mini=False)
+        self._claim(root_ids, regular_owned, "根 mini-stream")
+        self._mini_stream = b"".join(self._sector(i) for i in root_ids)[:root[6]]
+        mini_owned = set()
+        self._stream_ids = {}
+        for path, entry in self._streams.items():
+            start, size = entry[5:7]
+            mini = size < 4096
+            ids = self._stream_chain(start, size, path, mini)
+            # The root owns regular sectors; child mini-streams own separate 64-byte units.
+            self._claim(ids, mini_owned if mini else regular_owned, path)
+            self._stream_ids[path] = ids
 
     def _sector(self, index):
         if not 0 <= index < self.sector_count:
@@ -149,11 +163,20 @@ class CompoundFile:
             raise ValueError("CFB %s 链被截断，长度与声明大小不一致" % label)
         return result
 
-    def _normal_stream(self, start, size, label):
-        ids = self._chain(start, self.fat, self.sector_count, label)
-        if len(ids) * self.sector_size < size:
+    @staticmethod
+    def _claim(ids, owned, label):
+        for index in ids:
+            if index in owned:
+                raise ValueError("CFB %s 链存在扇区交叉链接，多个分配链占用同一扇区" % label)
+            owned.add(index)
+
+    def _stream_chain(self, start, size, label, mini):
+        table, limit, unit = (self.minifat, len(self._mini_stream) // 64, 64) if mini else (
+            self.fat, self.sector_count, self.sector_size)
+        ids = self._chain(start, table, limit, label)
+        if len(ids) * unit < size:
             raise ValueError("CFB %s 流被截断，链容量小于声明大小" % label)
-        return b"".join(self._sector(i) for i in ids)[:size]
+        return ids
 
     def list_streams(self):
         return sorted(self._streams)
@@ -162,10 +185,8 @@ class CompoundFile:
         entry = self._streams.get(path)
         if entry is None:
             raise ValueError("CFB 找不到数据流：%s" % path)
-        start, size = entry[5:7]
+        size = entry[6]
+        ids = self._stream_ids[path]
         if size >= 4096:
-            return self._normal_stream(start, size, path)
-        ids = self._chain(start, self.minifat, len(self._mini_stream) // 64, path)
-        if len(ids) * 64 < size:
-            raise ValueError("CFB %s mini-stream 流被截断，链容量小于声明大小" % path)
+            return b"".join(self._sector(i) for i in ids)[:size]
         return b"".join(self._mini_stream[i * 64:(i + 1) * 64] for i in ids)[:size]

@@ -7,14 +7,20 @@ import hashlib
 import io
 import math
 from pathlib import Path, PureWindowsPath
+import posixpath
 import re
 from time import perf_counter
 import unicodedata
+from xml.etree import ElementTree as ET
+from zipfile import ZipFile
 
 from . import chem
 
 
 MAX_BYTES = 50 * 1024 * 1024
+MAX_WORKSHEET_BYTES = 50 * 1024 * 1024
+MAX_WORKSHEET_CELLS = 2_000_000  # Bounding rectangle, including empty row/column gaps.
+MAX_DUPLICATE_DETAILS = 100
 SOURCE_LABEL = "GCMSsolution NIST 检索结果（用户导出）"
 AREA_NOTE = "峰面积百分比不等于质量百分比或浓度；未使用响应因子"
 MW_TOLERANCE = 1.0  # 经验默认值：兼容整数名义质量/平均分子量，非鉴定阈值。
@@ -107,13 +113,16 @@ def _formula_warning(peak):
 
 def _possible_duplicates(peaks):
     ordered = sorted(peaks, key=lambda peak: (peak["rt_min"], peak["row"]))
-    pairs = []
+    pairs, total, right = [], 0, 0
     for i, first in enumerate(ordered):
-        for j in range(i + 1, len(ordered)):
+        right = max(right, i + 1)
+        while (right < len(ordered) and ordered[right]["rt_min"] - first["rt_min"]
+               <= DUPLICATE_RT_TOLERANCE_MIN + 1e-12):
+            right += 1
+        total += right - i - 1
+        # Count the whole window without enumerating its quadratic number of pairs.
+        for j in range(i + 1, min(right, i + 1 + MAX_DUPLICATE_DETAILS - len(pairs))):
             second = ordered[j]
-            delta = second["rt_min"] - first["rt_min"]
-            if delta > DUPLICATE_RT_TOLERANCE_MIN + 1e-12:
-                break
             a, b = sorted((first, second), key=lambda peak: peak["row"])
             pair = {
                 "row_a": a["row"], "row_b": b["row"],
@@ -124,7 +133,7 @@ def _possible_duplicates(peaks):
                 "name_a": a["name"], "name_b": b["name"],
             }
             pairs.append(pair)
-    return sorted(pairs, key=lambda pair: (pair["row_a"], pair["row_b"]))
+    return sorted(pairs, key=lambda pair: (pair["row_a"], pair["row_b"])), total
 
 
 def _sheet(sheet, rows):
@@ -218,17 +227,21 @@ def _sheet(sheet, rows):
         warnings.append("相似度为谱库匹配分数（%s），不代表鉴定概率；原值保留，未换算" % (scale or "尺度未知"))
     for peak in peaks:
         peak["area_pct_computed"] = peak["area"] / total_area * 100 if total_area > 0 and peak["area"] is not None else None
-    possible_duplicates = _possible_duplicates(peaks)
+    possible_duplicates, duplicate_total = _possible_duplicates(peaks)
     for pair in possible_duplicates:
         def show_pct(reported, computed):
             if reported is not None:
                 return "%g%%（报告）" % reported
             return "%g%%（计算）" % computed if computed is not None else "未提供"
         warnings.append(
-            "可能重复/重叠积分：第 %d 行（RT %.3f min，area=%g，area_pct=%s）与第 %d 行（RT %.3f min，area=%g，area_pct=%s）；"
+            "可能重复/重叠积分：第 %d 行（RT %.3f min，area=%s，area_pct=%s）与第 %d 行（RT %.3f min，area=%s，area_pct=%s）；"
             "经验默认值 RT 容差≤0.002 min，均保留；top-N 可能将拆分峰重复计数" %
-            (pair["row_a"], pair["rt_min_a"], pair["area_a"], show_pct(pair["area_pct_a"], pair["area_pct_computed_a"]),
-             pair["row_b"], pair["rt_min_b"], pair["area_b"], show_pct(pair["area_pct_b"], pair["area_pct_computed_b"])))
+            (pair["row_a"], pair["rt_min_a"], "%g" % pair["area_a"] if pair["area_a"] is not None else "未提供", show_pct(pair["area_pct_a"], pair["area_pct_computed_a"]),
+             pair["row_b"], pair["rt_min_b"], "%g" % pair["area_b"] if pair["area_b"] is not None else "未提供", show_pct(pair["area_pct_b"], pair["area_pct_computed_b"])))
+    omitted = duplicate_total - len(possible_duplicates)
+    if omitted:
+        warnings.append("可能重复/重叠积分共 %d 对，仅展示 %d 对明细，省略 %d 对；全部 %d 个峰行均保留，未自动去重" %
+                        (duplicate_total, len(possible_duplicates), omitted, len(peaks)))
     if not peaks:
         return None, "检测到保留时间表头，但没有有效峰行"
     if column:
@@ -236,7 +249,10 @@ def _sheet(sheet, rows):
     return {"sheet": sheet, "run_label": sheet, "columns": columns, "peaks": peaks,
             "similarity_column": column, "similarity_scale": scale if column else None,
             "similarity_scale_ambiguous": ambiguous if column else False,
-            "warnings": warnings, "possible_duplicates": possible_duplicates}, None
+            "warnings": warnings, "possible_duplicates": possible_duplicates,
+            "duplicate_diagnostics": {"total_pairs": duplicate_total, "detailed_pairs": len(possible_duplicates),
+                                      "omitted_pairs": omitted, "truncated": bool(omitted),
+                                      "detail_limit": MAX_DUPLICATE_DETAILS}}, None
 
 
 def _text_rows(raw):
@@ -254,12 +270,133 @@ def _text_rows(raw):
     if any(re.match(r"^\s*\[[^\]]+\]\s*$", line) for line in text.splitlines()):
         raise ValueError("暂不支持带 [MC Peak Table]/[Peak Table] 等分节的 GCMSsolution ASCII 文件（布局未验证）；请导出普通分隔表或 Excel")
     # Prefer a header line: preamble comments must not determine the delimiter.
-    for line in text.splitlines():
+    for line_number, line in enumerate(text.splitlines(), 1):
         for delimiter in ("\t", ",", ";"):
-            cells = next(csv.reader([line], delimiter=delimiter))
+            try:
+                cells = next(csv.reader([line], delimiter=delimiter))
+            except csv.Error as exc:
+                raise ValueError("峰表 CSV 第 %d 行格式错误：字段过长或引号格式无效" % line_number) from exc
             if len(cells) > 1 and any(_rt_header(v) for v in cells):
-                return csv.reader(io.StringIO(text), delimiter=delimiter)
+                return _strict_csv_rows(text, delimiter)
     raise ValueError("文本中未找到可识别表头；仅支持制表符、逗号或分号分隔峰表")
+
+
+def _strict_csv_rows(text, delimiter):
+    reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
+    while True:
+        start_line = reader.line_num + 1
+        try:
+            yield next(reader)
+        except StopIteration:
+            return
+        except csv.Error as exc:
+            raise ValueError("峰表 CSV 第 %d 行格式错误（记录起始于第 %d 行）：引号未闭合、闭合引号后有非法字符或字段过长" %
+                             (max(reader.line_num, start_line), start_line)) from exc
+
+
+def _check_sheet_bounds(sheet, rows, columns):
+    if not (0 <= rows <= 1_048_576 and 0 <= columns <= 16_384):
+        raise ValueError("工作表 %s 行列范围无效：%d 行 × %d 列，超出 Excel 上限" % (sheet, rows, columns))
+    if rows * columns > MAX_WORKSHEET_CELLS:
+        raise ValueError("工作表 %s 行×列工作量超限：%d × %d > %d（含空行空列）；请缩小工作表范围后导入" %
+                         (sheet, rows, columns, MAX_WORKSHEET_CELLS))
+
+
+def _check_worksheet_xml(archive, target, sheet):
+    from openpyxl.utils.cell import coordinate_to_tuple, range_boundaries
+    if archive.getinfo(target).file_size > MAX_WORKSHEET_BYTES:
+        raise ValueError("工作表 %s 解压后大小超过 50 MiB；请拆分工作表后导入" % sheet)
+    rows = columns = current_row = current_column = 0
+    declared = None
+    has_sheet_data = False
+    stack = []
+    with archive.open(target) as source:
+        for event, element in ET.iterparse(source, events=("start", "end")):
+            tag = element.tag.rsplit("}", 1)[-1]
+            if event == "start":
+                if not stack and element.tag != "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}worksheet":
+                    raise ValueError("工作表 %s XML 根节点无效，文件结构损坏" % sheet)
+                stack.append(element)
+                if tag == "sheetData":
+                    has_sheet_data = True
+                elif tag == "dimension":
+                    try:
+                        left, top, columns, rows = range_boundaries(element.attrib["ref"])
+                        if left is None or top is None or left < 1 or top < 1 or left > columns or top > rows:
+                            raise ValueError
+                    except (KeyError, TypeError, ValueError) as exc:
+                        raise ValueError("工作表 %s 声明范围无效" % sheet) from exc
+                    declared = rows, columns
+                elif tag == "row":
+                    try:
+                        current_row = int(element.get("r", current_row + 1))
+                    except ValueError as exc:
+                        raise ValueError("工作表 %s 行号无效" % sheet) from exc
+                    current_column = 0
+                    if current_row < 1:
+                        raise ValueError("工作表 %s 行号无效" % sheet)
+                    rows = max(rows, current_row)
+                elif tag == "c":
+                    ref = element.get("r")
+                    try:
+                        cell_row, current_column = coordinate_to_tuple(ref) if ref else (current_row, current_column + 1)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError("工作表 %s 单元格坐标无效" % sheet) from exc
+                    if cell_row != current_row or cell_row < 1 or current_column < 1:
+                        raise ValueError("工作表 %s 单元格坐标与行号不一致" % sheet)
+                    rows, columns = max(rows, cell_row), max(columns, current_column)
+                _check_sheet_bounds(sheet, rows, columns)
+            else:
+                stack.pop()
+                element.clear()
+                if stack:
+                    stack[-1].remove(element)
+    if not has_sheet_data:
+        raise ValueError("工作表 %s 缺少 sheetData 数据节点，文件结构损坏" % sheet)
+    if declared and (rows > declared[0] or columns > declared[1]):
+        raise ValueError("工作表 %s 声明范围未覆盖实际单元格，文件结构损坏" % sheet)
+
+
+def _check_xlsx(raw):
+    # openpyxl silently omits declared sheets whose relationship/payload is missing.
+    with ZipFile(io.BytesIO(raw)) as archive:
+        payloads = set(archive.namelist())
+        types = ET.fromstring(archive.read("[Content_Types].xml"))
+        workbook_types = {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.%s.main+xml" % kind
+            for kind in ("sheet", "template")}
+        workbook_types.update("application/vnd.ms-excel.%s.macroEnabled.main+xml" % kind
+                              for kind in ("sheet", "template"))
+        parts = [e.get("PartName", "").lstrip("/") for e in types if e.get("ContentType") in workbook_types]
+        if len(parts) != 1:
+            raise ValueError("Excel 文件工作簿声明缺失或重复，文件结构损坏")
+        workbook = parts[0]
+        folder, name = posixpath.split(workbook)
+        declarations = ET.fromstring(archive.read(workbook))
+        sheets = declarations.findall("{*}sheets/{*}sheet")
+        if declarations.tag != "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}workbook" or not sheets:
+            raise ValueError("Excel 工作簿缺少有效工作表声明，文件结构损坏")
+        relationships = ET.fromstring(archive.read(posixpath.join(folder, "_rels", name + ".rels")))
+        rels = {e.get("Id"): e for e in relationships}
+        if len(rels) != len(relationships):
+            raise ValueError("Excel 工作簿关系声明重复，文件结构损坏")
+        seen = set()
+        for sheet in sheets:
+            label = sheet.get("name", "未命名")
+            rid = sheet.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")
+            rel = rels.get(rid)
+            if rel is None or rel.get("TargetMode") == "External" or not rel.get("Target"):
+                raise ValueError("工作表 %s 关系或数据文件缺失，文件结构损坏" % label)
+            kind = rel.get("Type", "").rsplit("/", 1)[-1]
+            if kind not in ("worksheet", "chartsheet"):
+                raise ValueError("工作表 %s 关系类型无效，文件结构损坏" % label)
+            target = posixpath.normpath(posixpath.join(folder, rel.get("Target")))
+            target = target.lstrip("/")
+            if target in seen or target not in payloads:
+                raise ValueError("工作表 %s 数据文件缺失或被重复引用，文件结构损坏" % label)
+            seen.add(target)
+            if rel.get("Type", "").endswith("/worksheet"):
+                _check_worksheet_xml(archive, target, label)
 
 
 def import_table(raw, file_name):
@@ -280,9 +417,11 @@ def import_table(raw, file_name):
     try:
         if suffix == ".xlsx":
             import openpyxl
+            _check_xlsx(raw)
             wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
             try:
                 for ws in wb:
+                    _check_sheet_bounds(ws.title, ws.max_row or 0, ws.max_column or 0)
                     consume(ws.title, ws.iter_rows(values_only=True))
             finally:
                 wb.close()
@@ -291,11 +430,15 @@ def import_table(raw, file_name):
             wb = xlrd.open_workbook(file_contents=raw, on_demand=True)
             try:
                 for ws in wb.sheets():
+                    _check_sheet_bounds(ws.name, ws.nrows, ws.ncols)
                     consume(ws.name, (ws.row_values(i) for i in range(ws.nrows)))
             finally:
                 wb.release_resources()
         elif suffix in (".csv", ".txt"):
-            consume(Path(file_name).stem, _text_rows(raw))
+            rows = _text_rows(raw)
+            consume(Path(file_name).stem, rows)
+            for _ in rows:  # Validate even trailing records after a legitimately skipped table.
+                pass
         else:
             raise ValueError("峰表仅支持 .xlsx/.xls/.csv/.txt")
     except ImportError as exc:
@@ -315,7 +458,9 @@ def import_table(raw, file_name):
                         "defaults_basis": "经验默认值：分子式/MW 检查容差 1 Da、重复 RT 提示容差 0.002 min，均只提示，不修正原文",
                         "counts": {"runs": len(runs), "peaks": sum(len(r["peaks"]) for r in runs),
                                    "skipped_sheets": len(skipped), "run_warnings": sum(len(r["warnings"]) for r in runs),
-                                   "possible_duplicate_pairs": sum(len(r.get("possible_duplicates", [])) for r in runs)},
+                                   "possible_duplicate_pairs": sum(r["duplicate_diagnostics"]["total_pairs"] for r in runs),
+                                   "possible_duplicate_pairs_detailed": sum(len(r["possible_duplicates"]) for r in runs),
+                                   "possible_duplicate_pairs_omitted": sum(r["duplicate_diagnostics"]["omitted_pairs"] for r in runs)},
                         "warnings": warnings, "timings": {"total_s": perf_counter() - started}}}
 
 
