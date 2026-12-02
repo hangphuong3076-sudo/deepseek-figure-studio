@@ -31,7 +31,7 @@ DIRS = [
 ]
 # 目录内排除规则
 EXCLUDE_DIRS = {"__pycache__", "projects", "node_modules", ".venv", ".git",
-                "dist", ".pytest_cache"}
+                "dist", ".pytest_cache", "fixtures", "示例数据", ".archify"}
 EXCLUDE_NAMES = {"index.js.orig-backup"}
 EXCLUDE_SUFFIXES = {".pyc", ".pyo", ".log", ".tmp", ".bak"}
 
