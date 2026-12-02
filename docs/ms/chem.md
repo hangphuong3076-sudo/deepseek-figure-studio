@@ -190,7 +190,7 @@ for the exact supported format subset.
 ```python
 match(query_peaks, library, top=5, mode="identity",
       ri=None, ri_tol=None, ion_tol_da=0.5,
-      prefilter_k=200, exhaustive=False, group_duplicates=True)
+      prefilter_k=200, exhaustive=False, group_duplicates=True, approximate=False)
 match_many(queries, library, **parameters)
 ```
 
@@ -220,14 +220,24 @@ otherwise `"supported by RI"` if RI within tolerance, else `"tentative"`.
 `status_label` supplies Chinese display text. Status thresholds and gap<.05
 ambiguity cutoff are **empirical**; no status is “identified”.
 
-默认 `ion_tol_da≤0.5` 且可用记录多于 K 时，按名义质量箱构建预先加权、按行归一化
-的 CSR 矩阵，稀疏矩阵乘向量得到全库前向点积分数。先应用 RI 过滤/惩罚，再选
-`max(top,prefilter_k)` 条，逐条使用原来的精确质量容差、复合/反向/邻峰比值公式。
-K=200 是 **经验默认值**。`ion_tol_da>0.5` 或 `exhaustive=True` 使用全库精算。
-名义预筛不更改最终精算的 Da 容差，但复合项与前向点积不同，**有限 K 不具有所有
-输入的全局排名保证**；需保证时明确指定 exhaustive。`prefilter_used`、
-`scored_candidates`、`index_cache_hit` 和限制警告随 summary 返回；歧义的分差只基于
-已精算候选，不应解释为全库后验概率。
+默认 `approximate=False` 对全部 RI 合格记录使用精确质量容差、复合/反向/邻峰比值
+公式评分，再按原规则排序、去重、截取 top；结果和 `exhaustive=True` 完全一致。
+`prefilter_k` 不会限制默认候选。对相同组的完全相同规范峰表复用谱分数，RI 过滤和
+惩罚、名称排序及组代表选择仍逐记录进行；`exhaustive=True` 保留逐记录独立计算。
+
+正确性依据：邻峰比值 R∈[0,1]，所以精确前向分数 D 和匹配数 Nc 已知时有
+`C≤(Nq*D+Nc)/(Nq+Nc)`（Nc≤1 时 C=D）。但当前名义质量 CSR 的分箱 D 不是
+任意精确质量容差/一对一匹配下 D 的上界，且按 D 排序不能按 C 排序；例如整数谱
+也可有 D=.7891、C=.6471 的记录排在 D=.7544、C=.8772 的记录前面。
+分数未知时只有 `score≤RI_penalty≤1` 的一般界，不能安全地截断有限 K；本版采用
+完整评分回退，不声称有可证明的自适应 K 剪枝。平分也保留全部记录参与原名称排序。
+
+只有显式 `approximate=True`、`exhaustive=False`、`ion_tol_da≤0.5` 且候选多于 K
+时启用旧名义质量 CSR 点积预筛，K=`max(top,prefilter_k)`（200 为**经验默认值**）。
+这可能改变候选、排名和歧义分差，结果带“近似检索”警告。`exhaustive=True` 优先
+于 approximate；大容差或候选不多时仍完整评分。summary 回显 `approximate`、
+`ranking_guarantee:"exhaustive"|"approximate"`、`prefilter_used`、`scored_candidates`、
+`index_cache_hit`；这些分数和歧义均不是鉴定概率或全库后验概率。
 
 矩阵缓存为 `<data_dir>/ms_library_cache/<library_sha256>.<parameter_hash>.npz`，
 键包括解析器、索引版本、指数和记录数；原始库内容变化或权重/索引版本变化会失效。
@@ -484,8 +494,9 @@ group_id 为该规范键的完整 SHA-256，跨加载稳定；需要连同 libra
 组内得分最高的合格记录代表该组，平分沿用原排名顺序；RI 条件仍逐记录生效。
 组记录清单包含所有源记录，即使其中某条被 RI 筛除，许可应逐个通过 record 接口核对。
 
-K 预筛在分组开启时选前 K 个不同组，并精算这些组内所有合格记录，避免重复谱占满预算。
-`group_duplicates:false` 返回逐记录列表并恢复原 K 记录预筛；所有新分组字段仍提供。
+显式近似检索的 K 预筛在分组开启时选前 K 个不同组，并精算这些组内所有合格记录，
+避免重复谱占满预算。`group_duplicates:false` 返回逐记录列表；近似检索时使用 K 记录
+预筛，默认仍完整评分；所有新分组字段仍提供。
 旧 ambiguity.candidate_count/scored_candidates/top1_top2_score_gap 仍是逐记录计数/分差；
 新增 distinct_candidate_count（全体 RI 合格记录的不同组数）、scored_distinct_candidates、
 top1_top2_distinct_gap（已精算不同组分差，少于两组为 null）。ambiguous 使用不同组
@@ -494,8 +505,8 @@ top1_top2_distinct_gap（已精算不同组分差，少于两组为 null）。am
 
 summary 增加 group_duplicates、duplicate_group_definition、library_groups。
 分组不改动或丢弃原库记录，仍可通过每个 record_id 逐条检查来源和谱图。
-有限 K 对复合排名仍无全局保证；新净谱阈值改变的输入上已经观察到抽样 top-5
-与穷举不一致，不能沿用二期旧输入 20/20 的数字宣称新默认的普遍召回。
+有限 K 对复合排名仍无全局保证；Polish 3 已关闭默认预筛并回退完整评分，修复
+Polish 2 默认输入上抽样 top-5 与穷举不一致的问题；下面数字为历史有限 K 结果。
 
 ### Polish 2 实测汇总
 
@@ -514,7 +525,7 @@ MW±0.5 Da 弱核对规则；无 RI、top=5、K=200。冻结 addbab5 重跑基�
 分母均481。**相对二期基线，名称 top-1 从6降为4**；不能只报告其他上升的数字。
 469 条自动判 nominal；12 条因所选扫描中出现整数箱碰撞而保守回退 exact。
 二期 evaluate.py 的 2000 条库样本/20 条等间距查询上，新默认前五名与穷举仅
-**17/20** 相同，旧输入为20/20。该已知预筛召回限制保留，不调K去配名称或隐藏差异。
+**17/20** 相同，旧输入为20/20。该限制只保留在 Polish 3 显式近似模式，默认完整评分。
 这些都是与用户导出候选的一致性，不是独立鉴定正确率，低字面覆盖率仍未解决。
 
 另对全部481条按固定种子20261202无放回随机选20条，全部判为nominal，逐一看了
@@ -522,3 +533,17 @@ MW±0.5 Da 弱核对规则；无 RI、top=5、K=200。冻结 addbab5 重跑基�
 未见整数归并引入新主峰，但合并细箱可改变相对强度，多份候选与谱图明显不符。
 该抽样不能证明所有弱离子保真或化学身份。完整谱、镜像、逐项视觉记录和逐查询检索
 保存在任务指定外部目录，不在仓库分发用户数据或谱库。
+
+### Polish 3：默认完整评分验证
+
+同一 481 条查询重新从原扫描缓存和工作表 RT 提取，与 Polish 2 auto/默认阈值输入
+逐点相同；使用全部 28,220 条记录、14,157 组。最终默认有 **481/481** 的有序
+top-5 ID、分数、完整 hit 和 ambiguity 与冻结的修改前逐记录穷举实现完全相同。
+名称 top-1/top-5 为 **4/8**，分子式 **74/115**，MW±0.5 Da **151/190**；
+MW top-1 比历史有限 K 的152少1，保留该差异，不以用户导出名称调参。
+这些仍只是与 GCMSsolution NIST 检索结果（用户导出）的一致性。
+实际单查询、71 条批次、481 条批次分别为 **0.629 / 73.161 / 488.746 秒**，
+共用已准备索引，不含文件加载、谱提取、HTTP/JSON；相关测试曾短暂并行运行，
+共享主机计时不是隔离基准或加速比。完整评分比有限 K 近似路径更慢。
+两个合成回归覆盖复合分数反转与小数质量跨名义箱边界导致的预筛漏检；默认均与穷举一致。
+完整逐查询结果、冻结参考实现及命令保存在本轮任务指定外部输出目录。

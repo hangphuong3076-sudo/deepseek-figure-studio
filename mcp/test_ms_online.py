@@ -178,6 +178,26 @@ class OnlineAnalysis(unittest.TestCase):
         self.assertTrue(r['ambiguity'])
         self.assertGreater(r['condition_number'], 1e3)
 
+    def test_validate_and_unmix_share_column_normalised_condition(self):
+        d = data([0,1], {'1':[1,1], '2':[1,1]})
+        for a, expected, ill in [(np.diag([1.,1e-8]), 1., False),
+                                  (np.array([[1.,1.],[0.,1e-7]]), 2e7, True),
+                                  (np.diag([1.,1e-20]), 1., False)]:
+            overrides = {s:{str(i+1):float(a[i,j]) for i in range(2)} for j,s in enumerate(['A','B'])}
+            body = {'data':d,'species':['A','B'],'overrides':overrides}
+            check = ms.dispatch('online/validate', body, {})
+            result = ms.dispatch('online/unmix', body, {})
+            self.assertTrue(check['valid'])
+            self.assertTrue(result['separable'])
+            self.assertEqual(check['rank'], result['rank'])
+            self.assertEqual(check['condition_number'], result['condition_number'])
+            self.assertAlmostEqual(check['condition_number']/expected, 1., places=10)
+            np.testing.assert_allclose(check['column_norms'], np.linalg.norm(a, axis=0))
+            self.assertEqual(any('病态' in w for w in check['summary']['warnings']), ill)
+            self.assertEqual(result['ambiguity'], ill)
+            self.assertEqual(check['summary']['parameters']['condition_number_definition'],
+                             result['summary']['parameters']['condition_number_definition'])
+
     def test_nonnegative_solution_preserves_negative_noise_in_residual(self):
         d = data([0, 1, 2], {'2': [-1e-12, 2e-10, 0]})
         r = online.unmix(d, ['H2'])

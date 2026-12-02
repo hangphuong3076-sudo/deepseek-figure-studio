@@ -490,10 +490,12 @@ def _index(library, records):
 
 
 def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, ion_tol_da=0.5,
-          prefilter_k=200, exhaustive=False, group_duplicates=True):
+          prefilter_k=200, exhaustive=False, group_duplicates=True, approximate=False):
     started = perf_counter()
     if not isinstance(exhaustive, bool):
         raise ValueError("exhaustive 必须是布尔值")
+    if not isinstance(approximate, bool):
+        raise ValueError("approximate 必须是布尔值")
     if not isinstance(group_duplicates, bool):
         raise ValueError("group_duplicates 必须是布尔值")
     if mode not in ("identity", "similarity"):
@@ -520,11 +522,12 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
     candidates = np.flatnonzero(eligible)
     distinct_count = len(np.unique(index["group_membership"][candidates]))
     filtered = int(np.count_nonzero(~eligible))
-    fast = not exhaustive and tolerance <= 0.5 and (distinct_count if group_duplicates else len(candidates)) > k
+    # Nominal forward scores do not bound exact composite scores: default to all
+    # eligible records. Only an explicit approximate request may truncate them.
+    fast = approximate and not exhaustive and tolerance <= 0.5 and (distinct_count if group_duplicates else len(candidates)) > k
     if fast:
         matrix = index["matrix"]
-        # shortcut: nominal bins select candidates, exact tolerance is applied below;
-        # use exhaustive=True when exhaustive rank guarantees are required.
+        # shortcut: nominal-bin truncation can change ranking, opt in explicitly.
         weights = (query[:, 0]/query[:, 0].max())**3 * (query[:, 1]/query[:, 1].max())**0.6
         bins = np.rint(query[:, 0]).astype(int)
         vector = np.zeros(matrix.shape[1])
@@ -541,12 +544,18 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
             candidates = ordered[np.isin(ordered_groups, chosen_groups)]
         else:
             candidates = ordered[:k]
-    hits = []
+    hits, group_scores = [], {}
     for idx in candidates:
         record = records[idx]
         group = index["group_membership"][idx]
         members = index["groups"][group]
-        scores = _scores(query, index["arrays"][idx], tolerance)
+        # Group keys include identical canonical peak arrays; RI remains per record.
+        # exhaustive=True keeps independent per-record scoring as the reference.
+        if exhaustive or group not in group_scores:
+            scores = _scores(query, index["arrays"][idx], tolerance)
+            group_scores[group] = scores
+        else:
+            scores = group_scores[group]
         delta_ri = abs(chem.finite(record["ri"], "谱库 RI", nonnegative=True) - ri) if ri is not None and record.get("ri") is not None else None
         penalty = math.exp(-0.5 * (delta_ri / ri_tol)**2) if delta_ri is not None else 1.0
         spectral_score = scores["composite"] if mode == "identity" else scores["weighted_dot"]
@@ -579,13 +588,14 @@ def match(query_peaks, library, top=5, mode="identity", ri=None, ri_tol=None, io
     warnings = [chem.EMPIRICAL, "相似度分数不是鉴定概率，也不等同于商业 NIST Match Factor",
                 "EI 及其他离子化条件、能量、RI 柱型和温度程序须匹配；缺失 RI 的条目不能获得 RI 支持"]
     if fast:
-        warnings.append("名义质量前向点积预筛仅对前 %d %s精算；复合分数全局排名无普遍保证，需穷举时设 exhaustive=true" %
+        warnings.append("近似检索（approximate=true）：名义质量前向点积预筛仅对前 %d %s精算；全局排名无保证，默认 approximate=false 穷举" %
                         (k, "组的合格记录" if group_duplicates else "条记录"))
     return {"hits": hits[:top], "ambiguity": ambiguity,
             "summary": chem.summary("library-" + mode, {"top": top, "mode": mode, "ri": ri,
                 "ri_tol": ri_tol, "ion_tol_da": tolerance, "mz_exponent": 3, "intensity_exponent": 0.6,
                 "prefilter_k": k, "exhaustive": exhaustive, "prefilter_used": fast, "index_version": INDEX_VERSION,
-                "group_duplicates": group_duplicates,
+                "group_duplicates": group_duplicates, "approximate": approximate,
+                "ranking_guarantee": "approximate" if fast else "exhaustive",
                 "duplicate_group_definition": "NFKC+casefold+空白归一名称及完全相同峰表；不合并同义词、异构体或不同实测谱",
                 "score_definition": "squared-cosine-with-valid-neighbor-pairs",
                 "score_source": SCORE_SOURCE, "confidence_min_score": 0.7, "confidence_min_matched_peaks": 3,
