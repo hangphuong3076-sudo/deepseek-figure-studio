@@ -172,7 +172,9 @@
     });
     y += 5;
     elements.forEach(function (el) {
-      el.transform = {x:5, y:y, w:170, h:100, rotation:0}; y += 105;
+      // The real 23-category composition needs room for its full reporting-rule notes.
+      var height = el.chart.characterization.technique === "GC-MS class composition" ? 160 : 100;
+      el.transform = {x:5, y:y, w:170, h:height, rotation:0}; y += height+5;
     });
     var ops = elements.map(function (el) { return {op:"add_element", element:el}; });
     ops.push({op:"set_canvas", canvas:{width_mm:Math.max(180,doc.canvas.width_mm), height_mm:y}});
@@ -447,7 +449,7 @@
           {x_label:"实验条件（" + compositionUnit.value + "）",y_label:"Area (%) ≠ mass / concentration",normalize:"none",offset_each_series:null,peak_annotations:[],report_rule:r.report_rule,rule_label:r.report_rule.rule_label,figure_notes:r.figure_notes});
         el.chart.data.source_info.ms_workbench.reference = {source_label:SOURCE,workbook:state.reference.workbook,sheet:run.sheet,basis:compositionBasis.value};
         Object.assign(el.chart.data.source_info.ms_workbench,{report_rule:r.report_rule,rule_label:r.report_rule.rule_label,figure_notes:r.figure_notes,kept_share_of_total:r.kept_share_of_total,excluded_peaks:r.excluded_peaks});
-        el.chart.data.source_info.ms_figure = {report_rule:r.report_rule,rule_label:r.report_rule.rule_label,figure_notes:r.figure_notes,caption:r.figure_notes.join("；"),kept_share_of_total:r.kept_share_of_total};
+        el.chart.data.source_info.ms_figure = {report_rule:r.report_rule,rule_label:r.report_rule.rule_label,figure_notes:r.figure_notes,caption:r.report_rule.rule_label,kept_share_of_total:r.kept_share_of_total};
         el.chart.data.source_info.ms_summary = {source_summary:r.summary};
         await insertCharts([el],docId,[r.summary]); status.textContent = "已插入当前运行类别组成；" + r.report_rule.rule_label + "；" + percentBasis.selectedOptions[0].textContent + "；面积 % ≠ 质量分数或浓度。";
       }),compositionStatus,compositionResults);

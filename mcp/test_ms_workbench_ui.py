@@ -321,6 +321,8 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         self.assertIn('SI≥75', chart['characterization']['rule_label'])
         self.assertEqual(chart['characterization']['figure_notes'], chart['data']['source_info']['ms_workbench']['figure_notes'])
         self.assertEqual(chart['characterization']['figure_notes'], chart['data']['source_info']['ms_figure']['figure_notes'])
+        self.assertEqual(chart['data']['source_info']['ms_figure']['caption'], chart['characterization']['rule_label'])
+        self.assertEqual(page.evaluate('App.doc.elements.filter(e=>e.chart?.data?.source_info?.ms_workbench?.report_rule).at(-1).transform.h'), 160)
         page.get_by_test_id('ms-rule-preset').select_option('custom')
         page.get_by_test_id('ms-rule-si').fill('80')
         page.get_by_test_id('ms-rule-top').fill('1')
