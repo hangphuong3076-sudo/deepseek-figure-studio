@@ -66,7 +66,8 @@ def read(raw, file_name):
                     instrument[target] = _text(np.asarray(variables[source][:]))
             acquisition = {"time_unit": time_unit, "scan_count": {"value": n, "unit": "scans"}}
             if "actual_run_time_length" in attrs:
-                acquisition["run_time"] = {"value": float(attrs["actual_run_time_length"]), "unit": time_unit}
+                acquisition["run_time"] = {"value": float(attrs["actual_run_time_length"]),
+                                           "unit": _text(attrs.get("units")) or time_unit}
             names = ("scan_index", "point_count", "mass_values", "intensity_values")
             present = [name in variables for name in names]
             scans = None

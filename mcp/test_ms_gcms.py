@@ -49,7 +49,7 @@ def params(**overrides):
     return gc.parameters("gcms-product-screen", overrides)
 
 
-def cdf_bytes(*, incomplete=False, gaps=False, polarity="Negative Polarity", time_units="Seconds"):
+def cdf_bytes(*, incomplete=False, gaps=False, polarity="Negative Polarity", time_units="Seconds", scan_time_units=None):
     class Buffer(io.BytesIO):
         def close(self):
             if not self.closed:
@@ -60,16 +60,19 @@ def cdf_bytes(*, incomplete=False, gaps=False, polarity="Negative Polarity", tim
         f.createDimension("scan_number", 3)
         f.createDimension("point_number", 5 if gaps else 4)
         f.units = time_units
+        f.actual_run_time_length = 120.0
         f.test_ionization_polarity = polarity
         f.experiment_type = "Centroided Mass Spectrum"
         for name, values, scale, offset in (
-                ("scan_acquisition_time", [0, 30, 60], 2.0, 0.0),
+                ("scan_acquisition_time", [0, .5, 1] if scan_time_units == "Minutes" else [0, 30, 60], 2.0, 0.0),
                 ("total_intensity", [30, 0, 70], 1.0, 0.0),
                 ("scan_index", [0, 2, 3 if gaps else 2], 1, 0),
                 ("point_count", [2, 0, 2], 1, 0)):
             v = f.createVariable(name, "d", ("scan_number",))
             v[:] = values
             v.scale_factor, v.add_offset = scale, offset
+            if name == "scan_acquisition_time" and scan_time_units:
+                v.units = scan_time_units
         for name, values in (("mass_values", [20, 25, 999, 30, 35] if gaps else [20, 25, 30, 35]),
                              ("intensity_values", [10, 20, 999, 30, 40] if gaps else [10, 20, 30, 40])):
             if incomplete and name == "mass_values":
@@ -246,6 +249,9 @@ class ReaderTests(unittest.TestCase):
             self.assertEqual([row[1] for row in ds["blocks"][1]["rows"]], [20, 0, 40])
         ds = andi_cdf.read(cdf_bytes(time_units="Minutes"), "minutes.cdf")
         np.testing.assert_array_equal(ds["ms_scans"]["rt_min"], [0, 60, 120])
+        ds = andi_cdf.read(cdf_bytes(scan_time_units="Minutes"), "mixed_units.cdf")
+        np.testing.assert_array_equal(ds["ms_scans"]["rt_min"], [0, 1, 2])
+        self.assertEqual(ds["acquisition"]["run_time"], {"value": 120.0, "unit": "Seconds"})
         with self.assertRaisesRegex(ValueError, "不完整"):
             andi_cdf.read(cdf_bytes(incomplete=True), "partial.cdf")
         with self.assertRaisesRegex(ValueError, "时间单位"):
