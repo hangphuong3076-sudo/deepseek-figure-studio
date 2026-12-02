@@ -4,7 +4,7 @@
 
 ## 容器与扫描布局
 
-`instruments.cfb.CompoundFile(raw)` 接受文件 bytes；`list_streams()` 返回不含根目录名、以 `/` 分隔的流路径，`read_stream("GCMS Raw Data/MS Raw Data")` 返回流 bytes。支持 MS-CFB v3/512 字节和 v4/4096 字节扇区、头部及外置 DIFAT、FAT、miniFAT、64 字节 mini-stream。按目录左右兄弟/子节点指针遍历红黑树并展平，不依赖树排序或平衡性，也不校验红黑颜色约束。检查魔数、版本/字节序/扇区参数、分配表计数与标记、目录引用、链循环、扇区边界和流长度。v3 忽略流长度的高 DWORD，符合规范的旧实现兼容要求；流链容量可大于声明长度，返回时截取声明长度。错误为中文。
+`instruments.cfb.CompoundFile(raw)` 接受文件 bytes；`list_streams()` 返回不含根目录名、以 `/` 分隔的流路径，`read_stream("GCMS Raw Data/MS Raw Data")` 返回流 bytes。支持 MS-CFB v3/512 字节和 v4/4096 字节扇区、头部及外置 DIFAT、FAT、miniFAT、64 字节 mini-stream。按目录左右兄弟/子节点指针遍历红黑树并展平，不依赖树排序或平衡性，也不校验红黑颜色约束。检查魔数、版本/字节序/扇区参数、分配表计数与标记、目录引用、链循环、扇区边界和流长度。构造时校验所有可达流的扇区归属，交叉链接报中文错误：普通扇区由 FAT、DIFAT、目录、miniFAT、根 mini-stream 容器或普通流分别占用；容器内部的 64 字节 mini-sector 另行检查，允许多个互不重叠的小流共享同一容器。v3 忽略流长度的高 DWORD，符合规范的旧实现兼容要求；流链容量可大于声明长度，返回时截取声明长度，但多余链容量仍属于该流，不能被另一个流占用。错误为中文。
 
 本 reader 的 QGD 布局来自本轮任务简报与私有数据交叉核验，**不是厂商公开的 QGD 规范**。
 
@@ -60,6 +60,12 @@ TIC 块保留 `TIC Data`，BPC 块由每扫描最大强度计算，均使用分�
 ```
 
 支持 openpyxl 读取 xlsx、xlrd 读取 xls，以及 tab/comma/semicolon 普通分隔 csv/txt；文本支持 UTF-8、GBK/GB18030、带 BOM 的 UTF-16。根据表头名称映射，支持用户中文列和 GCMSsolution 常见 `Ret.Time/R.Time/Area/Area%/Height/Height%/Name/Formula/CAS/SI/MolWeight`。空白/合并表头与其他列作为 `extra`，空白列使用 `column_N`，重复列加 `@N`；不因列次序变化错位，也不读取嵌入式结构图片。
+
+CSV/TXT 使用标准库 `csv.reader(strict=True)`，保留合法的带引号换行、转义双引号和空值；未闭合引号、闭合引号后非法字符等解析错误返回中文错误，含出错的物理行号与该记录的起始行号。即使表格被合法跳过，仍检查剩余文本，不返回部分成功。
+
+工作表在逐行展开前执行资源预检：每张表的矩形工作量 **最大行号 × 最大列号不得超过 2,000,000**，空行、空列间隙也计入；行号不得超过 1,048,576，列号不得超过 16,384。XLSX 每个 worksheet XML 的 ZIP 声明解压大小不得超过 **50 MiB**，在打开该 XML 前检查；随后流式检查声明维度及实际行/单元格坐标，防止省略或缩小 dimension 后绕过预算。超限时返回含工作表名和原因的中文错误，用户应缩小范围或拆表。这些是本系统导入资源限制，不是仪器或化学阈值。XLSX 工作簿逐一核验声明工作表的关系及数据文件；缺失、重复引用、无效类型/XML 结构导致整次导入失败，不能以剩余表充当完整结果。合法的非峰表仍进入 `skipped_sheets`。
+
+重复 RT 只作提示，经验容差仍为 0.002 min；按 RT 排序并滑动窗口统计所有配对，复杂度 O(n log n)，最多生成 **100 对** `possible_duplicates` 明细及对应逐对警告。明细按 RT 扫描选取后按源行号排序；超限时另有中文警告说明总数、展示数、省略数和全部峰行保留。`run.duplicate_diagnostics` 含 `total_pairs`、`detailed_pairs`、`omitted_pairs`、`truncated`、`detail_limit`；`summary.counts.possible_duplicate_pairs` 统计完整配对数，新增 `possible_duplicate_pairs_detailed` / `possible_duplicate_pairs_omitted`。没有截断时原有明细和警告不变；面积缺失时警告显示“未提供”，原峰及明细中的面积仍为 null。不会去重、合并或删除任何有效峰行。
 
 多 RT 列判为汇总表并写入跳过原因，没有 RT 列也跳过。缺少/非法 RT 的合计、备注行不算峰并警告；其他非法数值变 null，原单元格保留在 extra。工作表遇到单独的 `[Spectrum Process Table]` 等分节标记便停止，防止将后面的光谱处理行当作峰；这只是工作表区域边界，**不等于实现分节 ASCII 协议**。未找到可验证的 GCMSsolution `[MC Peak Table]/[Peak Table]` ASCII 布局公开规范，分节文本明确拒绝，用户可另导出普通分隔表。
 

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile, ZIP_DEFLATED
 
 import openpyxl
 
@@ -46,7 +47,157 @@ def workbook_bytes():
     return stream.getvalue()
 
 
+def simple_xlsx(two_sheets=False):
+    wb = openpyxl.Workbook()
+    wb.active.title = "Run A"
+    if two_sheets:
+        wb.create_sheet("Run B")
+    for ws in wb:
+        ws.append(["RT", "Area"])
+        ws.append([1, 10])
+    stream = io.BytesIO()
+    wb.save(stream)
+    wb.close()
+    return stream.getvalue()
+
+
+def rewrite_xlsx(raw, replacements):
+    output = io.BytesIO()
+    with ZipFile(io.BytesIO(raw)) as source, ZipFile(output, "w", ZIP_DEFLATED) as target:
+        for name in source.namelist():
+            value = replacements.get(name, source.read(name))
+            if value is not None:
+                target.writestr(name, value)
+    return output.getvalue()
+
+
 class PeakTableTests(unittest.TestCase):
+    def test_duplicate_diagnostics_are_bounded_and_count_all_pairs(self):
+        # Audit F01: 12 KB must not materialize 4,498,500 pair objects/warnings.
+        count = 3000
+        result = tables.import_table(b"RT,Area\n" + b"1,1\n" * count, "duplicates.csv")
+        run = result["runs"][0]
+        self.assertEqual([p["row"] for p in run["peaks"]], list(range(2, count + 2)))
+        self.assertTrue(all(p["area"] == 1 for p in run["peaks"]))
+        total = count * (count - 1) // 2
+        diagnostics = run["duplicate_diagnostics"]
+        self.assertEqual(diagnostics, {"total_pairs": total, "detailed_pairs": 100,
+                                      "omitted_pairs": total - 100, "truncated": True, "detail_limit": 100})
+        self.assertEqual(len(run["possible_duplicates"]), 100)
+        self.assertEqual(len(run["warnings"]), 101)
+        self.assertIn("共 4498500 对", run["warnings"][-1])
+        self.assertIn("省略 4498400 对", run["warnings"][-1])
+        self.assertEqual(result["summary"]["counts"]["possible_duplicate_pairs"], total)
+        self.assertEqual(result["summary"]["counts"]["possible_duplicate_pairs_omitted"], total - 100)
+
+    def test_duplicate_sweep_matches_independent_pair_count_on_unsorted_rt(self):
+        import random
+        times = [0, .002, .0040000000005, .006000000002, .02, .02, .0205, .021, .022]
+        random.Random(42).shuffle(times)
+        text = "RT,Area\n" + "\n".join("%.15g,%d" % (rt, i) for i, rt in enumerate(times))
+        run = tables.import_table(text.encode(), "windows.csv")["runs"][0]
+        expected = {(i+2, j+2) for i, a in enumerate(times) for j, b in enumerate(times)
+                    if i < j and abs(a-b) <= .002 + 1e-12}
+        self.assertEqual({(p["row_a"], p["row_b"]) for p in run["possible_duplicates"]}, expected)
+        self.assertEqual(run["duplicate_diagnostics"]["total_pairs"], len(expected))
+        self.assertFalse(run["duplicate_diagnostics"]["truncated"])
+        # A non-clique window exceeding the detail cap still counts every neighbour.
+        times = [.001 * i for i in range(200)]
+        text = "RT,Area\n" + "\n".join("%.6f,1" % rt for rt in reversed(times))
+        run = tables.import_table(text.encode(), "many-windows.csv")["runs"][0]
+        self.assertEqual(run["duplicate_diagnostics"]["total_pairs"], 199 + 198)
+        self.assertEqual(len(run["possible_duplicates"]), 100)
+
+    def test_nullable_duplicate_areas_keep_nulls_and_use_chinese_warning(self):
+        for raw, expected in ((b"RT,Area\n1,\n1.001,2\n", [None, 2]),
+                              (b"RT,Name\n1,A\n1.001,B\n", [None, None])):
+            with self.subTest(raw=raw):
+                run = tables.import_table(raw, "nullable.csv")["runs"][0]
+                self.assertEqual([p["area"] for p in run["peaks"]], expected)
+                pair = run["possible_duplicates"][0]
+                self.assertEqual([pair["area_a"], pair["area_b"]], expected)
+                self.assertIn("area=未提供", run["warnings"][0])
+                self.assertIsNone(run["peaks"][0]["area_pct_computed"])
+
+    def test_strict_csv_errors_include_physical_line_and_record_start(self):
+        for text, line, start in (
+                ('RT,Area,Name\n1,2,"abc\n2,3,def\n', 3, 2),
+                ('RT,Area,Name\n1,2,"abc"x\n', 2, 2),
+                ('RT,Area,Name\r\n1,2,"valid\r\nname"\r\n2,3,"unclosed', 4, 4),
+                ('RT,Retention Time\n1,2\n3,"unclosed', 3, 3)):
+            with self.subTest(text=text), self.assertRaisesRegex(
+                    ValueError, "CSV 第 %d 行格式错误（记录起始于第 %d 行）" % (line, start)):
+                tables.import_table(text.encode(), "bad.csv")
+        text = 'RT,Area,Name\r\n1,2,"first\r\nsecond, ""quoted"""\r\n2,3,plain\r\n'
+        run = tables.import_table(text.encode(), "good.csv")["runs"][0]
+        self.assertEqual([p["name"] for p in run["peaks"]], ['first\r\nsecond, "quoted"', 'plain'])
+        self.assertEqual([p["area"] for p in run["peaks"]], [2, 3])
+        with self.assertRaisesRegex(ValueError, "CSV 第 1 行格式错误"):
+            tables.import_table(b'x' * (tables.csv.field_size_limit() + 1) + b'\nRT,Area\n1,2', "preamble.csv")
+
+    def test_xlsx_missing_declared_payload_or_relationship_is_rejected(self):
+        raw = simple_xlsx(two_sheets=True)
+        with ZipFile(io.BytesIO(raw)) as archive:
+            rels = archive.read("xl/_rels/workbook.xml.rels")
+            workbook = archive.read("xl/workbook.xml")
+        import re
+        mutations = [
+            {"xl/worksheets/sheet2.xml": None},
+            {"xl/_rels/workbook.xml.rels": re.sub(rb'<Relationship\b[^>]*Id="rId2"[^>]*/>', b"", rels)},
+            {"xl/workbook.xml": workbook.replace(b'r:id="rId2"', b'r:id="rId9"')},
+            {"xl/_rels/workbook.xml.rels": rels.replace(b'/xl/worksheets/sheet2.xml', b'/xl/worksheets/sheet1.xml')},
+            {"xl/worksheets/sheet2.xml": b'<invalid/>'},
+            {"xl/worksheets/sheet2.xml": b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>'},
+        ]
+        for mutation in mutations:
+            with self.subTest(parts=list(mutation)), self.assertRaisesRegex(ValueError, "工作表 Run B.*结构损坏"):
+                tables.import_table(rewrite_xlsx(raw, mutation), "partial.xlsx")
+        with self.assertRaisesRegex(ValueError, "工作表 Run A.*结构损坏"):
+            tables.import_table(rewrite_xlsx(simple_xlsx(), {"xl/worksheets/sheet1.xml": None}), "missing.xlsx")
+        with self.assertRaisesRegex(ValueError, "关系类型无效"):
+            tables.import_table(rewrite_xlsx(raw, {"xl/_rels/workbook.xml.rels": rels.replace(
+                b'/worksheet"', b'/invalid"')}), "bad-type.xlsx")
+        # Non-peak sheets are legitimate skips, covered with multi-RT and notes sheets.
+        valid = tables.import_table(workbook_bytes(), "valid.xlsx")
+        self.assertEqual([s["sheet"] for s in valid["skipped_sheets"]], ["汇总", "说明"])
+
+    def test_xlsx_bounds_and_work_budget_reject_before_cell_iteration(self):
+        raw = simple_xlsx()
+        with ZipFile(io.BytesIO(raw)) as archive:
+            xml = archive.read("xl/worksheets/sheet1.xml")
+        mutations = [
+            (xml.replace(b'A1:B2', b'A1:B2147483647').replace(b'r="2"', b'r="2147483647"')
+                .replace(b'A2', b'A2147483647').replace(b'B2', b'B2147483647'), "行列范围无效"),
+            (xml.replace(b'A1:B2', b'A1:B1048576'), "行×列工作量超限"),
+            (xml.replace(b'A1:B2', b'A1:XFE2'), "行列范围无效"),
+            (xml.replace(b'<dimension ref="A1:B2"/>', b'').replace(b'r="2"', b'r="2147483647"'), "行列范围无效"),
+            (xml.replace(b'A1:B2', b'A1:A1'), "声明范围未覆盖"),
+        ]
+        for value, message in mutations:
+            with self.subTest(message=message), patch(
+                    'openpyxl.worksheet._read_only.ReadOnlyWorksheet.iter_rows', side_effect=AssertionError("must reject before iter_rows")):
+                with self.assertRaisesRegex(ValueError, message):
+                    tables.import_table(rewrite_xlsx(raw, {"xl/worksheets/sheet1.xml": value}), "bounds.xlsx")
+        # The work budget is inclusive, and an ordinary sparse rectangle remains valid.
+        with patch.object(tables, "MAX_WORKSHEET_CELLS", 4):
+            self.assertEqual(len(tables.import_table(raw, "boundary.xlsx")["runs"][0]["peaks"]), 1)
+        with patch.object(tables, "MAX_WORKSHEET_CELLS", 3), self.assertRaisesRegex(ValueError, "工作量超限"):
+            tables.import_table(raw, "over.xlsx")
+
+    def test_xlsx_uncompressed_worksheet_size_checked_before_open(self):
+        raw = simple_xlsx()
+        original_open = ZipFile.open
+        opened = []
+
+        def checked_open(archive, name, *args, **kwargs):
+            opened.append(name)
+            return original_open(archive, name, *args, **kwargs)
+
+        with patch.object(tables, "MAX_WORKSHEET_BYTES", 100), patch.object(ZipFile, "open", checked_open):
+            with self.assertRaisesRegex(ValueError, "解压后大小超过"):
+                tables.import_table(raw, "large-xml.xlsx")
+        self.assertNotIn("xl/worksheets/sheet1.xml", opened)
+
     def test_similarity_headers_raw_scores_and_scales(self):
         for header in ("SI", "Similarity", "相似度", "相似度(%)", "Sim.", "Match", "Similarity Index"):
             with self.subTest(header=header):

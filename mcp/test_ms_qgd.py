@@ -148,6 +148,49 @@ def qgd_streams():
 
 
 class CompoundFileTests(unittest.TestCase):
+    def test_cross_linked_regular_and_mini_streams_rejected_before_listing(self):
+        # Audit F05: changing only b's start must not silently return a's bytes.
+        for version in (3, 4):
+            sector_size = 512 if version == 3 else 4096
+            for size in (100, 8192):
+                for tail_only in (False, True):
+                    with self.subTest(version=version, size=size, tail_only=tail_only):
+                        raw = bytearray(build_cfb({"a": b"A" * size, "b": b"B" * size}, version))
+                        c = CompoundFile(raw)
+                        directory = struct.unpack_from("<I", raw, 48)[0]
+                        offset = (directory + 1) * sector_size
+                        start = c._streams["a"][5]
+                        if tail_only:
+                            # A shorter declared length does not release its chain's unused tail.
+                            struct.pack_into("<Q", raw, offset + 128 + 120, 64 if size < 4096 else 4096)
+                            struct.pack_into("<Q", raw, offset + 256 + 120, 64 if size < 4096 else 4096)
+                            start += 1
+                        struct.pack_into("<I", raw, offset + 256 + 116, start)
+                        with self.assertRaisesRegex(ValueError, "CFB.*交叉链接"):
+                            CompoundFile(raw)
+
+    def test_root_mini_stream_and_metadata_own_regular_sectors(self):
+        original = build_cfb({"a": b"A" * 8192, "tiny": b"t" * 100})
+        c = CompoundFile(original)
+        directory = struct.unpack_from("<I", original, 48)[0]
+        for start in (c._streams["a"][5], directory):
+            raw = bytearray(original)
+            struct.pack_into("<I", raw, (directory + 1) * 512 + 116, start)
+            with self.subTest(start=start), self.assertRaisesRegex(ValueError, "交叉链接"):
+                CompoundFile(raw)
+        raw = bytearray(original)
+        struct.pack_into("<I", raw, 60, directory)  # miniFAT now shares the directory chain.
+        with self.assertRaisesRegex(ValueError, "交叉链接"):
+            CompoundFile(raw)
+
+    def test_mini_stream_extra_chain_capacity_is_accepted_and_rereadable(self):
+        raw = bytearray(build_cfb({"a": b"A" * 200, "b": b"B" * 100}))
+        directory = struct.unpack_from("<I", raw, 48)[0]
+        struct.pack_into("<Q", raw, (directory + 1) * 512 + 128 + 120, 64)
+        c = CompoundFile(raw)
+        for name in ("b", "a", "b", "a"):
+            self.assertEqual(c.read_stream(name), b"A" * 64 if name == "a" else b"B" * 100)
+
     def test_v3_v4_mini_normal_and_directory_paths(self):
         streams = {"A/tiny":b"mini"*20,"A/B/large":bytes(range(256))*37,"empty":b""}
         for version in (3,4):
