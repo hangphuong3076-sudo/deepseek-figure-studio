@@ -40,7 +40,7 @@ def gcms_library(body, ctx):
         steps["library"] = routes_chem.library_load_route(_object(body, "library"), ctx)
         library_sha = steps["library"]["sha256"]
     match = _object(body, "match")
-    if set(match) - {"top", "mode", "ri", "ri_tol", "ion_tol_da", "ionization"}:
+    if set(match) - (routes_chem.LIBRARY_MATCH_DEFAULTS.keys() | {"ionization"}):
         raise ValueError("match 含未知谱库匹配参数")
     steps["match"] = routes_chem.library_match_route({**match, "library_sha256": library_sha,
         "query_peaks": spectrum["query_peaks"], "centroided": True}, ctx)

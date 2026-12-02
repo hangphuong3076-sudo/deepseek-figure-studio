@@ -34,6 +34,23 @@ class LinkTests(unittest.TestCase):
             body.pop("library")
             body["library_sha256"] = result["library"]["sha256"]
             self.assertTrue(dispatch("link/gcms-library", body, {"data_dir": data_dir})["match"]["hits"])
+            for options in ({"top": 1, "mode": "identity", "ri": 1000, "ri_tol": 30,
+                             "ion_tol_da": .25, "ionization": "EI", "group_duplicates": False,
+                             "prefilter_k": 1, "exhaustive": True, "approximate": True},
+                            {"top": 1, "mode": "similarity", "group_duplicates": True,
+                             "prefilter_k": 2, "exhaustive": False, "approximate": False}):
+                body["match"] = options
+                linked = dispatch("link/gcms-library", body, {"data_dir": data_dir})
+                direct = dispatch("chem/library/match", {**options, "library_sha256": body["library_sha256"],
+                    "query_peaks": linked["spectrum"]["query_peaks"], "centroided": True}, {"data_dir": data_dir})
+                self.assertEqual(linked["match"]["hits"], direct["hits"])
+                self.assertEqual(linked["match"]["ambiguity"], direct["ambiguity"])
+                for key, value in options.items():
+                    self.assertEqual(linked["match"]["summary"]["parameters"][key], value)
+            body["match"] = {"approximate": "false"}
+            with self.assertRaisesRegex(ValueError, "approximate"):
+                dispatch("link/gcms-library", body, {"data_dir": data_dir})
+            body["match"] = {}
             body["match"]["bogus"] = 1
             with self.assertRaisesRegex(ValueError, "未知"):
                 dispatch("link/gcms-library", body, {"data_dir": data_dir})

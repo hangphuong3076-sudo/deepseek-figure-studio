@@ -5,6 +5,11 @@ from time import perf_counter
 from . import chem, formula, labeling, library, route, store
 
 
+LIBRARY_MATCH_DEFAULTS = {"top": 5, "mode": "identity", "ri": None, "ri_tol": None,
+    "ion_tol_da": 0.5, "prefilter_k": 200, "exhaustive": False,
+    "group_duplicates": True, "approximate": False}
+
+
 def _required(body, key):
     if key not in body:
         raise ValueError("缺少必要参数：%s" % key)
@@ -119,10 +124,7 @@ def library_record_route(body, ctx):
 def library_match_route(body, ctx):
     query = _spectrum(body, ctx, "query_peaks")
     loaded = library.load_cached(ctx["data_dir"], _required(body, "library_sha256"))
-    result = library.match(query, loaded, top=body.get("top", 5), mode=body.get("mode", "identity"),
-        ri=body.get("ri"), ri_tol=body.get("ri_tol"), ion_tol_da=body.get("ion_tol_da", 0.5),
-        prefilter_k=body.get("prefilter_k", 200), exhaustive=body.get("exhaustive", False),
-        group_duplicates=body.get("group_duplicates", True), approximate=body.get("approximate", False))
+    result = library.match(query, loaded, **{k: body.get(k, v) for k, v in LIBRARY_MATCH_DEFAULTS.items()})
     result["summary"]["parameters"].update({"centroided": True, "sha256": body.get("sha256"),
         "scan_index": body.get("scan_index"), "ionization": body.get("ionization")})
     return result
@@ -133,11 +135,8 @@ def library_match_batch_route(body, ctx):
     if body.get("centroided") is not True:
         raise ValueError("批量谱库查询须显式确认 centroided=true")
     loaded = library.load_cached(ctx["data_dir"], _required(body, "library_sha256"))
-    return library.match_many(_required(body, "queries"), loaded, top=body.get("top", 5),
-        mode=body.get("mode", "identity"), ri=body.get("ri"), ri_tol=body.get("ri_tol"),
-        ion_tol_da=body.get("ion_tol_da", 0.5), prefilter_k=body.get("prefilter_k", 200),
-        exhaustive=body.get("exhaustive", False), group_duplicates=body.get("group_duplicates", True),
-        approximate=body.get("approximate", False))
+    return library.match_many(_required(body, "queries"), loaded,
+        **{k: body.get(k, v) for k, v in LIBRARY_MATCH_DEFAULTS.items()})
 
 
 @route("chem/labeling/correct")
