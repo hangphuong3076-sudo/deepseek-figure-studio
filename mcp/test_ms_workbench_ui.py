@@ -3,6 +3,7 @@
 import base64
 import csv
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -13,13 +14,13 @@ HERE = Path(__file__).resolve().parent
 ENGINE_PYTHON = Path('E:/绘图框架/plugins/deepseek-figure-bundle/.venv/Scripts/python.exe')
 
 
-def make_cdf(path):
+def make_cdf(path, second_width=.12):
     """Two independent Gaussian peaks at 3 and 6 min, centroid ions 43/57/91."""
     import numpy as np
     from scipy.io import netcdf_file
     rt = np.linspace(.5, 9.5, 1001)
     first = 1000 * np.exp(-.5 * ((rt - 3) / .09) ** 2)
-    second = 700 * np.exp(-.5 * ((rt - 6) / .12) ** 2)
+    second = 700 * np.exp(-.5 * ((rt - 6) / second_width) ** 2)
     noise = np.random.default_rng(741).uniform(0, .1, (len(rt), 3))
     matrix = 10 + noise + np.column_stack((first * .7, first * .3, second))
     with netcdf_file(str(path), 'w') as f:
@@ -102,7 +103,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         page.locator('[data-wizard-action="create"]').click()
         page.wait_for_function("() => !document.querySelector('.dw-modal')")
         page.get_by_role('button', name='打开质谱工作台', exact=True).click()
-        page.wait_for_selector('[data-testid="ms-overview-plot"] svg')
+        page.wait_for_selector('[data-testid="ms-chromatogram"] svg')
         self.assertIn(str(scans), page.get_by_test_id('ms-overview').inner_text())
         self.assertTrue(page.get_by_test_id('ms-confirm-peaks').is_enabled())
         self.assertEqual(page.get_by_test_id('ms-peaks').inner_text(), '')
@@ -114,6 +115,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
             self.assertAlmostEqual(previews[0]['rows'][-1][0], 9.5)
 
     def detect(self, page, paginate=False):
+        self.advanced(page)
         # These declared test controls isolate the two analytic peaks from tiny baseline noise.
         for key, value in [('min_prominence', '100'), ('min_snr', '5'), ('max_peaks', '1' if paginate else '200')]:
             page.get_by_test_id('ms-param-' + key).fill(value)
@@ -122,6 +124,10 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         page.wait_for_function("() => !document.querySelector('[data-testid=ms-confirm-peaks]').disabled")
         page.get_by_test_id('ms-confirm-peaks').click()
         page.wait_for_selector('[data-peak-id="0"]')
+
+    def advanced(self, page):
+        if not page.get_by_test_id('ms-advanced').get_attribute('open') == '':
+            page.get_by_test_id('ms-advanced').locator('summary').click()
 
     def test_import_confirm_linked_views_library_full_data_insert_single_undo(self):
         page = self.page()
@@ -147,7 +153,10 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         self.assertRegex(page.get_by_test_id("ms-rt").input_value(), r"^\d+\.\d{3}$")
         spectrum_text = page.get_by_test_id("ms-spectrum").inner_text()
         self.assertNotIn("43.000", spectrum_text)
-        self.assertIn("所有已加载峰的共同告警", page.get_by_test_id("ms-common-peak-warnings").inner_text())
+        page.get_by_test_id('ms-warnings').locator('summary').click()
+        self.assertEqual(page.get_by_test_id('ms-warnings').get_by_text('共同提示', exact=True).count(), 1)
+        page.get_by_test_id('ms-columns').locator('summary').click()
+        page.get_by_test_id('ms-column-15').check()
         self.assertNotIn("共同提示", page.locator('[data-peak-id="0"] td:last-child').inner_text())
         self.assertIn("峰特异提示", page.locator('[data-peak-id="0"] td:last-child').inner_text())
         self.assertIn('背景扫描', page.get_by_test_id('ms-background').inner_text())
@@ -177,7 +186,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         self.assertTrue(spectrum['chart']['data']['source_info']['ms_workbench']['full_resolution'])
         svg = page.evaluate('id=>FigExport.toSVGString(App.doc,{panel_id:id})', spectrum['id'])
         self.assertNotIn('data-render="placeholder"', svg)
-        self.assertIn('Relative abundance', svg)
+        self.assertIn('相对丰度', svg)
         self.assertIn('data-ms-stick=', svg)
         self.assertEqual(page.evaluate('App.doc.history.length'), before['history'] + 1)
         page.locator('.ms-modal .ui-modal-close').click()
@@ -191,7 +200,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         page.wait_for_function('() => App.doc?.elements?.some(e=>e.chart?.data?.source_info?.ms_store)')
         page.locator('#btn-ms-workbench').click()
         page.get_by_role('button', name='打开质谱工作台', exact=True).click()
-        page.wait_for_selector('[data-testid="ms-overview-plot"] svg')
+        page.wait_for_selector('[data-testid="ms-chromatogram"] svg')
         page.get_by_test_id('ms-kind').select_option('eic')
         page.get_by_test_id('ms-ions').fill('43,57')
         page.get_by_test_id('ms-chrom-load').click()
@@ -244,7 +253,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         self.assertEqual(response.value.status, 200, response.value.text())
         page.wait_for_function("() => document.querySelector('[data-testid=ms-reference-links]').textContent.includes('未匹配')")
         self.assertEqual(page.get_by_test_id('ms-sheet').input_value(), '1')
-        self.assertIn('Reference candidate', page.get_by_test_id('ms-peaks').inner_text())
+        self.assertIn('参考候选', page.get_by_test_id('ms-peaks').inner_text())
         self.assertIn('参考候选', page.get_by_test_id('ms-peaks').inner_text())
         self.assertIn('烃类', page.get_by_test_id('ms-peaks').inner_text())
         self.assertEqual(page.locator('[data-peak-id="0"] td:nth-child(3)').inner_text(), before)
@@ -273,6 +282,8 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         page.wait_for_selector('[data-reference-index="0"]')
         self.assertIn('可能重复/重叠积分', page.get_by_test_id('ms-reference-links').inner_text())
         self.assertIn('原表行 2', page.get_by_test_id('ms-reference-links').inner_text())
+        page.get_by_test_id('ms-columns').locator('summary').click()
+        page.get_by_test_id('ms-column-7').check()
         self.assertIn('参考 SI', page.get_by_test_id('ms-peaks').inner_text())
         with page.expect_download() as pending:
             page.get_by_test_id('ms-csv-export').click()
@@ -319,7 +330,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         page.wait_for_selector('[data-testid=ms-exclusions] td')
         self.assertIn('SI 低于阈值', page.get_by_test_id('ms-exclusions').inner_text())
         self.assertIn('80', page.get_by_test_id('ms-composition-results').inner_text())
-        self.assertIn('返回的重复积分警告',page.get_by_test_id('ms-composition-warnings').inner_text())
+        self.assertIn('返回的重复积分警告',page.get_by_test_id('ms-warnings').text_content())
         self.assertIn('Duplicate candidate',page.get_by_test_id('ms-missing-rows').inner_text())
         self.assertIn('组成合计',page.get_by_test_id('ms-composition-totals').inner_text())
         page.get_by_test_id('ms-rule-percent-basis').select_option('renormalized')
@@ -354,7 +365,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         before=page.evaluate('App.doc.elements.length')
         page.get_by_test_id('ms-composition-insert').click()
         page.wait_for_function("()=>document.querySelector('[data-testid=ms-composition-status]').textContent.includes('总量为零')")
-        self.assertIn('全部保留面积为零',page.get_by_test_id('ms-composition-results').inner_text())
+        self.assertIn('全部保留面积为零',page.get_by_test_id('ms-warnings').text_content())
         self.assertIn('缺失值候选',page.get_by_test_id('ms-composition-results').inner_text())
         self.assertEqual(page.evaluate('App.doc.elements.length'),before)
         self.assertEqual(page.get_by_role('button',name='确认插入组成图',exact=True).count(),0)
@@ -373,6 +384,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
             route.fulfill(response=response,json=payload)
         page.route('**/api/ms/gcms/validate',validate)
         self.import_open(page)
+        self.advanced(page)
         self.assertEqual(page.get_by_test_id('ms-param-spectrum_bin_da').input_value(),'')
         page.get_by_test_id('ms-validate').click()
         page.wait_for_function("()=>!document.querySelector('[data-testid=ms-validate]').disabled")
@@ -409,6 +421,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
     def test_rt_only_reopen_preserves_extraction_parameters_without_detecting(self):
         page=self.page()
         self.import_open(page)
+        self.advanced(page)
         page.get_by_test_id('ms-param-apex_scans').fill('3')
         page.get_by_test_id('ms-rt').fill('3')
         page.get_by_test_id('ms-spectrum-load').click()
@@ -632,6 +645,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         page.get_by_test_id('ms-reference-compare').click()
         page.wait_for_function("()=>!document.querySelector('[data-testid=ms-reference-compare]').disabled")
         self.assertTrue(page.get_by_test_id('ms-review-0').is_checked())
+        self.advanced(page)
         page.get_by_test_id('ms-confirm-peaks').click()
         page.wait_for_function("()=>!document.querySelector('[data-testid=ms-confirm-peaks]').disabled")
         self.assertTrue(page.get_by_test_id('ms-review-0').is_checked())
@@ -648,6 +662,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         page.get_by_test_id('ms-reference-compare').click()
         page.wait_for_function("()=>!document.querySelector('[data-testid=ms-reference-compare]').disabled")
         page.get_by_test_id('ms-review-0').check()
+        self.advanced(page)
         page.get_by_test_id('ms-param-min_prominence').fill('101')
         page.get_by_test_id('ms-validate').click()
         page.wait_for_function("()=>!document.querySelector('[data-testid=ms-confirm-peaks]').disabled")
@@ -716,7 +731,7 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         with page.expect_download() as pending:
             page.get_by_test_id('ms-reviewed-csv-export').click()
         raw=Path(pending.value.path()).read_text(encoding='utf-8-sig')
-        self.assertIn('# 报告规则',raw);self.assertIn('# 百分比分母',raw)
+        self.assertTrue(raw.startswith('"峰ID"'));self.assertNotIn('# 报告规则',raw)
         parsed=list(csv.reader(io.StringIO(raw)));start=next(i for i,row in enumerate(parsed) if row[0]=='峰ID')
         rows=list(csv.DictReader(io.StringIO('\n'.join(raw.splitlines()[start:]))))
         self.assertEqual(len(rows),2)
@@ -823,11 +838,169 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         self.assertIn('完整精确检索',text)
         self.assertRegex(text,r'服务计算 [0-9.e+-]+ s；请求往返 [0-9.]+ s')
 
+    def test_u02_first_screen_steps_recommended_detection_and_warning_count(self):
+        page=self.page(1366,768)
+        def validate(route):
+            response=route.fetch();data=response.json()
+            data['result']['warnings']=['同一限制','同一限制','另一限制']
+            route.fulfill(response=response,json=data)
+        page.route('**/api/ms/gcms/validate',validate)
+        self.import_open(page)
+        self.assertIsNone(page.get_by_test_id('ms-advanced').get_attribute('open'))
+        self.assertEqual(page.locator('.ms-steps button').all_text_contents(),['1 检峰','2 查看质谱','3 参考峰表','4 谱库候选','5 复核与导出','6 插图'])
+        for w,h in [(1366,768),(1920,1080)]:
+            page.set_viewport_size({'width':w,'height':h})
+            page.locator('.ms-modal .ui-modal-body').evaluate('(e)=>e.scrollTop=0')
+            box=page.get_by_test_id('ms-chromatogram').bounding_box()
+            self.assertGreater(box['height'],150)
+            self.assertLess(box['y']+box['height'],h-65)
+            modal=page.locator('.ms-modal').bounding_box()
+            self.assertGreater(modal['width'],w*.93)
+            self.assertLessEqual(modal['width'],w*.96)
+        panel=page.get_by_test_id('ms-warnings')
+        panel.locator('summary').click()
+        self.assertEqual(panel.get_by_text('同一限制',exact=True).count(),1)
+        self.assertIn(str(panel.locator('li').count())+' 项',panel.locator('summary').inner_text())
+        page.get_by_test_id('ms-recommended-peaks').click()
+        page.wait_for_selector('[data-peak-id="0"]')
+        self.assertTrue(self.workbench_record(page)['detected'])
+        self.assertIsNone(page.get_by_test_id('ms-advanced').get_attribute('open'))
+
+    def test_u03_sort_extremes_and_click_snaps_to_detected_apex(self):
+        wide=self.data_dir/'wide-second.cdf';make_cdf(wide,second_width=.18)
+        page=self.page();self.import_open(page,wide);self.detect(page)
+        # These deliberately different height/area orders expose the two button meanings.
+        page.get_by_test_id('ms-sort-height').click()
+        self.assertEqual(page.locator('[data-peak-id]').first.get_attribute('data-peak-id'),'0')
+        page.get_by_test_id('ms-sort-height').click()
+        self.assertEqual(page.locator('[data-peak-id]').first.get_attribute('data-peak-id'),'1')
+        for key,col in [('area',3),('snr',12),('rt_min',2)]:
+            page.get_by_test_id('ms-sort-'+key).click()
+            values=[float(v) for v in page.locator('[data-peak-id] td:nth-child('+str(col)+')').all_text_contents()]
+            self.assertEqual(values,sorted(values,reverse=key!='rt_min'))
+        for tid,peak_id in [('ms-highest-peak',0),('ms-largest-area-peak',1)]:
+            with page.expect_response('**/api/ms/gcms/spectrum') as response:
+                page.get_by_test_id(tid).click()
+            self.assertEqual(response.value.request.post_data_json['peak_id'],peak_id)
+        graph=page.get_by_test_id('ms-chromatogram');graph.scroll_into_view_if_needed()
+        box=graph.locator('svg').bounding_box()
+        # Click 5.94 min: not a detected apex; nearest detected apex is ~5.999 min.
+        page.mouse.click(box['x']+box['width']*(58+(5.94-.5)/9*680)/760,box['y']+box['height']*.5)
+        page.wait_for_function("()=>document.querySelector('[data-testid=ms-status]').textContent.includes('已吸附')")
+        self.assertEqual(self.workbench_record(page)['selected']['peak_id'],1)
+        self.assertAlmostEqual(float(page.get_by_test_id('ms-rt').input_value()),6,delta=.005)
+
+    def test_u04_bulk_adoption_is_explicit_independent_and_row_undoable(self):
+        import openpyxl
+        table=self.data_dir/'blank-reference.xlsx';make_peak_table(table)
+        workbook=openpyxl.load_workbook(table)
+        workbook['synthetic-gcms'].append([3,6.01,500,0,400])
+        workbook.save(table)
+        page=self.page();self.import_open(page);self.detect(page)
+        page.get_by_test_id('ms-reference-file').set_input_files(str(table))
+        page.wait_for_selector('[data-reference-index="0"]')
+        page.get_by_test_id('ms-review-name-0').fill('原有名称')
+        page.get_by_test_id('ms-review-name-1').fill('保留已有名称')
+        page.get_by_test_id('ms-review-0').check()
+        self.assertEqual(page.get_by_test_id('ms-review-name-0').input_value(),'原有名称')
+        self.assertIn('将采纳 2',page.get_by_test_id('ms-adoption-summary').inner_text())
+        self.assertIn('名称 1 行、类别 1 行',page.get_by_test_id('ms-adoption-summary').inner_text())
+        self.assertIn('逐峰复核表',page.get_by_test_id('ms-source-explanation').inner_text())
+        page.get_by_test_id('ms-adopt-all').click()
+        page.wait_for_function("()=>document.querySelector('[data-testid=ms-review-name-0]').value==='参考候选'")
+        self.assertEqual(page.get_by_test_id('ms-review-category-0').input_value(),'烃类')
+        self.assertEqual(page.get_by_test_id('ms-review-name-1').input_value(),'保留已有名称')
+        self.assertTrue(page.get_by_test_id('ms-review-0').is_checked())
+        self.assertTrue(page.get_by_test_id('ms-include-0').is_checked())
+        self.assertFalse(page.get_by_test_id('ms-label-0').is_checked())
+        page.get_by_test_id('ms-adopt-all').click()
+        page.get_by_test_id('ms-undo-reference-0').click()
+        page.wait_for_function("()=>document.querySelector('[data-testid=ms-review-name-0]').value==='原有名称'")
+        self.assertEqual(page.get_by_test_id('ms-review-category-0').input_value(),'')
+        page.get_by_test_id('ms-composition-source').select_option('reference')
+        self.assertIn('原始行',page.get_by_test_id('ms-source-explanation').inner_text())
+
+    def test_u05_immediate_si_availability_names_source_and_needs_no_condition(self):
+        page=self.page();self.import_open(page);self.detect(page);self.link_reference(page)
+        page.wait_for_selector('[data-reference-index="0"]')
+        text=page.get_by_test_id('ms-si-availability').inner_text()
+        self.assertIn('逐峰复核表，2 峰；SI 可用 0，缺少 2',text)
+        page.get_by_test_id('ms-composition-source').select_option('reference')
+        self.assertIn('参考工作簿「synthetic-gcms」，2 行；SI 可用 2，缺少 0',page.get_by_test_id('ms-si-availability').inner_text())
+        page.get_by_test_id('ms-sheet').select_option('0')
+        self.assertIn('参考工作簿「other-run」，1 行；SI 可用 0，缺少 1',page.get_by_test_id('ms-si-availability').inner_text())
+        page.get_by_test_id('ms-rule-preset').select_option('lab')
+        self.assertEqual(page.get_by_test_id('ms-composition-condition').input_value(),'')
+        page.get_by_test_id('ms-composition-preview').click()
+        self.assertIn('参考工作簿「other-run」有 1 个峰缺少 SI',page.get_by_test_id('ms-composition-status').inner_text())
+        self.assertNotIn('请填写',page.get_by_test_id('ms-composition-status').inner_text())
+
+    def test_u08_clean_ledger_and_filtered_report_with_sidecar_metadata(self):
+        page=self.page();self.import_open(page);self.detect(page)
+        page.get_by_test_id('ms-rule-preset').select_option('custom')
+        page.get_by_test_id('ms-rule-top').fill('1')
+        downloads=[];page.on('download',lambda d: downloads.append(d))
+        page.get_by_test_id('ms-reviewed-csv-export').click()
+        page.wait_for_function("()=>document.querySelector('[data-testid=ms-status]').textContent.includes('已导出复核明细')")
+        page.wait_for_timeout(100)
+        self.assertEqual(len(downloads),2)
+        raw=Path(downloads[0].path()).read_bytes()
+        self.assertTrue(raw.startswith(b'\xef\xbb\xbf'))
+        ledger=list(csv.DictReader(io.StringIO(raw.decode('utf-8-sig'))))
+        self.assertEqual(len(ledger),2)
+        self.assertEqual(set(map(len,csv.reader(io.StringIO(raw.decode('utf-8-sig'))))),{26})
+        self.assertIn('未筛选明细',Path(downloads[1].path()).read_text(encoding='utf-8-sig'))
+        page.get_by_test_id('ms-report-csv-export').click()
+        page.wait_for_function("()=>document.querySelector('[data-testid=ms-status]').textContent.includes('已导出报告表 1 行')")
+        page.wait_for_timeout(100)
+        report=list(csv.DictReader(io.StringIO(Path(downloads[2].path()).read_text(encoding='utf-8-sig'))))
+        self.assertEqual(len(report),1);self.assertEqual(report[0]['峰ID'],'0')
+        self.assertLess(float(report[0]['报告面积_pct_当前分母']),100)
+        metadata=json.loads(Path(downloads[3].path()).read_text(encoding='utf-8-sig'))
+        self.assertEqual(metadata['report_rule']['top_n_by_area'],1)
+        self.assertEqual(metadata['excluded_peaks'][0]['row'],1)
+        page.get_by_test_id('ms-rule-percent-basis').select_option('renormalized')
+        page.get_by_test_id('ms-report-csv-export').click()
+        page.wait_for_timeout(200)
+        report=list(csv.DictReader(io.StringIO(Path(downloads[4].path()).read_text(encoding='utf-8-sig'))))
+        self.assertAlmostEqual(float(report[0]['报告面积_pct_当前分母']),100)
+        # Reference source uses workbook rows, not the two engine rows or their IDs.
+        self.link_reference(page);page.get_by_test_id('ms-composition-source').select_option('reference')
+        page.get_by_test_id('ms-rule-preset').select_option('lab')
+        page.get_by_test_id('ms-report-csv-export').click()
+        page.wait_for_timeout(200)
+        report=list(csv.DictReader(io.StringIO(Path(downloads[6].path()).read_text(encoding='utf-8-sig'))))
+        self.assertEqual(len(report),1);self.assertEqual(report[0]['参考原表行'],'2')
+        self.assertEqual(report[0]['SI_原尺度'],'90')
+
+    def test_u11_column_chooser_integer_counts_and_chinese_reference_figure(self):
+        page=self.page(1920,1080);self.import_open(page);self.detect(page);self.link_reference(page)
+        self.assertFalse(page.locator('[data-peak-id="0"] td:nth-child(15)').is_visible())
+        page.get_by_test_id('ms-columns').locator('summary').click();page.get_by_test_id('ms-column-14').check()
+        self.assertTrue(page.locator('[data-peak-id="0"] td:nth-child(15)').is_visible())
+        page.get_by_test_id('ms-composition-source').select_option('reference')
+        page.get_by_test_id('ms-composition-condition').fill('300')
+        page.get_by_test_id('ms-composition-insert').click()
+        page.get_by_role('button',name='确认插入组成图',exact=True).click()
+        page.wait_for_function("()=>document.querySelector('[data-testid=ms-status]').textContent.includes('已插入当前')")
+        self.assertIn('输入峰 2；保留峰 2',page.get_by_test_id('ms-composition-totals').inner_text())
+        svg=page.evaluate('FigExport.toSVGString(App.doc,{panel_id:App.doc.elements.at(-1).id})')
+        self.assertIn('面积',svg);self.assertNotIn('Unassigned',svg);self.assertNotIn('Reporting rule:',svg)
+
+    def test_batch_entry_hook_passes_current_run_and_transaction_helpers(self):
+        page=self.page();self.import_open(page)
+        page.evaluate('''()=>{window.MSBatch={open(ctx){window.batchHook={docId:ctx.docId,file:ctx.info.file_name,helpers:['openRuns','post','chartElement','insertCharts'].every(k=>typeof ctx[k]==='function')};}};}''')
+        page.get_by_test_id('ms-overlay-runs-load').click()
+        result=page.evaluate('window.batchHook')
+        self.assertEqual(result['file'],'synthetic-gcms.cdf')
+        self.assertEqual(result['docId'],page.evaluate('App.doc.id'))
+        self.assertTrue(result['helpers'])
+
     @unittest.skipUnless(Path('F:/2026-11/GCMS数据/HTL-300-oil.qgd').is_file(), 'F: real GC-MS data absent')
     def test_real_qgd_import_smoke(self):
         page = self.page()
         self.import_open(page, Path('F:/2026-11/GCMS数据/HTL-300-oil.qgd'), scans=8100)
-        page.get_by_test_id('ms-confirm-peaks').click()
+        page.get_by_test_id('ms-recommended-peaks').click()
         page.wait_for_selector('[data-peak-id="0"]', timeout=120000)
         page.get_by_test_id('ms-rt').fill('22.877')
         page.get_by_test_id('ms-spectrum-load').click()
