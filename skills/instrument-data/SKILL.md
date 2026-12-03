@@ -40,6 +40,13 @@ description: 仪器原始数据直读与表征出图技能（属于 figure-drawi
 5. 峰谱可用 `link/gcms-library` 送入用户明确提供的谱库；结果措辞必须是“候选 + 得分 + 歧义/限制”。HRMS 通过 `link/hrms-formula` 显式选择峰和电荷；在线同位素通过 `link/online-label` 处理用户确认已校正的同位素通道，不能把原始通道直接当富集度。
 6. `figure_ms_figure` 用 `tpl-gcms-tic-overlay`、`tpl-ms-stick`、`tpl-gcms-class-composition` 建图，传路由 result 或显式表格。注明 TIC 偏移比例、杆谱基峰归一、组成百分比来源及面积不等于质量分数的图注。导出保留 project 和 summary，检查 PNG 标签重叠/裁切，再交付 SVG/PDF/PNG。精确形状和当前 HTTP 导出集成边界见 `docs/ms/figures.md`。
 
+## 电池：充放电、dQ/dV、保持率与倍率
+
+1. 对 Neware / LAND / BioLogic 或整理后的电池循环表，先调用 `figure_battery_analyze {table, column_roles?, units?, active_mass_mg?, selected_cycles?, dq_dv?}`；有歧义列时显式传 `column_roles` 和 `units`，不把通用 `x/y` 猜成电压/容量（LAND 的 x 可能是时间）。
+2. 未提供正数活性物质质量 `active_mass_mg` 且源表不是比容量时，保持绝对容量 `mAh` 并转述缺质量警告，**不推算 `mAh g⁻¹`**；源表已是比容量时原样保留。
+3. 选定循环默认 `1/2/50/100` 圈，缺圈跳过并告警，不替补；`dQ/dV` 先在电压网格线性插值再对 Q 做奇数窗口居中移动平均后求导（默认 `grid_points=200`、`window=7`，在参数里如实记录）；库仑效率按 `100 × discharge / charge` 计算且不裁剪，倍率档位标注实测 `mA`（仅源表给出 `c_rate` 时才标 C 倍率）。
+4. 用分析结果表配合四个模板出图：`tpl-battery-voltage-capacity`（选定圈电压-容量，按圈渐变色）、`tpl-battery-dqdv`（微分容量 dQ/dV，保留导数符号）、`tpl-battery-retention-ce`（容量保持率左轴 + 库仑效率右轴 `axes.y2`）、`tpl-battery-rate-performance`（倍率阶段容量）。画布默认刻度朝内且无背景网格线。
+
 ## 边界
 
 - 参考峰位是经验范围，会随校准方式、化学环境、仪器分辨率和通能变化。拟合结果是“在用户确认的模型下”的结果，不能证明化学态归属，也不能代替审稿意见。
