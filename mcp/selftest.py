@@ -2571,9 +2571,9 @@ function lastAction(label) {
   return action;
 }
 (async () => {
-  await test('文件accept包含xlsx/xlsm/xls且File.arrayBuffer走真实HTTP而非CSV parser', async () => {
+  await test('文件选择不过滤注册表支持的仪器格式及表格', async () => {
     const input = Import.openData();
-    for (const ext of ['.xlsx', '.xlsm', '.xls']) assert.ok(input.getAttribute('accept').includes(ext));
+    assert.strictEqual(input.getAttribute('accept'), '');
     assert.strictEqual(App.commits, 0);
   });
 

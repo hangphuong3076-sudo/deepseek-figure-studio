@@ -119,7 +119,14 @@
         source: "user",
         checkpoint: true
       });
-      toast("已保存：" + docTitle(global.App.doc), { type: "success" });
+      var hasGCMS = (global.App.doc.elements || []).some(function (element) {
+        var info = element.chart && element.chart.data && element.chart.data.source_info;
+        return info && info.instrument && info.instrument.technique === "gcms";
+      });
+      toast("已保存到本机工程库（本浏览器）：" + docTitle(global.App.doc) +
+        "；含图表、图中数据与编辑历史" + (hasGCMS ? "（含已有逐峰复核）" : "") + "。" +
+        "原始数据文件未嵌入" + (hasGCMS ? "，换电脑继续分析需同时带上原始仪器文件（如 .qgd）与峰表。" : "。") +
+        "可在工程面板点「导出工程文件」下载工程。", { type: "success", ms: 15000 });
       Store.refreshList();
       return project;
     },

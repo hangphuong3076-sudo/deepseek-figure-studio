@@ -105,6 +105,36 @@ class WorkbenchExportBrowserTest(unittest.TestCase):
         cls.browser = _launch_chromium(cls.pw)
         cls.addClassCleanup(cls.browser.close)
 
+    def test_dialog_defaults_to_only_one_selected_chart_with_readable_scope(self):
+        context = self.browser.new_context()
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.goto(self.server.base)
+        page.wait_for_function('() => window.App?.doc && window.Exporter')
+        page.evaluate("async () => {" + FIXTURE_JS + r"""
+          const d=sharedDoc();
+          d.elements.find(e=>e.id==='chart-0').chart.title='TIC 叠图';
+          await App.publishDoc(d);
+        }""")
+        for selection, expected in [([], 'canvas'), (['chart-0'], 'panel'),
+                                    (['chart-0', 'chart-1'], 'canvas'),
+                                    (['grid'], 'canvas'), (['missing'], 'canvas')]:
+            page.evaluate('(ids) => App.select(ids)', selection)
+            page.locator('#btn-export').click()
+            dialog = page.locator('[data-export-dialog]')
+            scope = dialog.locator('select').first
+            self.assertEqual(scope.input_value(), expected,
+                             str(page.evaluate('({selected:App.selection(), elements:App.doc.elements.map(e=>[e.id,e.type])})')))
+            text = dialog.inner_text()
+            self.assertNotIn('panel/chart', text)
+            self.assertNotIn('chart-0', text)
+            if expected == 'panel':
+                self.assertIn('已选图表：TIC 叠图', text)
+                self.assertNotIn('chart-0', dialog.locator('input[type="text"]').input_value())
+                scope.select_option('canvas')
+                self.assertIn('将导出整个画布', dialog.inner_text())
+            page.keyboard.press('Escape')
+
     def test_screen_svg_png_pdf_share_legend_and_png_dpi(self):
         from PIL import Image
         context = self.browser.new_context()

@@ -16,6 +16,7 @@ page.mouse / page.keyboard 真实输入，仅状态断言用只读 evaluate。
 """
 import base64
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -76,6 +77,54 @@ def _rect_in_view(rect, vw, vh, label, test):
 @unittest.skipUnless(HAS_PLAYWRIGHT,
                      "Python playwright + chromium/Chrome 不可用，跳过")
 class WizardUITest(unittest.TestCase):
+    def test_gcms_picker_single_run_and_structural_blanks(self):
+        from test_ms_workbench_ui import make_cdf
+        path = Path(self.fixtures) / 'single-gcms.cdf'
+        make_cdf(path)
+        page = self.open_page(1366, 768)
+        with page.expect_file_chooser() as fc:
+            self.import_button(page, '导入数据').click()
+        # Registry detection also supports numbered/extensionless files; no
+        # browser extension filter may hide any registered format, including QGD.
+        self.assertEqual(fc.value.element.get_attribute('accept'), '')
+        fc.value.set_files(str(path))
+        page.wait_for_selector('.dw-step[data-step="instrument"]:not([hidden])')
+        self.assertEqual(page.locator('input[name="instrument-layout"]:checked').input_value(), 'each')
+        self.assertEqual(page.locator('[data-instrument-block]:checked').count(), 1)
+        page.locator('[data-wizard-action="next"]').click()
+        card = page.locator('[data-wizard-quickcard]').inner_text()
+        self.assertIn('GC-MS TIC / BPC 色谱（单运行）', card)
+        self.assertNotIn('多温度', card)
+        self.assertNotIn('结构性空值', page.locator('[data-wizard-data] thead').inner_text())
+        page.locator('.dw-steps [data-step-btn="1"]').click()
+        page.locator('[data-instrument-block="bpc"]').check()
+        page.locator('input[name="instrument-layout"][value="overlay"]').check()
+        page.locator('[data-wizard-action="next"]').click()
+        header = page.locator('[data-wizard-data] thead').inner_text()
+        self.assertEqual(header.count('结构性空值（不同数据块）1001'), 2)
+        self.assertNotIn('缺 1001', header)
+        # Build both single-run curves with complete data, rather than treating
+        # TIC/BPC as two runs of a multi-temperature overlay.
+        page.locator('.dw-steps [data-step-btn="1"]').click()
+        page.locator('input[name="instrument-layout"][value="each"]').check()
+        page.locator('[data-wizard-action="next"]').click()
+        page.locator('[data-wizard-quick]').click()
+        page.wait_for_function("() => !document.querySelector('.dw-modal')")
+        charts = page.evaluate('App.doc.elements.filter(e=>e.type==="chart").map(e=>e.chart)')
+        self.assertEqual(len(charts), 2)
+        for chart in charts:
+            self.assertEqual(chart['chartType'], 'line')
+            self.assertEqual(len(chart['data']['inline']['rows']), 1001)
+            self.assertEqual(chart['characterization']['technique'], 'GC-MS')
+        while page.locator('#modal-root > .ui-modal-overlay').count():
+            page.locator('#modal-root > .ui-modal-overlay').last.locator('.ui-modal-close').click()
+        page.locator('#tab-store').click()
+        page.locator('#panel-store').get_by_role('button', name='保存', exact=True).click()
+        page.wait_for_function("() => document.querySelector('#toast-root').textContent.includes('已保存到本机工程库')")
+        feedback = page.locator('#toast-root').inner_text()
+        for phrase in ['本浏览器', '逐峰复核', '原始数据文件未嵌入', '峰表', '导出工程文件']:
+            self.assertIn(phrase, feedback)
+
     @classmethod
     def setUpClass(cls):
         if not SAMPLE_CSV.exists():
@@ -85,7 +134,8 @@ class WizardUITest(unittest.TestCase):
         venv_python = ROOT / ".venv" / "Scripts" / "python.exe"
         cls.server = _ViewerServer(
             cls.datadir,
-            python_exe=str(venv_python) if venv_python.is_file() else None)
+            python_exe=os.environ.get('FIGURE_TEST_PYTHON',
+                str(venv_python) if venv_python.is_file() else None))
         try:
             cls.server.wait_ready()
         except Exception:

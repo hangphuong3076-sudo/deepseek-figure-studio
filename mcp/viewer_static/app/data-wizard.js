@@ -1514,6 +1514,22 @@
           }));
         }
         var miss = columnMissing(effectiveData(), name);
+        var structural = 0;
+        if (miss && instrumentFlow && instrumentFlow.dataset.technique === 'gcms' && instrumentMode === 'overlay') {
+          var blockIndex = data.columns.indexOf('Block');
+          var blocksWithoutColumn = instrumentFlow.blocks.filter(function (block) {
+            return block.data.columns.indexOf(name) < 0;
+          }).map(function (block) { return block.label; });
+          structural = effectiveData().rows.filter(function (row) {
+            return blocksWithoutColumn.indexOf(row[blockIndex]) >= 0;
+          }).length;
+          if (structural) badges.appendChild(h('span', {
+            'class': 'dw-badge', text: '结构性空值（不同数据块）' + structural,
+            style: 'white-space:normal;max-width:120px;line-height:1.3',
+            title: '此列不属于另一类数据块，空值不代表测量丢失，不影响当前曲线'
+          }));
+        }
+        miss -= structural;
         if (miss) {
           badges.appendChild(h('span', { 'class': 'dw-badge dw-badge-miss', text: '缺 ' + miss }));
         }
@@ -1859,7 +1875,7 @@
       var tpl0 = P.template(rec0.template_id);
       card.appendChild(h('div', { 'class': 'dw-reccard-title' }, [
         h('span', { 'class': 'dw-badge dw-badge-rec', text: '推荐' }),
-        document.createTextNode(' ' + (tpl0 ? tpl0.name : rec0.template_id))
+        document.createTextNode(' ' + (rec0.name || (tpl0 ? tpl0.name : rec0.template_id)))
       ]));
       var inferred = inferredDraft(rec0.template_id);
       var map0 = JSON.parse(JSON.stringify(inferred.mapping));
@@ -1934,7 +1950,7 @@
         var radio = h('input', {
           type: 'radio', name: 'wizard-template',
           checked: rec.template_id === draft.templateId,
-          'aria-label': '模板 ' + (tpl ? tpl.name : rec.template_id)
+          'aria-label': '模板 ' + (rec.name || (tpl ? tpl.name : rec.template_id))
         });
         radio.addEventListener('change', function () {
           if (radio.checked) onPicked(rec.template_id);
@@ -1946,7 +1962,7 @@
           radio,
           h('div', { 'class': 'dw-card-body' }, [
             h('div', { 'class': 'dw-card-title' }, [
-              h('span', { 'text': (tpl ? tpl.name : rec.template_id) + ' ' }),
+              h('span', { 'text': (rec.name || (tpl ? tpl.name : rec.template_id)) + ' ' }),
               h('span', { 'class': 'dw-badge ' + badgeCls, text: badgeText })
             ]),
             h('div', {
@@ -2639,6 +2655,10 @@
               var modeInput = instrumentStep.querySelector(
                 'input[name="instrument-layout"]:checked');
               instrumentMode = modeInput ? modeInput.value : instrumentFlow.defaultMode;
+              if (instrumentFlow.dataset.technique === 'gcms') {
+                instrumentFlow.recommendations[0].template_id = instrumentMode === 'overlay'
+                  ? 'tpl-line-multi' : 'tpl-line';
+              }
               instrumentSelection = selected;
               var selectedBlocks = instrumentFlow.blocks.filter(function (block) {
                 return selected.indexOf(block.id) >= 0;

@@ -1606,6 +1606,15 @@
       var flow = makeInstrumentFlow(
         result.dataset, result.detection || [detection], blocks, result.elements, result.drift);
       if (global.MsWorkbench) global.MsWorkbench.attach(flow, result.dataset);
+      if (result.dataset.technique === 'gcms') {
+        // One file is one run; TIC/BPC blocks are not separate temperatures.
+        flow.defaultMode = 'each';
+        var tic = blocks.find(function (block) { return /^tic$/i.test(block.id); }) || blocks[0];
+        flow.defaultSelection = tic ? [tic.id] : [];
+        flow.recommendations = [{ template_id: 'tpl-line', score: 100,
+          name: 'GC-MS TIC / BPC 色谱（单运行）',
+          reasons: ['每个色谱区块一张曲线图；多运行比较请到质谱工作台添加运行'] }];
+      }
       if (!flow.recommendations.length) {
         throw new Error('该技术没有可用的图表模板');
       }
@@ -2394,7 +2403,7 @@
     }
     btn('导入数据', function () {
       try { openData(); } catch (err) { toastError('打开文件选择失败：' + err.message); }
-    });
+    }).title = '导入仪器数据或表格（含 GC-MS .qgd、mzML、XPS .vms…）';
     btn('粘贴数据', function () {
       try { openDataPaste(); } catch (err) { toastError('打开粘贴导入失败：' + err.message); }
     }).title = '直接粘贴 CSV/TSV/JSON 文本建图（不依赖文件选择框）';
@@ -2408,14 +2417,9 @@
   // Import.openData(cb?) — text data stays local; Excel uses the local workbench API.
   function openData(cb) {
     requireApp();
-    var input = fileInput(
-      '.csv,.json,.tsv,.xlsx,.xlsm,.xls,.txt,.vms,.spe,.sle,.wdf,.wip,' +
-      '.raw,.brml,.ras,.rasx,.xrdml,.spa,.jdx,.dx,.aif,.rep,.msa,.spc,' +
-      '.h5oina,.mpt,.mpr,.dta,.ndax,.ngb,.cdf,.d,text/csv,application/json,' +
-      'text/tab-separated-values,' +
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,' +
-      'application/vnd.ms-excel.sheet.macroenabled.12,application/vnd.ms-excel',
-      function (file) {
+    // The registry detects content, including extensionless/numbered files.
+    // Accept all files rather than maintaining a second, incomplete format list.
+    var input = fileInput('', function (file) {
       picked = true;
       routeInstrumentOrTable(file, cb);
     });
