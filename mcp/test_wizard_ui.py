@@ -1058,8 +1058,23 @@ class WizardUITest(unittest.TestCase):
             timeout=10000)
         self.goto_step(page, 5)
         page.locator('[data-wizard-action="create"]').click()
+        page.wait_for_function("() => !document.querySelector('.dw-modal')",
+                               timeout=30000)
+        # GC-MS imports may stack a follow-up "open the workbench" offer after
+        # the wizard closes; dismiss it so callers start from a clean canvas.
         try:
-            self.wait_overlays(page, 0, timeout=30000)
+            page.wait_for_selector(
+                '#modal-root > .ui-modal-overlay:has-text("GC-MS 数据已导入")',
+                timeout=2000)
+        except Exception:
+            pass
+        offer = page.locator('#modal-root > .ui-modal-overlay',
+                             has_text='GC-MS 数据已导入')
+        while offer.count():
+            offer.last.locator('.ui-modal-close').click()
+            page.wait_for_timeout(150)
+        try:
+            self.wait_overlays(page, 0, timeout=10000)
         except Exception:
             self.fail("instrument chart create did not close the wizard: " +
                       page.locator(".ui-modal-overlay").last.inner_text()[-800:] +

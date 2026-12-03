@@ -214,7 +214,14 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
     def test_overlay_from_open_tabs_and_single_undo(self):
         alternate = self.data_dir / 'second-gcms.cdf'
         make_cdf(alternate)
-        page = self.page()
+        ctx = self.browser.new_context(viewport={'width': 1440, 'height': 1000})
+        self.addCleanup(ctx.close)
+        page = ctx.new_page()
+        page.goto(self.server.base)
+        page.wait_for_function('() => window.MsWorkbench && window.App?.doc && window.FigPresets')
+        # With the batch dialog unavailable the workbench keeps its built-in
+        # inline run picker; exercise that fallback path.
+        page.evaluate('() => { window.MSBatch = undefined; }')
         self.import_open(page)
         page.locator('.ms-modal .ui-modal-close').click()
         self.import_open(page, alternate)
