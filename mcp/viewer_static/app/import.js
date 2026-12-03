@@ -815,9 +815,21 @@
           return item.name === name;
         })[0];
         var expectedUnit = (fallback || '').match(/\(([^)]+)\)/);
-        return column && column.quantity === quantity &&
-          (!column.unit || !expectedUnit || column.unit === expectedUnit[1])
-          ? (fallback || name) : (name || fallback || '—');
+        if (column && column.quantity === quantity) {
+          if (!expectedUnit) return fallback || name;
+          if (column.unit && column.unit === expectedUnit[1]) return fallback || name;
+        }
+        if (column && name) {
+          var unit = String(column.unit || '').trim();
+          if (unit && unit !== '1' &&
+              !(column.quantity === 'mass_to_charge' && unit === 'Th') &&
+              !/未验证|[()（）]/.test(unit) &&
+              name.indexOf('(' + unit + ')') < 0 && name.indexOf('[' + unit + ']') < 0) {
+            return name + ' (' + unit + ')';
+          }
+          return name;
+        }
+        return name || fallback || '—';
       }
       var xLabel = axisLabel(mapping && mapping.x, info.default_x, labels[0]);
       var yLabel = axisLabel(mapping && mapping.y, info.default_y, labels[1]);

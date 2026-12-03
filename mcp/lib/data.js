@@ -676,7 +676,18 @@
   }
 
   function fmtTicks(ticks) {
-    var labels = ticks.map(fmtNum);
+    var useSci = ticks.some(function (v) {
+      return v !== null && v !== undefined && isFinite(v) &&
+        Math.abs(Math.round(v * 1e6) / 1e6) >= 1e6;
+    });
+    var labels = ticks.map(function (v) {
+      if (useSci && v !== null && v !== undefined && isFinite(v)) {
+        var r = Math.round(v * 1e6) / 1e6;
+        if (r === 0) return "0";
+        return r.toExponential(2).replace("e+", "e");
+      }
+      return fmtNum(v);
+    });
     // Preserve every unambiguous legacy label; increase precision only on collisions.
     return labels.map(function (label, i) {
       var collides = ticks.some(function (v, j) { return v !== ticks[i] && labels[j] === label; });

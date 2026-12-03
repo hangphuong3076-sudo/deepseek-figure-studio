@@ -1,7 +1,7 @@
 """Explicit links between existing MS modules; preserve every step's evidence."""
 from time import perf_counter
 
-from . import route, routes_gcms, routes_hrms, routes_chem, routes_online, chem
+from . import route, routes_gcms, routes_hrms, routes_chem, routes_online, chem, labeling as ms_labeling
 
 
 def _object(body, key):
@@ -162,10 +162,17 @@ def online_label(body, ctx):
     label = _object(body, "label")
     if set(label) != {"species", "tracer"}:
         raise ValueError("label 必须且只包含 species、tracer")
-    results = [routes_chem.labeling_gas_route({**label, "channels": {k: v[i] for k, v in data["channels"].items()}}, ctx)
-               for i in range(len(data["time"]))]
+    results = ms_labeling.gas_enrichment_series(
+        data["channels"], label["species"], label["tracer"], len(data["time"])
+    )
+    step_summaries = [r["summary"] for r in results[:32]]
+    all_warnings = list(dict.fromkeys(w for r in results for w in r["summary"].get("warnings", [])))
+    if len(results) > 32:
+        for r in results:
+            r.pop("summary", None)
     labeling = {"time_s": data["time"], "results": results,
                 "summary": {"template": "online-label-series", "parameters": label,
-                            "steps": [r["summary"] for r in results],
-                            "warnings": list(dict.fromkeys(w for r in results for w in r["summary"].get("warnings", [])))}}
+                            "counts": {"points": len(results), "step_summaries_retained": len(step_summaries)},
+                            "steps": step_summaries,
+                            "warnings": all_warnings}}
     return _finish("link/online-label", body, {"channels": channels, "labeling": labeling}, started)

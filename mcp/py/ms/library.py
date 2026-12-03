@@ -20,24 +20,38 @@ from . import NotFound, chem
 
 
 PARSER_VERSION = "ms-library/2"
-INDEX_VERSION = "nominal-stein-scott/2"
+INDEX_VERSION = "nominal-stein-scott/3"
 SCORE_SOURCE = "https://doi.org/10.1016/1044-0305(94)87009-8"
 NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+_NUMBER_RE = re.compile(NUMBER)
+_QUOTE_RE = re.compile(r'"[^"\n]*"')
+_SEP_RE = re.compile(r"[\s,;:()\[\]{}]+")
+_FAST_SPLIT_RE = re.compile(r"[\s,;]+")
+_MSP_TAG_RE = re.compile(r"^([A-Za-z][^:]*):\s*(.*)$")
+_NORM_KEY_RE = re.compile(r"[\s_#-]")
+_CAS_KEY_RE = re.compile(r"[\s#]")
+_WS_RE = re.compile(r"\s")
 
 
 def _numeric(value, name):
-    match = re.fullmatch(NUMBER, str(value).strip())
+    match = _NUMBER_RE.fullmatch(str(value).strip())
     if not match:
         raise ValueError("谱库字段 %s 缺少数值：%s" % (name, value))
     return chem.finite(match[0], name, nonnegative=True)
 
 
 def _pairs(line):
+    if '"' not in line and not any(c in line for c in "()[]{}"):
+        stripped = line.strip(" \t\r\n,;:")
+        if stripped:
+            parts = _FAST_SPLIT_RE.split(stripped)
+            if len(parts) >= 2 and len(parts) % 2 == 0 and all(_NUMBER_RE.fullmatch(p) for p in parts):
+                return [[float(parts[i]), float(parts[i + 1])] for i in range(0, len(parts), 2)]
     # MSP annotations are quoted text following each pair; do not parse their digits.
-    clean = re.sub(r'"[^"\n]*"', "", line).strip()
-    tokens = re.findall(NUMBER, clean)
-    remaining = re.sub(NUMBER, "", clean)
-    if re.sub(r"[\s,;:()\[\]{}]+", "", remaining) or len(tokens) % 2:
+    clean = _QUOTE_RE.sub("", line).strip()
+    tokens = _NUMBER_RE.findall(clean)
+    remaining = _NUMBER_RE.sub("", clean)
+    if _SEP_RE.sub("", remaining) or len(tokens) % 2:
         raise ValueError("谱库峰行必须是数值 m/z、强度配对：%s" % line)
     return [[float(tokens[i]), float(tokens[i + 1])] for i in range(0, len(tokens), 2)]
 
@@ -45,7 +59,7 @@ def _pairs(line):
 def _record(metadata, peaks, expected=None, diagnostics=None, strict=False):
     if expected is not None and len(peaks) != expected:
         raise ValueError("谱库峰数不符：声明 %d，实际 %d" % (expected, len(peaks)))
-    normalized = {re.sub(r"[\s_#-]", "", k).lower(): v for k, v in metadata.items()}
+    normalized = {_NORM_KEY_RE.sub("", k).lower(): v for k, v in metadata.items()}
     def field(*keys):
         return next((normalized[k] for k in keys if k in normalized), None)
     name = field("name", "title", "ch$name", "recordtitle")
@@ -160,17 +174,23 @@ def load_msp(text, strict=False):
                 finish()
                 metadata, peaks, expected, reading, error = {}, [], None, False, None
             continue
-        match = re.match(r"^([A-Za-z][^:]*):\s*(.*)$", line)
+        if reading and (line[0].isdigit() or line[0] in "+-."):
+            try:
+                peaks.extend(_pairs(line))
+            except ValueError as exc:
+                error = error or str(exc)
+            continue
+        match = _MSP_TAG_RE.match(line)
         if match:
             key, value = match.groups()
             if key.strip().lower() == "name" and metadata:
                 finish()
                 metadata, peaks, expected, reading, error = {}, [], None, False, None
             # NIST exports may append NIST# to the CAS# line after a semicolon.
-            if re.sub(r"[\s#]", "", key).lower() == "cas":
+            if _CAS_KEY_RE.sub("", key).lower() == "cas":
                 value = value.split(";", 1)[0]
             metadata[key.strip()] = value.strip()
-            if re.sub(r"\s", "", key).lower() in ("numpeaks", "numpeak"):
+            if _WS_RE.sub("", key).lower() in ("numpeaks", "numpeak"):
                 reading = True
                 try:
                     expected = chem.integer(value.strip(), "Num Peaks", 1)
@@ -447,8 +467,6 @@ def _index(library, records):
     """Cache normalized m/z³ I^.6 rows; JSON never contains runtime objects."""
     if isinstance(library, dict) and "_index" in library:
         return library["_index"], True
-    arrays = [chem.peak_array(r["peaks"]) for r in records]
-    groups, memberships, group_ids = _duplicate_groups(records, arrays)
     key = {"schema": PARSER_VERSION, "index": INDEX_VERSION, "mz_exponent": 3,
            "intensity_exponent": 0.6, "records": len(records)}
     digest = library.get("sha256") if isinstance(library, dict) else None
@@ -456,10 +474,29 @@ def _index(library, records):
     if digest and library.get("_data_dir"):
         suffix = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
         cache = Path(library["_data_dir"]) / "ms_library_cache" / (digest + "." + suffix + ".npz")
-    hit = cache is not None and cache.exists()
-    if hit:
-        matrix = sparse.load_npz(cache).tocsr()
-    else:
+    hit = False
+    if cache is not None and cache.exists():
+        try:
+            with np.load(cache, allow_pickle=False) as arch:
+                if "peaks_flat" in arch.files:
+                    matrix = sparse.csr_matrix(
+                        (arch["data"], arch["indices"], arch["indptr"]),
+                        shape=tuple(arch["shape"].tolist()),
+                    )
+                    peaks_flat = arch["peaks_flat"]
+                    peaks_offsets = arch["peaks_offsets"]
+                    memberships = arch["memberships"]
+                    group_ids = arch["group_ids"].tolist()
+                    arrays = [peaks_flat[peaks_offsets[i]:peaks_offsets[i + 1]] for i in range(len(records))]
+                    groups = [[] for _ in range(len(group_ids))]
+                    for idx_rec, grp in enumerate(memberships.tolist()):
+                        groups[grp].append(idx_rec)
+                    hit = True
+        except (OSError, ValueError, KeyError):
+            hit = False
+    if not hit:
+        arrays = [chem.peak_array(r["peaks"]) for r in records]
+        groups, memberships, group_ids = _duplicate_groups(records, arrays)
         values, bins, offsets = [], [], [0]
         width = int(max(a[:, 0].max() for a in arrays)) + 2
         for a in arrays:
@@ -477,7 +514,20 @@ def _index(library, records):
         matrix = (sparse.diags(1/norms) @ matrix).tocsr()
         if cache is not None:
             cache.parent.mkdir(parents=True, exist_ok=True)
-            sparse.save_npz(cache, matrix)
+            peaks_offsets = np.r_[0, np.cumsum([len(a) for a in arrays], dtype=np.int64)]
+            peaks_flat = np.concatenate(arrays, axis=0) if arrays else np.empty((0, 2))
+            np.savez_compressed(
+                cache,
+                format=np.asarray("csr"),
+                data=matrix.data,
+                indices=matrix.indices,
+                indptr=matrix.indptr,
+                shape=np.asarray(matrix.shape, dtype=np.int64),
+                peaks_flat=peaks_flat,
+                peaks_offsets=peaks_offsets,
+                memberships=memberships,
+                group_ids=np.asarray(group_ids, dtype="U64"),
+            )
     name_order = np.argsort([r["name"] for r in records], kind="stable")
     name_rank = np.empty(len(records), dtype=int)
     name_rank[name_order] = np.arange(len(records))

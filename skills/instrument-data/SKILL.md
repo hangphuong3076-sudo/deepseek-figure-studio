@@ -1,6 +1,6 @@
 ---
 name: instrument-data
-description: 仪器原始数据直读与表征出图技能（属于 figure-drawing 插件包）。用户直接给出仪器导出文件（XPS .vms/.spe/.sle/Avantage .xlsx、拉曼 .wdf/LabSpec .txt、XRD .brml/.raw/.ras/.rasx/.xrdml、红外 .spa/.jdx/OPUS、UV-Vis Cary/UVProbe、BET ASiQwin .txt/Micromeritics .xls 与文本报告/AIF、EDS .msa/.spc、电化学 CHI/BioLogic .mpt/.mpr/Gamry .DTA/Autolab NOVA、电池 Neware .ndax/LAND、热分析 NETZSCH/TA TRIOS/METTLER STARe 文本、GC-MS ANDI .cdf/Agilent data.ms 等）时使用：识别格式 → 读成带单位与采集参数的数据 → 按测试类型推荐期刊风格模板出图 → XPS/拉曼按参考峰位库与用户交互分峰拟合（组分峰填色）→ BET 比表面积 / EIS 等效电路分析。触发说法：“这是仪器导出的数据”“帮我画 XPS 分峰”“C 1s 怎么分峰”“画 Nyquist 图”“算 BET 比表面积”“直接读 .vms/.mpr/.DTA 文件”。
+description: 仪器原始数据直读与表征出图技能（属于 figure-drawing 插件包）。用户直接给出仪器导出文件（XPS .vms/.spe/.sle/Avantage .xlsx、拉曼 .wdf/LabSpec .txt、XRD .brml/.raw/.ras/.rasx/.xrdml、红外 .spa/.jdx/OPUS、UV-Vis Cary/UVProbe、BET ASiQwin .txt/Micromeritics .xls 与文本报告/AIF、EDS .msa/.spc、电化学 CHI/BioLogic .mpt/.mpr/Gamry .DTA/Autolab NOVA、电池 Neware .ndax/LAND、热分析 NETZSCH/TA TRIOS/METTLER STARe 文本、GC-MS Shimadzu .qgd/ANDI .cdf/Agilent data.ms、高分辨质谱 mzML/mzXML/MGF/文本、在线质谱 QUADERA/MASsoft/RGA 文本等）时使用：识别格式 → 读成带单位与采集参数的数据 → 按测试类型推荐期刊风格模板出图 → XPS/拉曼按参考峰位库与用户交互分峰拟合（组分峰填色）→ BET 比表面积 / EIS 等效电路 / 电池循环（电压-容量、dQ/dV、库仑效率与倍率）/ 质谱色谱与候选谱库分析。触发说法：“这是仪器导出的数据”“帮我画 XPS 分峰”“C 1s 怎么分峰”“画 Nyquist 图”“算 BET 比表面积”“分析电池充放电/dQ/dV/库仑效率”“直接读 .vms/.mpr/.DTA/.ndax/.qgd/.mzML 文件”。
 ---
 
 # instrument-data —— 仪器原始数据直读与表征出图
@@ -33,9 +33,9 @@ description: 仪器原始数据直读与表征出图技能（属于 figure-drawi
 
 ## MS：GC-MS、峰表与发表图
 
-1. 用 `figure_detect_instrument` / `figure_open_instrument` 读取支持的文件，核对 RT 单位、扫描模式、极性与导入警告。Shimadzu `.qgd` 在 `shimadzu_qgd` reader 已注册后可直接导入；未注册时明确说明尚不可用，不把扩展名识别当作成功解码。扫描缓存使用 dataset.ms_store.sha256。
-2. 用 `figure_ms_analyze {route:"gcms/validate",body:{sha256,...}}` 预检；展示模板和全部经验默认值，用户核对后给 gcms/chromatogram、peaks、spectrum 请求加 `confirmed:true`。一批运行使用同一参数集，保留 summary；不得为了贴近 GCMSsolution 数值偷偷调参。
-3. 用户导出的峰表通过 `gcms/peak-table/import`（模块可用后）读取，保留工作簿、sheet、原行号、手工化学名/类别和缺失字段。其英文库名只能标为“GCMSsolution NIST 检索结果（用户导出）”，不是本工具的鉴定。没有峰面积%时显式选择 `area_pct_computed`，不要冒称仪器报告值。
+1. 用 `figure_detect_instrument` / `figure_open_instrument` 读取支持的文件（Shimadzu `.qgd`、ANDI `.cdf`、Agilent `data.ms`、HRMS `mzML`/`mzXML`/`MGF`/文本、在线质谱 QUADERA/MASsoft/RGA 文本等），核对 RT 单位、扫描模式、极性与导入警告；Thermo/Waters `.raw`、Bruker `.d`、SCIEX `.wiff` 等供应商封闭原生容器会返回 `msconvert` 转换指引，不猜测解码。扫描缓存使用 `dataset.ms_store.sha256`。
+2. 用 `figure_ms_analyze {route:"gcms/validate",body:{sha256,...}}` 预检；展示模板和全部经验默认值，用户核对后给 `gcms/chromatogram`、`peaks`、`spectrum` 请求加 `confirmed:true`。一批运行使用同一参数集，保留 summary；不得为了贴近 GCMSsolution 数值偷偷调参。
+3. 用户导出的峰表通过 `gcms/peak-table/import` 读取，保留工作簿、sheet、原行号、手工化学名/类别和缺失字段。其英文库名只能标为“GCMSsolution NIST 检索结果（用户导出）”，不是本工具的鉴定。没有峰面积%时显式选择 `area_pct_computed`，不要冒称仪器报告值。
 4. `gcms/composition` 按运行对类别列求和；basis 为 `area_pct_reported`、`area_pct_computed` 或 `area`。空类别配置成“未归类”，保留其他/外源并提醒用户；检查缺项和百分比合计。**峰面积百分比不等于质量分数或浓度，未使用响应因子**；不自动跨运行对齐或制作用户正在重做的化合物汇总表。
 5. 峰谱可用 `link/gcms-library` 送入用户明确提供的谱库；结果措辞必须是“候选 + 得分 + 歧义/限制”。HRMS 通过 `link/hrms-formula` 显式选择峰和电荷；在线同位素通过 `link/online-label` 处理用户确认已校正的同位素通道，不能把原始通道直接当富集度。
 6. `figure_ms_figure` 用 `tpl-gcms-tic-overlay`、`tpl-ms-stick`、`tpl-gcms-class-composition` 建图，传路由 result 或显式表格。注明 TIC 偏移比例、杆谱基峰归一、组成百分比来源及面积不等于质量分数的图注。导出保留 project 和 summary，检查 PNG 标签重叠/裁切，再交付 SVG/PDF/PNG。精确形状和当前 HTTP 导出集成边界见 `docs/ms/figures.md`。

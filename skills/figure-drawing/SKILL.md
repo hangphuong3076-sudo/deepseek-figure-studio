@@ -53,7 +53,8 @@ connector 在同节点同侧按稳定 connector id 分散：1 条取 50%，2 条
 
 | 依赖 | 要求 | 检查命令 |
 |---|---|---|
-| Python | 3.13（标准库即可启动 MCP 服务） | `python --version` |
+| Python | 3.13（需含 numpy / scipy 等运行依赖） | `python --version` |
+| numpy / scipy | 必需（表征拟合、电池循环分析与质谱色谱/同位素/解混数值计算） | `python -c "import numpy,scipy; print('ok')"` |
 | svg2pdf-py / pypdfium2 | 必需（矢量 PDF、栅格化与 PDF 验证） | `python -c "import svg2pdf_py,pypdfium2; print('ok')"` |
 | Pillow | 11.x（PNG/JPEG/TIFF 编码与尺寸/DPI 校验，不承担科学映射） | `python -c "import PIL; print(PIL.__version__)"` |
 | openpyxl | 3.1.x，本机实测 3.1.5（.xlsx/.xlsm 只读导入） | `python -c "import openpyxl; print(openpyxl.__version__)"` |
@@ -73,7 +74,7 @@ connector 在同节点同侧按稳定 connector id 分散：1 条取 50%，2 条
 | 6. 审阅 | `figure_check` → `figure_review` | `figure_check` 给结构告警；`figure_review` 无 key 时 `mode:"fallback"`，必须如实告知是规则回退意见 |
 | 7. 导出 | `figure_render`（SVG 预览）/ `figure_export` | 格式 `png\|jpeg\|tiff\|pdf\|svg`；期刊位图建议用其 `dpi_recommended` |
 
-辅助工具：`figure_schematic`（明确实体—关系合同）、`figure_lineage`（图元—来源回溯）、`figure_export_bundle`（SVG/PNG/PDF 与来源清单）、`figure_journals`（列期刊预设）、`figure_apply_journal`（套期刊）、`figure_recolor`（换配色）、`figure_place` / `figure_panel_layout`（定位与多面板）、`figure_history` / `figure_revert`（历史与回滚）、`figure_save_project` / `figure_load_project`（工程文件）、`figure_open_viewer`（人工复核查看器）。
+辅助工具：`figure_battery_analyze`（Neware/LAND/BioLogic 语义电池循环分析：容量、CE、保持率、连续电流阶段与分支 dQ/dV）、`figure_ms_analyze` / `figure_ms_figure`（GC-MS/HRMS/在线质谱分析与发表图）、`figure_schematic`（明确实体—关系合同）、`figure_lineage`（图元—来源回溯）、`figure_export_bundle`（SVG/PNG/PDF 与来源清单）、`figure_journals`（列期刊预设）、`figure_apply_journal`（套期刊）、`figure_recolor`（换配色）、`figure_place` / `figure_panel_layout`（定位与多面板）、`figure_history` / `figure_revert`（历史与回滚）、`figure_save_project` / `figure_load_project`（工程文件）、`figure_open_viewer`（人工复核查看器）。
 
 示意图使用结构化 `{id,nodes,relations,sources,canvas?,layout?}`：节点必须明确 label/role，关系必须明确 source/target/kind；include 表示原生包含分组，associate 为无向并列线，activate/sequence 为箭头，inhibit 为 T 端。提交走 `apply_schematic` 历史事务，移动节点时动态 connector 按真实 bbox 重算；同语义节点默认保留手动布局，只有 `layout.auto_layout=true` 才显式重排。`set_chart_data` 只有用户显式 `approved=true` 才可替换 inline 数据，并要求 source_ref/version；mapping/style 和统计 metadata 不变，原始版本归档，缺 n 或单位时要求统计重审。
 
@@ -81,13 +82,13 @@ connector 在同节点同侧按稳定 connector id 分散：1 条取 50%，2 条
 
 ## 模板能力与科学坐标限制
 
-60 个模板不是 60 种均已实现的真实图型。图表能力以当前 `FigData.supportsChartType(type)` / `supportedChartTypes` 为准，不手写另一套支持清单。当前为 **27 `full` / 12 `layout` / 21 `unsupported`**；示意图另由 `FigDiagram.supportsTemplate` 的真实 builder 判定，只有 `tpl-diagram-flow`、`tpl-diagram-arch`、`tpl-diagram-pipeline`、`tpl-graphical-abstract` 支持原始参数生成，其他示意图仍为 `unsupported`。
+97 个模板按实际渲染能力分级，图表能力以当前 `FigData.supportsChartType(type)` / `supportedChartTypes` 为准，不手写另一套支持清单。当前为 **83 `full` / 14 `layout` / 0 `unsupported`**；示意图另由 `FigDiagram.supportsTemplate` 的真实 builder 判定（共 20 个示意图模板为 `full`，包括 `tpl-graphical-abstract`、`tpl-diagram-flow`、`tpl-diagram-arch`、`tpl-diagram-pipeline` 等），电池分析模板（`tpl-battery-voltage-capacity`、`tpl-battery-dqdv`、`tpl-battery-retention-ce`、`tpl-battery-rate-performance`）仅消费 `figure_battery_analyze` 等已分析结果表（不推算缺失活性物质质量或 C 倍率），质谱专用模板（`tpl-gcms-tic-overlay`、`tpl-ms-stick`、`tpl-gcms-class-composition`）由 `figure_ms_figure` 驱动。
 
 - `full`：图表可从有效数据与映射本地真实生成 SVG；无数据行或 render 异常是失败，不是占位成功。已支持的示意图 `full` 仅表示可用明确 `contract.nodes/relations/sources` 生成原生可编辑矢量，`auto_generate=false`，不做数据自动关联或科学内容推断。四阶段 Graphical Abstract 内置标签仅为合成示例，不是论文、官方三例或评分结果。
 - `layout`：**只创建复合空版式**，必须告诉用户不会自动填图，再逐面板提供数据与图表。
-- `unsupported`：默认不推荐、图库默认隐藏；仅可预览示意图，明显标注且禁止应用。AI/MCP/`apply_template` 入口都必须实际校验，不能只禁用 UI。
+- `unsupported`：若存在未支持的图型，默认不推荐、图库默认隐藏；仅可预览示意图，明显标注且禁止应用。AI/MCP/`apply_template` 入口都必须实际校验，不能只禁用 UI。
 
-ROC/PCA、火山图、生存曲线等未实现模板不表示会从原始数据计算 ROC/AUC、主成分、差异统计或生存模型；不要用列名映射或占位 SVG 假装这些统计已完成，也不要宣称 60 模板全部自动生成。
+ROC/PCA、火山图、生存曲线等统计图模板仅绘制用户已提供的坐标/统计列（如 FPR/TPR、PC1/PC2、log2FC/p 值、生存率曲线），不会从原始样本数据自动拟合 ROC/AUC、主成分、差异检验或生存模型；必须向用户核对输入列含义。
 
 EIS Nyquist 只使用用户提供的 Z′ 和已经取负的 −Z″ 数值列，单位标签真实，横纵轴保持同一个 px/Ω 比例，非等比拉伸禁止；不擅自取负、改写原始行或做等效电路拟合。Bode 频率轴为 log10，非正值排除并明确报告数量。
 

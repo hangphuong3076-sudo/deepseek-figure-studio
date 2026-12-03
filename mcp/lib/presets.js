@@ -1410,9 +1410,14 @@
   // Resolve template.default_mapping slots to concrete column names using
   // column kinds, semantic slots and declared column names. Generic numeric
   // fallback is allowed only with an explicit ambiguity warning.
-  function _resolveMapping(tpl, columns, rows, warnings) {
+  function _resolveMapping(tpl, columns, rows, warnings, explicitSlots, reservedCols) {
     var infos = _dataKinds(columns, rows);
     var used = {};
+    if (_isObj(reservedCols)) {
+      infos.forEach(function (info) {
+        if (reservedCols[info.name]) used[info.index] = true;
+      });
+    }
     var numericPool = infos.filter(function (c) { return c.numeric; });
     var catPool = infos.filter(function (c) { return !c.numeric; });
 
@@ -1456,6 +1461,10 @@
     var mapping = {};
     var dm = _isObj(tpl.default_mapping) ? tpl.default_mapping : {};
     Object.keys(dm).forEach(function (slot) {
+      if (_isObj(explicitSlots) && Object.prototype.hasOwnProperty.call(explicitSlots, slot)) {
+        mapping[slot] = explicitSlots[slot];
+        return;
+      }
       var desc = dm[slot];
       // R10：venn 的 ys 是多列成员标记，无法按单列自动解析——留空由向导多选
       if (slot === "ys") {
@@ -1637,32 +1646,14 @@
       warnings.push("模板「" + tpl.name + "」只创建空白版面，不自动填图；即使传入数据也不会绑定到各面板");
     }
 
-    var battery = /^tpl-battery-/.test(tpl.id);
-    var mapping = needData && columns.length && !battery ? _resolveMapping(tpl, columns, rows, warnings) : {};
-    if (battery && columns.length) {
-      function batteryColumn(role) {
-        var found = columns.filter(function (name) { return BATTERY_COLUMN_RE[role].test(name); });
-        if (found.length !== 1) _fail("电池模板需要唯一的 " + role + " 列；请提供分析结果表或显式 mapping");
-        return found[0];
-      }
-      var bm = _isObj(opts.mapping) ? opts.mapping : {};
-      mapping.x = bm.x || batteryColumn(tpl.id === "tpl-battery-dqdv" ? "voltage" :
-        tpl.id === "tpl-battery-voltage-capacity" ? "capacity" : "cycle");
-      mapping.y = bm.y || (Array.isArray(bm.ys) ? bm.ys[0] : batteryColumn(
-        tpl.id === "tpl-battery-dqdv" ? "derivative" :
-        tpl.id === "tpl-battery-voltage-capacity" ? "voltage" :
-        tpl.id === "tpl-battery-retention-ce" ? "retention" : "capacity"));
-      if (tpl.id === "tpl-battery-retention-ce" && !bm.ys) {
-        mapping.ys = [mapping.y, batteryColumn("ce")];
-      }
-    }
-
     // R02：用户确认的字段映射优先。规则＝「用户确认值优先；未提供才用推断」：
     // 槽位必须是模板 default_mapping 声明的槽；字符串值必须是真实列名；
     // null 显式清空该槽。校验失败立即抛错（不静默回退推断，否则向导里
     // 用户看到的映射与实际生成的图表不一致）。
     // R4-HB：mapping.ys 是宽表多纵轴特例（列名数组，非模板槽位），先单独校验。
     var wideYs = null;
+    var explicitSlots = null;
+    var reservedCols = null;
     if (_isObj(opts.mapping) && needData && columns.length &&
         opts.mapping.ys !== undefined && opts.mapping.ys !== null) {
       var vy = opts.mapping.ys;
@@ -1687,6 +1678,8 @@
       wideYs = cleanYs;
     }
     if (_isObj(opts.mapping) && needData && columns.length) {
+      explicitSlots = {};
+      reservedCols = {};
       var allowedSlots = _isObj(tpl.default_mapping) ? Object.keys(tpl.default_mapping) : [];
       Object.keys(opts.mapping).forEach(function (slot) {
         if (slot === "ys") return; // R4-HB：宽表多纵轴已在上面单独处理
@@ -1697,24 +1690,61 @@
         var v = opts.mapping[slot];
         if (v === undefined) return;
         if (v === null) {
-          mapping[slot] = null;
+          explicitSlots[slot] = null;
           return;
         }
         if (typeof v !== "string" || columns.indexOf(v) < 0) {
           _fail("opts.mapping." + slot + " 引用的列「" + v + "」在数据列中不存在");
         }
-        mapping[slot] = v;
+        explicitSlots[slot] = v;
+        reservedCols[v] = true;
       });
       if (wideYs) {
-        if (mapping.group) {
-          _fail("opts.mapping.ys 与 mapping.group 互斥，请把 group 槽清空（null）后再用多列纵轴");
+        wideYs.forEach(function (yc) { reservedCols[yc] = true; });
+        if (!Object.prototype.hasOwnProperty.call(explicitSlots, "y")) {
+          explicitSlots.y = wideYs[0];
         }
-        if (tpl.chart_type === "scatter" && mapping.color) {
-          _fail("opts.mapping.ys 与 mapping.color 互斥，请把 color 槽清空（null）后再用多列纵轴");
-        }
-        mapping.ys = wideYs;
-        mapping.y = wideYs[0]; // 兼容：y 恒等于 ys[0]
       }
+    }
+
+    var battery = /^tpl-battery-/.test(tpl.id);
+    var mapping = {};
+    if (needData && columns.length) {
+      if (battery) {
+        function batteryColumn(role) {
+          var found = columns.filter(function (name) { return BATTERY_COLUMN_RE[role].test(name); });
+          if (found.length !== 1) _fail("电池模板需要唯一的 " + role + " 列；请提供分析结果表或显式 mapping");
+          return found[0];
+        }
+        var bm = _isObj(opts.mapping) ? opts.mapping : {};
+        mapping.x = bm.x || batteryColumn(tpl.id === "tpl-battery-dqdv" ? "voltage" :
+          tpl.id === "tpl-battery-voltage-capacity" ? "capacity" : "cycle");
+        mapping.y = bm.y || (wideYs ? wideYs[0] : batteryColumn(
+          tpl.id === "tpl-battery-dqdv" ? "derivative" :
+          tpl.id === "tpl-battery-voltage-capacity" ? "voltage" :
+          tpl.id === "tpl-battery-retention-ce" ? "retention" : "capacity"));
+        if (tpl.id === "tpl-battery-retention-ce" && !wideYs) {
+          mapping.ys = [mapping.y, batteryColumn("ce")];
+        }
+        if (_isObj(explicitSlots)) {
+          Object.keys(explicitSlots).forEach(function (slot) {
+            mapping[slot] = explicitSlots[slot];
+          });
+        }
+      } else {
+        mapping = _resolveMapping(tpl, columns, rows, warnings, explicitSlots, reservedCols);
+      }
+    }
+
+    if (wideYs) {
+      if (mapping.group) {
+        _fail("opts.mapping.ys 与 mapping.group 互斥，请把 group 槽清空（null）后再用多列纵轴");
+      }
+      if (tpl.chart_type === "scatter" && mapping.color) {
+        _fail("opts.mapping.ys 与 mapping.color 互斥，请把 color 槽清空（null）后再用多列纵轴");
+      }
+      mapping.ys = wideYs;
+      mapping.y = wideYs[0]; // 兼容：y 恒等于 ys[0]
     }
 
     // --- characterization 骨架（表征谱图模板）---

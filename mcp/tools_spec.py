@@ -374,6 +374,7 @@ TOOLS = [
                 },
                 "template_id": {"type": "string", "description": "指定模板 id（如 tpl-bar）；缺省时按 chart_type 匹配或自动推断"},
                 "chart_type": {"type": "string", "description": "指定图表类型；缺省时由数据推断"},
+                "mapping": {"type": "object", "description": "显式字段映射 {槽位: 列名|null}；优先于自动推断"},
                 "journal_id": {"type": "string", "description": "期刊预设 id，影响字号与配色"},
                 "palette_id": {"type": "string", "description": "配色 id，如 npg、aaas"},
                 "scene_id": {"type": "string", "description": "显式 chart slot 所在 diagram/scene id；多 slot 时与 node_id 同为必填"},

@@ -91,8 +91,8 @@ def parameters(template, overrides):
     for k in ("baseline_iterations", "background_scans", "max_peaks"):
         p[k] = integer(p[k], k, 1)
     p["max_points"] = integer(p["max_points"], "max_points", 4)
-    if p["max_points"] > 10000 or p["max_peaks"] > 1000:
-        raise ValueError("图表输出上限：max_points≤10000，max_peaks≤1000")
+    if p["max_points"] > 100000 or p["max_peaks"] > 1000:
+        raise ValueError("图表输出上限：max_points≤100000，max_peaks≤1000")
     w = p["smooth_window"]
     if w and (w % 2 == 0 or w <= p["smooth_order"]):
         raise ValueError("平滑窗口须为大于多项式阶数的奇数，或设为 0 禁用")

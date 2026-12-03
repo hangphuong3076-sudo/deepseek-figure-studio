@@ -14,6 +14,7 @@ _REQUIRED_KEYS = (
     "rt_min", "ms_level", "polarity", "centroided", "offsets", "mz", "intensity",
 )
 _MISSING_CACHE_MESSAGE = "质谱扫描缓存不存在，请重新导入原始文件"
+_MAX_CACHE_BYTES = 2 * 1024 * 1024 * 1024
 
 
 def _array(scans, key, dtype):
@@ -105,11 +106,18 @@ def validate_scans(scans):
 
     sorted_mz = mz.copy()
     sorted_intensity = intensity.copy()
-    for index in range(scan_count):
-        start, end = offsets[index:index + 2]
-        order = np.argsort(mz[start:end], kind="stable")
-        sorted_mz[start:end] = mz[start:end][order]
-        sorted_intensity[start:end] = intensity[start:end][order]
+    if point_count > 1:
+        boundary_mask = np.zeros(point_count - 1, dtype=bool)
+        interior_ends = offsets[1:-1]
+        interior_ends = interior_ends[(interior_ends > 0) & (interior_ends < point_count)]
+        boundary_mask[interior_ends - 1] = True
+        if np.any((np.diff(mz) < 0) & ~boundary_mask):
+            for index in range(scan_count):
+                start, end = offsets[index:index + 2]
+                if end - start > 1 and np.any(np.diff(mz[start:end]) < 0):
+                    order = np.argsort(mz[start:end], kind="stable")
+                    sorted_mz[start:end] = mz[start:end][order]
+                    sorted_intensity[start:end] = intensity[start:end][order]
 
     result = {
         "rt_min": rt_min,
@@ -135,6 +143,30 @@ def _cache_path(data_dir, sha256):
     return Path(data_dir) / "ms_cache" / (_sha256(sha256) + ".npz")
 
 
+def _prune_cache_dir(cache_dir, keep_path, max_bytes=_MAX_CACHE_BYTES):
+    entries = []
+    total = 0
+    for item in cache_dir.glob("*.npz"):
+        if item.name.startswith("."):
+            continue
+        try:
+            st = item.stat()
+        except OSError:
+            continue
+        total += st.st_size
+        entries.append((st.st_mtime_ns, st.st_size, item))
+    if total <= max_bytes:
+        return
+    for _, size, item in sorted(entries, key=lambda row: row[0]):
+        if item == keep_path or total <= max_bytes:
+            continue
+        try:
+            item.unlink()
+            total -= size
+        except OSError:
+            pass
+
+
 def capture(dataset, data_dir):
     if "ms_scans" not in dataset:
         return dataset
@@ -150,11 +182,12 @@ def capture(dataset, data_dir):
                 prefix="." + sha256 + ".", suffix=".npz", dir=path.parent)
             try:
                 with os.fdopen(fd, "wb") as stream:
-                    np.savez(stream, **normalized)
+                    np.savez_compressed(stream, **normalized)
                 os.replace(temp_path, path)
             finally:
                 if os.path.exists(temp_path):
                     os.unlink(temp_path)
+            _prune_cache_dir(path.parent, path)
 
         centroided = normalized["centroided"]
         centroided_summary = (
@@ -179,8 +212,8 @@ def capture(dataset, data_dir):
         raise
 
 
-@lru_cache(maxsize=4)
-def _load_cached(data_dir, sha256):
+@lru_cache(maxsize=16)
+def _load_cached(data_dir, sha256, mtime_ns, size):
     path = _cache_path(data_dir, sha256)
     if not path.is_file():
         raise NotFound(_MISSING_CACHE_MESSAGE)
@@ -197,7 +230,12 @@ def _load_cached(data_dir, sha256):
 
 def load(data_dir, sha256):
     sha256 = _sha256(sha256)
-    return _load_cached(str(Path(data_dir).resolve()), sha256)
+    resolved = str(Path(data_dir).resolve())
+    path = _cache_path(resolved, sha256)
+    if not path.is_file():
+        raise NotFound(_MISSING_CACHE_MESSAGE)
+    st = path.stat()
+    return _load_cached(resolved, sha256, st.st_mtime_ns, st.st_size)
 
 
 def scan(scans, index):

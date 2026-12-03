@@ -33,13 +33,19 @@ sys.path.insert(0, str(ROOT / "mcp" / "py"))
 
 REQUIRED_DEPS = [
     # (import 名, 用途说明)
+    ("numpy", "NumPy：表征/质谱数值数组计算（必需）"),
+    ("scipy", "SciPy：XPS/EIS/BET 拟合与质谱基线/寻峰/解混（必需）"),
     ("svg2pdf_py", "svg2pdf-py：SVG 矢量 PDF 导出（必需）"),
     ("pypdfium2", "pypdfium2：PDF 栅格化与验证（必需）"),
     ("PIL", "Pillow：PNG/JPEG/TIFF 编码与尺寸/DPI 校验（必需）"),
     ("openpyxl", ".xlsx/.xlsm 只读导入（Excel 导入必需）"),
     ("xlrd", "旧 .xls 存储值读取（可选，仅 .xls 需要）"),
 ]
-PRESET_FILES = ("journals.json", "templates.json", "palettes.json")
+PRESET_FILES = (
+    "journals.json", "templates.json", "palettes.json",
+    "styles.json", "diagram_themes.json", "peak_references.json",
+    "ms_isotopes.json", "ms_gas_fragmentation.json",
+)
 KERNEL_LIBS = ("figdoc.js", "ops.js", "presets.js", "data.js", "render.js", "ai.js")
 
 

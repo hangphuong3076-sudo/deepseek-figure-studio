@@ -2230,14 +2230,20 @@ def tool_figure_ms_figure(a):
         # The summary's resolved bin is evidence, not an explicit user override.
         if route == "gcms/spectrum" and source_p.get("spectrum_bin_source") == "query_mode":
             request["parameters"].pop("spectrum_bin_da", None)
-        request["parameters"]["max_points"] = 10000
+        total_needed = max(
+            10000,
+            int(chart.get("total_scans") or 0),
+            int((source.get("summary", {}).get("counts") or {}).get("spectrum_points") or 0),
+        )
+        req_max = min(100000, total_needed)
+        request["parameters"]["max_points"] = req_max
         try:
             full = ms.dispatch(route, request, {"data_dir": FIGPATHS.data_dir()})
         except (ValueError, LookupError, TypeError) as exc:
             raise ToolError("无法重取完整分辨率 MS 数据：%s；%s" % (exc, suggestion)) from exc
         if full.get("omitted_points", 0) or full.get("decimated") or full.get("chart", {}).get("decimated"):
             raise ToolError("完整数据超过当前接口点数上限；" + suggestion)
-        resolution_messages.append("已从 SHA-256 %s 重新请求完整分辨率 %s（max_points=10000）" % (sha, route))
+        resolution_messages.append("已从 SHA-256 %s 重新请求完整分辨率 %s（max_points=%d）" % (sha, route, req_max))
         return {**source, **full}
 
     if template_id == "tpl-gcms-tic-overlay":
@@ -2284,7 +2290,18 @@ def tool_figure_ms_figure(a):
                     raise ToolError("mz/intensity 长度必须一致")
                 rows = list(map(list, zip(source["mz"], source["intensity"])))
             if rows is None and isinstance(source.get("peaks"), list):
-                rows = [[r["mz"], r["intensity"]] for r in source["peaks"]]
+                rows = []
+                for r in source["peaks"]:
+                    if not isinstance(r, dict) or "mz" not in r:
+                        raise ToolError("MS peaks 元素必须包含 mz 与强度字段")
+                    if "intensity" in r:
+                        y_val = r["intensity"]
+                    elif "relative_intensity" in r:
+                        rel = r["relative_intensity"]
+                        y_val = rel * 100.0 if isinstance(rel, (int, float)) and not isinstance(rel, bool) else rel
+                    else:
+                        raise ToolError("MS peaks 元素必须包含 intensity 或 relative_intensity")
+                    rows.append([r["mz"], y_val])
             data = {"columns": ["m/z", "Relative abundance (%)"], "rows": rows}
         elif template_id == "tpl-gcms-class-composition":
             totals = result.get("totals", {})
@@ -2465,25 +2482,36 @@ def tool_figure_create_chart(a):
     stats = bcall("data.column_stats", data=parsed)
     warnings = []
     chart_type = a.get("chart_type")
-    mapping = None
+    template_id = a.get("template_id")
+    explicit_mapping = a.get("mapping")
+    if explicit_mapping is not None and not isinstance(explicit_mapping, dict):
+        raise ToolError("mapping 必须是 {槽位: 列名|null} 对象")
+    mapping = explicit_mapping
+    template = _require_template_applicable(template_id) if template_id else None
+    if template is not None and not chart_type:
+        chart_type = template.get("chart_type") or template_id
     if not chart_type:
         infer = bcall("data.infer_chart_type", column_stats=stats)
         chart_type = infer.get("chart_type")
-        mapping = infer.get("mapping")
+        if mapping is None:
+            mapping = infer.get("mapping")
         for r in infer.get("reasons", []):
             warnings.append("自动推断图表类型为 %s：%s" % (chart_type, r))
         if not chart_type:
             raise ToolError("无法从数据推断图表类型，请显式指定 chart_type")
-    template_id = a.get("template_id")
     if not template_id:
         tpl = _template_by_chart_type(chart_type)
         template_id = tpl.get("id") if tpl else None
+        if template_id:
+            template = _require_template_applicable(template_id)
     if template_id:
-        template = _require_template_applicable(template_id)
         if template["capability"] == "layout":
             warnings.append(_TEMPLATE_CAPABILITY_NOTES["layout"])
-        built = bcall("presets.template_from_stats", template_id=template_id, data=parsed,
-                      journal_id=a.get("journal_id"), palette_id=a.get("palette_id"))
+        tpl_kwargs = {"template_id": template_id, "data": parsed,
+                      "journal_id": a.get("journal_id"), "palette_id": a.get("palette_id")}
+        if explicit_mapping is not None:
+            tpl_kwargs["mapping"] = explicit_mapping
+        built = bcall("presets.template_from_stats", **tpl_kwargs)
         if isinstance(built, dict) and "elements" in built:
             elements = built["elements"]
             warnings.extend(built.get("warnings") or [])

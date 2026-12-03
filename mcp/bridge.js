@@ -96,11 +96,22 @@
       process.stderr.write('[bridge.js] 预设目录未找到（尝试 ./presets、../presets 与 ../shared/presets），presets.* 调用将返回中文错误\n');
       return;
     }
+    function optJson(name) {
+      var fp = path.join(dir, name);
+      try {
+        if (fs.statSync(fp).isFile()) return JSON.parse(fs.readFileSync(fp, 'utf8'));
+      } catch (e) { /* optional preset */ }
+      return undefined;
+    }
     try {
       global.FigPresets.load({
         journals: JSON.parse(fs.readFileSync(path.join(dir, 'journals.json'), 'utf8')),
         templates: JSON.parse(fs.readFileSync(path.join(dir, 'templates.json'), 'utf8')),
-        palettes: JSON.parse(fs.readFileSync(path.join(dir, 'palettes.json'), 'utf8'))
+        palettes: JSON.parse(fs.readFileSync(path.join(dir, 'palettes.json'), 'utf8')),
+        styles: optJson('styles.json'),
+        diagram_themes: optJson('diagram_themes.json'),
+        peak_references: optJson('peak_references.json'),
+        xps_element_lines: optJson('xps_element_lines.json')
       });
     } catch (e) {
       process.stderr.write('[bridge.js] 预设加载失败（' + dir + '）：' + (e && e.message ? e.message : String(e)) + '\n');
@@ -293,9 +304,18 @@
         args && args.n !== undefined ? { n: args.n } : {});
     },
     'presets.template_from_stats': function (args) {
-      return global.FigPresets.templateFromStats(reqObj(args, 'template_id'), reqObj(args, 'data'),
-        { journal_id: args ? args.journal_id : undefined, palette_id: args ? args.palette_id : undefined,
-          schematic: args ? args.schematic : undefined });
+      var a = args || {};
+      var opts = {
+        journal_id: a.journal_id,
+        palette_id: a.palette_id,
+        schematic: a.schematic
+      };
+      if (a.mapping !== undefined) opts.mapping = a.mapping;
+      if (a.title !== undefined) opts.title = a.title;
+      if (a.legend !== undefined) opts.legend = a.legend;
+      if (a.canvas !== undefined) opts.canvas = a.canvas;
+      if (a.axes !== undefined) opts.axes = a.axes;
+      return global.FigPresets.templateFromStats(reqObj(a, 'template_id'), reqObj(a, 'data'), opts);
     },
 
     // --- FigData ---

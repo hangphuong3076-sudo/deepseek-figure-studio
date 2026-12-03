@@ -42,9 +42,22 @@ console.log(JSON.stringify(FigData.renderChartSVG(el.chart,{width_mm:160,height_
         for low, high, expected in ((0, 1, ['0', '0.2', '0.4', '0.6', '0.8', '1']),
                                     (-1, 1, ['-1', '-0.5', '0', '0.5', '1']),
                                     (0, 1e8, ['0', '2.00e7', '4.00e7', '6.00e7', '8.00e7', '1.00e8']),
+                                    (0, 2.5e7, ['0', '5.00e6', '1.00e7', '1.50e7', '2.00e7', '2.50e7']),
+                                    (0, 2.5e6, ['0', '5.00e5', '1.00e6', '1.50e6', '2.00e6', '2.50e6']),
                                     (0, 1e-5, ['0', '0.000002', '0.000004', '0.000006', '0.000008', '0.00001'])):
             with self.subTest(low=low, high=high):
                 self.assertEqual(tick_labels(self.render(low, high)), expected)
+
+    def test_explicit_mapping_suppresses_false_fallback_warning(self):
+        out = node_json(PRELUDE + """
+const data = {columns: ['保留时间', '总离子强度', '备用列'], rows: [[1, 100, 2], [2, 200, 4]]};
+const autoBuilt = FigPresets.templateFromStats('tpl-line', data, {});
+const explicitBuilt = FigPresets.templateFromStats('tpl-line', data, {mapping: {x: '保留时间', y: '备用列'}});
+console.log(JSON.stringify({autoWarnings: autoBuilt.warnings, explicitWarnings: explicitBuilt.warnings, y: explicitBuilt.chart.mapping.y}));
+""")
+        self.assertTrue(any("没有找到名字明确对应的列" in w for w in out["autoWarnings"]))
+        self.assertEqual(out["explicitWarnings"], [])
+        self.assertEqual(out["y"], "备用列")
 
     def test_small_numeric_x_and_y_axes_across_renderers(self):
         for chart_type in ("line", "area", "scatter", "marginal", "pca"):

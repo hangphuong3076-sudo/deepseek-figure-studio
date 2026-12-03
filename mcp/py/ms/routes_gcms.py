@@ -1,5 +1,7 @@
 """HTTP route contract and confirmation gate; no UI or shared-file changes."""
-from functools import wraps
+import json
+from functools import lru_cache, wraps
+from pathlib import Path
 from time import perf_counter
 
 import numpy as np
@@ -58,7 +60,35 @@ def _signal(scans, p):
                            tolerance=p["tolerance"], tolerance_unit=p["tolerance_unit"])
 
 
-def _process(scans, p):
+_PEAK_PARAM_KEYS = (
+    "kind", "ions", "tolerance", "tolerance_unit", "smooth_window", "smooth_order",
+    "baseline_method", "baseline_lambda", "baseline_p", "baseline_iterations",
+    "min_snr", "min_prominence", "min_distance_min", "boundary_fraction", "noise_range_min",
+)
+
+
+@lru_cache(maxsize=16)
+def _cached_process(resolved_dir, sha256, mtime_ns, size, param_key):
+    scans = store.load(resolved_dir, sha256)
+    p = json.loads(param_key)
+    return gc.detect_peaks(scans["rt_min"], _signal(scans, p), p=p)
+
+
+def _process(scans, p, ctx=None, sha256=None):
+    if ctx and sha256:
+        try:
+            resolved = str(Path(ctx["data_dir"]).resolve())
+            cache_file = Path(resolved) / "ms_cache" / (sha256 + ".npz")
+            st = cache_file.stat()
+            key = json.dumps({k: p[k] for k in _PEAK_PARAM_KEYS}, sort_keys=True)
+            cached = _cached_process(resolved, sha256, st.st_mtime_ns, st.st_size, key)
+            return {
+                **cached,
+                "peaks": [{**pk, "warnings": list(pk["warnings"])} for pk in cached["peaks"]],
+                "warnings": list(cached["warnings"]),
+            }
+        except OSError:
+            pass
     return gc.detect_peaks(scans["rt_min"], _signal(scans, p), p=p)
 
 
@@ -145,7 +175,7 @@ def chromatogram(body, ctx, p):
 @_endpoint("peaks")
 def peaks(body, ctx, p):
     scans, warnings = _load(body, ctx, p)
-    result = _process(scans, p)
+    result = _process(scans, p, ctx, body["sha256"])
     page, next_offset = _page(result["peaks"], body, p["max_peaks"])
     return {"peaks": page, "next_offset": next_offset,
             "chart": _chart(scans["rt_min"], result, p["max_points"]),
@@ -161,7 +191,7 @@ def spectrum(body, ctx, p):
     if ("peak_id" in body) == ("rt_min" in body):
         raise ValueError("须且只能给出 peak_id 或 rt_min")
     if "peak_id" in body:
-        found = _process(scans, p)
+        found = _process(scans, p, ctx, body["sha256"])
         peak_id = gc.integer(body["peak_id"], "peak_id")
         if peak_id >= len(found["peaks"]):
             raise ValueError("指定 peak_id 不存在，请先执行 gcms/peaks")
@@ -176,7 +206,7 @@ def spectrum(body, ctx, p):
         start, end = max(0, apex-p["apex_scans"]), min(len(scans["rt_min"])-1, apex+p["apex_scans"])
         # Use the same detected peak boundaries as peak_id: local apex windows
         # subtract the analyte itself when a peak spans more than a few scans.
-        found = _process(scans, p)
+        found = _process(scans, p, ctx, body["sha256"])
         containing = [peak for peak in found["peaks"] if peak["start_index"] <= apex <= peak["end_index"]]
         if containing:
             peak = min(containing, key=lambda row: abs(row["apex_index"]-apex))
@@ -209,7 +239,7 @@ def integrate(body, ctx, p):
     if body.get("baseline", "linear") not in ("linear", "als", "none"):
         raise ValueError("baseline 只能为 linear/als/none")
     raw = _signal(scans, p)
-    detected = gc.detect_peaks(scans["rt_min"], raw, p=p)
+    detected = _process(scans, p, ctx, body["sha256"])
     original = None
     if "peak_id" in body:
         peak_id = gc.integer(body["peak_id"], "peak_id")
@@ -229,7 +259,7 @@ def integrate(body, ctx, p):
 def compare_reference(body, ctx, p):
     from .gcms_reference import compare
     scans, warnings = _load(body, ctx, p)
-    processed = _process(scans, p)
+    processed = _process(scans, p, ctx, body["sha256"])
     result = compare(processed["peaks"], body["reference_peaks"], p["rt_tolerance_min"])
     result["_counts"] = result["summary"]["counts"]
     result["warnings"] = warnings + processed["warnings"] + result["warnings"]

@@ -158,6 +158,116 @@ GAS_CASES = {
 }
 
 
+def _gas_model(channel_masses, species, tracer):
+    if (species, tracer) not in GAS_CASES:
+        raise ValueError("不支持的气体/示踪组合（NH3 暂无已核验模型）：%s / %s" % (species, tracer))
+    molecular_formula, allowed_channels, label_offsets = GAS_CASES[(species, tracer)]
+    if set(channel_masses) - set(allowed_channels):
+        raise ValueError("存在此气体模型未定义的通道：%s" % sorted(set(channel_masses) - set(allowed_channels)))
+    element, label_mass, _ = _tracer(tracer)
+    counts = Counter(chem.parse_formula(molecular_formula))
+    n = counts.pop(element)
+    base_mz = allowed_channels[0]
+    required = {base_mz + offset for offset in label_offsets}
+    if not required <= set(channel_masses):
+        raise ValueError("缺少主要同位素通道：%s；可提供值为 0 的通道" % sorted(required - set(channel_masses)))
+    # 17O is an independent possible label species, included as nuisance columns.
+    # Otherwise 17O17O at m/z34 would be incorrectly counted as 16O18O.
+    isotope_masses = [min(r["mass_number"] for r in chem.isotope_rows(element)), label_mass]
+    if element == "O":
+        isotope_masses = [16, 17, 18]
+    isotope_masses = sorted(isotope_masses)
+    states = []
+    def enumerate_states(i, remaining, composition):
+        if i == len(isotope_masses) - 1:
+            states.append(composition + [remaining])
+            return
+        for number in range(remaining + 1):
+            enumerate_states(i + 1, remaining - number, composition + [number])
+    enumerate_states(0, n, [])
+    offsets = [sum((mass - isotope_masses[0]) * number for mass, number in zip(isotope_masses, state)) for state in states]
+    measured_channels = sorted(channel_masses)
+    background = _natural_poly(counts)
+    matrix = np.zeros((len(measured_channels), len(states)))
+    for j, offset in enumerate(offsets):
+        for i, mass in enumerate(measured_channels):
+            index = mass - base_mz - offset
+            if 0 <= index < len(background):
+                matrix[i, j] = background[index]
+    base_warnings = [
+        "输入必须已做背景、分子离子响应与碎片干扰校正；本函数不替代在线 MS 碎裂矩阵校正",
+        "返回重同位素总原子分数，保留示踪元素自身天然丰度；不是扣天然丰度后的超额富集",
+    ]
+    # 18O2 / CO2-18O unresolved nominal isobars: do not invent a unique solution.
+    rank = int(np.linalg.matrix_rank(matrix))
+    oxygen17_assumed = False
+    if rank < len(states):
+        base_warnings.append("经验默认值：名义通道不能唯一分离 17O 与 18O 组合；下列结果显式假定示踪氧中 17O=0（需用户确认）")
+        oxygen17_assumed = True
+        middle = isotope_masses.index(17) if 17 in isotope_masses else None
+        keep = [j for j, state in enumerate(states) if middle is None or state[middle] == 0]
+        states = [states[j] for j in keep]
+        offsets = [offsets[j] for j in keep]
+        matrix = matrix[:, keep]
+    if np.linalg.matrix_rank(matrix) < len(states):
+        raise ValueError("气体通道不足以区分同位素分布，请补充通道")
+    interferences = {
+        "CO2": ["CO2 分子离子 44/45/46 与 N2O、其他共存气体/有机碎片可重叠；CO2 的 CO+ 碎片会污染 28/29/30 通道"],
+        "CO": ["CO 与 N2 在 28/29/30 同量异位；CO2 的 CO+ 碎片也落入这些通道，必须先由碎裂矩阵分离"],
+        "N2": ["N2 与 CO 在 28/29/30 同量异位；CO2 的 CO+、NO 的 30 通道需先分离"],
+        "O2": ["O2 的 32/34/36 与含氧/含硫碎片及 Ar(36) 可重叠；17O17O 和 16O18O 同为 34，名义质量不能分开"],
+        "H2": ["H2/HD/D2 的 2/3/4 通道需校正 H3+、He(4)、水/烃碎片与低质量背景"],
+    }
+    base_warnings.extend(interferences[species])
+    if tracer == "18O":
+        base_warnings.append("m/z18 的 H2O 与原子 18O+ 不能当作 O2/CO2 的 18O 定量证据；请使用分子离子通道")
+    tracer_index = isotope_masses.index(label_mass)
+    label_counts = np.array([state[tracer_index] for state in states])
+    return {
+        "element": element, "n": n, "base_mz": base_mz, "isotope_masses": isotope_masses,
+        "states": states, "offsets": offsets, "measured_channels": measured_channels,
+        "matrix": matrix, "base_warnings": base_warnings, "oxygen17_assumed": oxygen17_assumed,
+        "tracer_index": tracer_index, "label_counts": label_counts,
+    }
+
+
+def _solve_gas_point(model, normalized, species, tracer, started):
+    measured_channels = model["measured_channels"]
+    matrix = model["matrix"]
+    states = model["states"]
+    offsets = model["offsets"]
+    isotope_masses = model["isotope_masses"]
+    element = model["element"]
+    tracer_index = model["tracer_index"]
+    base_mz = model["base_mz"]
+    y = np.array([normalized[m] for m in measured_channels], dtype=float)
+    if y.sum() <= 0:
+        raise ValueError("气体总信号必须大于 0")
+    y /= y.sum()
+    fitted, residual = nnls(matrix, y)
+    if fitted.sum() <= 0:
+        raise ValueError("气体模型无法解释输入信号")
+    fractions = fitted / fitted.sum()
+    labels = []
+    for state, fraction, offset in zip(states, fractions, offsets):
+        labels.append({"nominal_mz": base_mz + offset,
+                       "composition": {"[%s%s]" % (mass, element): int(number) for mass, number in zip(isotope_masses, state) if number},
+                       "label_atoms": int(state[tracer_index]), "fraction": float(fraction)})
+    labels.sort(key=lambda item: (item["label_atoms"], item["nominal_mz"]))
+    warnings = list(model["base_warnings"])
+    if residual > 0.02:
+        warnings.append("经验默认值：归一化残差>0.02，单一气体模型可能不适用")
+    return {"species": species, "tracer": tracer,
+            "label_atom_fraction": float(np.dot(model["label_counts"], fractions) / model["n"]),
+            "isotopologue_fractions": labels, "residual_l2": float(residual),
+            "channels": measured_channels, "fitted_normalized": (matrix @ fitted).tolist(),
+            "warnings": warnings,
+            "summary": chem.summary("gas-isotopologues", {"channels": normalized, "species": species,
+                "tracer": tracer, "non_tracer_natural_abundance": True,
+                "tracer_natural_abundance_removed": False, "oxygen17_assumption": "zero" if model["oxygen17_assumed"] else None,
+                "residual_warning_threshold": 0.02}, {"isotopologues": len(states)}, warnings, started)}
+
+
 def gas_enrichment(channels, species, tracer):
     """Infer total label-atom fraction (NOT excess enrichment) from molecular ions.
 
@@ -176,88 +286,26 @@ def gas_enrichment(channels, species, tracer):
         if mass in normalized:
             raise ValueError("通道 m/z 重复")
         normalized[mass] = chem.finite(value, "通道信号", nonnegative=True)
-    molecular_formula, allowed_channels, label_offsets = GAS_CASES[(species, tracer)]
-    if set(normalized) - set(allowed_channels):
-        raise ValueError("存在此气体模型未定义的通道：%s" % sorted(set(normalized) - set(allowed_channels)))
-    element, label_mass, shift = _tracer(tracer)
-    counts = Counter(chem.parse_formula(molecular_formula))
-    n = counts.pop(element)
-    base_mz = allowed_channels[0]
-    required = {base_mz + offset for offset in label_offsets}
-    if not required <= set(normalized):
-        raise ValueError("缺少主要同位素通道：%s；可提供值为 0 的通道" % sorted(required - set(normalized)))
-    # 17O is an independent possible label species, included as nuisance columns.
-    # Otherwise 17O17O at m/z34 would be incorrectly counted as 16O18O.
-    isotope_masses = [min(r["mass_number"] for r in chem.isotope_rows(element)), label_mass]
-    if element == "O":
-        isotope_masses = [16, 17, 18]
-    isotope_masses = sorted(isotope_masses)
-    states = []
-    def enumerate_states(i, remaining, composition):
-        if i == len(isotope_masses) - 1:
-            states.append(composition + [remaining])
-            return
-        for number in range(remaining + 1):
-            enumerate_states(i + 1, remaining - number, composition + [number])
-    enumerate_states(0, n, [])
-    offsets = [sum((mass - isotope_masses[0]) * number for mass, number in zip(isotope_masses, state)) for state in states]
-    measured_channels = sorted(normalized)
-    background = _natural_poly(counts)
-    matrix = np.zeros((len(measured_channels), len(states)))
-    for j, offset in enumerate(offsets):
-        for i, mass in enumerate(measured_channels):
-            index = mass - base_mz - offset
-            if 0 <= index < len(background):
-                matrix[i, j] = background[index]
-    warnings = ["输入必须已做背景、分子离子响应与碎片干扰校正；本函数不替代在线 MS 碎裂矩阵校正",
-                "返回重同位素总原子分数，保留示踪元素自身天然丰度；不是扣天然丰度后的超额富集"]
-    # 18O2 / CO2-18O unresolved nominal isobars: do not invent a unique solution.
-    rank = int(np.linalg.matrix_rank(matrix))
-    oxygen17_assumed = False
-    if rank < len(states):
-        warnings.append("经验默认值：名义通道不能唯一分离 17O 与 18O 组合；下列结果显式假定示踪氧中 17O=0（需用户确认）")
-        oxygen17_assumed = True
-        middle = isotope_masses.index(17) if 17 in isotope_masses else None
-        keep = [j for j, state in enumerate(states) if middle is None or state[middle] == 0]
-        states = [states[j] for j in keep]
-        offsets = [offsets[j] for j in keep]
-        matrix = matrix[:, keep]
-    if np.linalg.matrix_rank(matrix) < len(states):
-        raise ValueError("气体通道不足以区分同位素分布，请补充通道")
-    y = np.array([normalized[m] for m in measured_channels])
-    if y.sum() <= 0:
-        raise ValueError("气体总信号必须大于 0")
-    y /= y.sum()
-    fitted, residual = nnls(matrix, y)
-    if fitted.sum() <= 0:
-        raise ValueError("气体模型无法解释输入信号")
-    fractions = fitted / fitted.sum()
-    tracer_index = isotope_masses.index(label_mass)
-    label_counts = np.array([state[tracer_index] for state in states])
-    labels = []
-    for state, fraction, offset in zip(states, fractions, offsets):
-        labels.append({"nominal_mz": base_mz + offset,
-                       "composition": {"[%s%s]" % (mass, element): int(number) for mass, number in zip(isotope_masses, state) if number},
-                       "label_atoms": int(state[tracer_index]), "fraction": float(fraction)})
-    labels.sort(key=lambda item: (item["label_atoms"], item["nominal_mz"]))
-    interferences = {
-        "CO2": ["CO2 分子离子 44/45/46 与 N2O、其他共存气体/有机碎片可重叠；CO2 的 CO+ 碎片会污染 28/29/30 通道"],
-        "CO": ["CO 与 N2 在 28/29/30 同量异位；CO2 的 CO+ 碎片也落入这些通道，必须先由碎裂矩阵分离"],
-        "N2": ["N2 与 CO 在 28/29/30 同量异位；CO2 的 CO+、NO 的 30 通道需先分离"],
-        "O2": ["O2 的 32/34/36 与含氧/含硫碎片及 Ar(36) 可重叠；17O17O 和 16O18O 同为 34，名义质量不能分开"],
-        "H2": ["H2/HD/D2 的 2/3/4 通道需校正 H3+、He(4)、水/烃碎片与低质量背景"],
-    }
-    warnings.extend(interferences[species])
-    if tracer == "18O":
-        warnings.append("m/z18 的 H2O 与原子 18O+ 不能当作 O2/CO2 的 18O 定量证据；请使用分子离子通道")
-    if residual > 0.02:
-        warnings.append("经验默认值：归一化残差>0.02，单一气体模型可能不适用")
-    return {"species": species, "tracer": tracer,
-            "label_atom_fraction": float(np.dot(label_counts, fractions) / n),
-            "isotopologue_fractions": labels, "residual_l2": float(residual),
-            "channels": measured_channels, "fitted_normalized": (matrix @ fitted).tolist(),
-            "warnings": warnings,
-            "summary": chem.summary("gas-isotopologues", {"channels": normalized, "species": species,
-                "tracer": tracer, "non_tracer_natural_abundance": True,
-                "tracer_natural_abundance_removed": False, "oxygen17_assumption": "zero" if oxygen17_assumed else None,
-                "residual_warning_threshold": 0.02}, {"isotopologues": len(states)}, warnings, started)}
+    model = _gas_model(normalized.keys(), species, tracer)
+    return _solve_gas_point(model, normalized, species, tracer, started)
+
+
+def gas_enrichment_series(channels_series, species, tracer, n_points):
+    """Solve gas isotopologue enrichment across a time series reusing one model matrix."""
+    if (species, tracer) not in GAS_CASES:
+        raise ValueError("不支持的气体/示踪组合（NH3 暂无已核验模型）：%s / %s" % (species, tracer))
+    if not isinstance(channels_series, dict) or not channels_series:
+        raise ValueError("channels 应为 {名义 m/z: 已校正信号序列}")
+    arrays = {}
+    for key, values in channels_series.items():
+        mass = chem.integer(key, "通道 m/z", 1)
+        if mass in arrays:
+            raise ValueError("通道 m/z 重复")
+        arrays[mass] = [chem.finite(values[i], "通道信号", nonnegative=True) for i in range(n_points)]
+    model = _gas_model(arrays.keys(), species, tracer)
+    results = []
+    for i in range(n_points):
+        pt_start = perf_counter()
+        point_channels = {mass: arrays[mass][i] for mass in model["measured_channels"]}
+        results.append(_solve_gas_point(model, point_channels, species, tracer, pt_start))
+    return results

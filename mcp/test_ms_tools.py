@@ -269,6 +269,53 @@ class MSToolTests(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertFalse(Path(path).exists())
 
+    def test_isotope_pattern_stick_high_scan_tic_and_mcp_style_preset(self):
+        import numpy as np
+        from ms import store, dispatch
+        iso = self.mcp.call("figure_ms_analyze", {
+            "route": "chem/isotope-pattern",
+            "body": {"formula": "C10H8", "charge": 1},
+        })["result"]
+        doc = self.mcp.call("figure_create", {"width_mm": 160, "height_mm": 110})["doc"]
+        built_iso = self.mcp.call("figure_ms_figure", {
+            "doc": doc, "template_id": "tpl-ms-stick", "result": iso,
+        })
+        self.assertTrue(built_iso["ok"])
+        iso_rows = built_iso["doc"]["elements"][0]["chart"]["data"]["inline"]["rows"]
+        self.assertAlmostEqual(max(r[1] for r in iso_rows), 100.0, places=6)
+
+        # >10,000 scan chromatogram full-resolution re-request
+        sha = "d" * 64
+        n = 12000
+        store.capture({"source": {"sha256": sha}, "ms_scans": {
+            "rt_min": np.linspace(0, 60, n), "ms_level": np.ones(n), "polarity": np.ones(n),
+            "centroided": np.ones(n), "offsets": np.arange(n + 1),
+            "mz": np.full(n, 43.0), "intensity": np.full(n, 15.0)}}, self.temp.name)
+        decimated = dispatch("gcms/chromatogram", {
+            "sha256": sha, "confirmed": True, "parameters": {"max_points": 200},
+        }, {"data_dir": self.temp.name})
+        self.assertTrue(decimated["chart"]["decimated"])
+        built_tic = self.mcp.call("figure_ms_figure", {
+            "doc": doc, "template_id": "tpl-gcms-tic-overlay", "result": decimated,
+        })
+        self.assertEqual(len(built_tic["doc"]["elements"][0]["chart"]["data"]["inline"]["rows"]), n)
+
+        # MCP explicit mapping + apply_chart_style(style_id) through bridge.js
+        created = self.mcp.call("figure_create_chart", {
+            "doc": doc,
+            "data": {"inline": {"columns": ["保留时间", "备用列", "目标列"], "rows": [[1, 2, 10], [2, 4, 20]]}},
+            "template_id": "tpl-line",
+            "mapping": {"x": "保留时间", "y": "目标列"},
+        })
+        self.assertEqual(created["warnings"], [])
+        cid = next(e["id"] for e in created["doc"]["elements"] if e["type"] == "chart")
+        styled = self.mcp.call("figure_apply_edits", {
+            "doc": created["doc"],
+            "ops": [{"op": "apply_chart_style", "targets": [cid], "style_id": "nature-minimal"}],
+        })
+        self.assertTrue(styled["ok"])
+        self.assertEqual(styled["applied"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

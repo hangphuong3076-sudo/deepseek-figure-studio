@@ -958,6 +958,10 @@
             "type": "string",
             "description": "指定图表类型；缺省时由数据推断"
           },
+          "mapping": {
+            "type": "object",
+            "description": "显式字段映射 {槽位: 列名|null}；优先于自动推断"
+          },
           "journal_id": {
             "type": "string",
             "description": "期刊预设 id，影响字号与配色"
