@@ -234,6 +234,8 @@ def compose(runs, options=None):
         if p["basis"] == "area_pct_computed" and not rule:
             values = {k: v / total_area * 100 if total_area else 0.0 for k, v in values.items()}
         total = math.fsum(values.values())
+        uncat_value = values.get(p["unassigned_label"], 0.0)
+        assigned_value = max(0.0, total - uncat_value)
         is_pct = p["basis"] != "area"
         sum_ok = abs(total - 100) <= SUM_TOLERANCE if is_pct else None
         if is_pct and not sum_ok and not (rule and rule["percent_basis"] == "of_total"):
@@ -249,13 +251,19 @@ def compose(runs, options=None):
             warnings.append(message)
             notes.append(message)
         if uncategorized:
-            warnings.append("%s：%d 个峰未归类，保留为「%s」" % (label, len(uncategorized), p["unassigned_label"]))
+            if is_pct:
+                warnings.append("%s：%d 个峰未归类，保留为「%s」（当前口径占 %.4g%%，已归类合计 %.4g%%）" % (
+                    label, len(uncategorized), p["unassigned_label"], uncat_value, assigned_value))
+            else:
+                warnings.append("%s：%d 个峰未归类，保留为「%s」（面积 %.6g）" % (
+                    label, len(uncategorized), p["unassigned_label"], uncat_value))
         if external:
             warnings.append("%s：用户标注类别「%s」可能含其他/外源条目，按原类别保留，未剔除" % (label, "、".join(external)))
         sums[label] = values
         totals[label] = {"total": total, "area": total_area, "percent_sum": total if is_pct else None,
                          "sum_to_100": sum_ok, "missing_value_rows": missing,
                          "uncategorized_rows": uncategorized, "exogenous_categories": external,
+                         "unassigned_value": uncat_value, "assigned_value": assigned_value,
                          "peak_count": len(selected), "input_peak_count": len(peaks),
                          "of_total_percent_sum": share, "renormalized_percent_sum": 100.0 if share else 0.0,
                          "condition": run.get("condition", label),
@@ -309,6 +317,13 @@ def compose(runs, options=None):
         notes.append(note)
         if p["basis"] != "area":
             notes.append("保留峰占全部积分面积：" + "；".join("%s %.6g%%" % item for item in kept_share.items()))
+    if p["basis"] != "area":
+        uncat_runs = [(r["run_label"], sums[r["run_label"]].get(p["unassigned_label"], 0.0),
+                       totals[r["run_label"]]["assigned_value"])
+                      for r in runs if sums[r["run_label"]].get(p["unassigned_label"], 0.0) > 0]
+        if uncat_runs:
+            notes.append("未归类面积份额：" + "；".join(
+                "%s %.4g%%（已归类 %.4g%%）" % item for item in uncat_runs) + "；类别分布仅反映已归类部分")
     notes.append("area % 不等于质量分数或浓度；未应用响应因子；谱库名称仅为候选")
     result.update({"report_rule": {**rule, "resolved_similarity_scales": resolved} if rule is not None else None,
                    "excluded_peaks": excluded, "kept_share_of_total": kept_share, "figure_notes": notes})
@@ -346,6 +361,16 @@ def _english_notes(result):
         notes.append("Percent basis: " + ("retained peaks renormalized to 100%." if rule and rule.get("percent_basis") == "renormalized" else "all integrated peak area; no renormalization after filtering."))
         notes.append("Source: " + ("computed from each run's valid input areas." if basis == "area_pct_computed" else "file-reported area percentages; missing values not imputed."))
         notes.append("Kept share of total: " + "; ".join("%s %.6g%%" % item for item in result.get("kept_share_of_total", {}).items()) + ".")
+        unassigned_key = p.get("unassigned_label", "未归类")
+        table_map = {row["category"]: row.get("values", {}) for row in result.get("table", [])}
+        uncat_map = table_map.get(unassigned_key, {})
+        uncat_runs = [(lbl, uncat_map.get(lbl, tot.get("unassigned_value", 0.0)),
+                       max(0.0, tot.get("total", 0.0) - uncat_map.get(lbl, tot.get("unassigned_value", 0.0))))
+                      for lbl, tot in result.get("totals", {}).items()
+                      if uncat_map.get(lbl, tot.get("unassigned_value", 0.0)) > 0]
+        if uncat_runs:
+            notes.append("Unassigned area share: " + "; ".join(
+                "%s %.4g%% (assigned %.4g%%)" % item for item in uncat_runs) + "; named classes reflect only the assigned fraction.")
     for label, rows in result.get("missing_rows", {}).items():
         if rows:
             notes.append("%s: missing %s at source rows %s; excluded from numerical contributions." % (label, basis, ", ".join(map(str, rows))))

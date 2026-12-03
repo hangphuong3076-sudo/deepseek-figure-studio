@@ -1060,19 +1060,16 @@ class WizardUITest(unittest.TestCase):
         page.locator('[data-wizard-action="create"]').click()
         page.wait_for_function("() => !document.querySelector('.dw-modal')",
                                timeout=30000)
-        # GC-MS imports may stack a follow-up "open the workbench" offer after
-        # the wizard closes; dismiss it so callers start from a clean canvas.
-        try:
-            page.wait_for_selector(
-                '#modal-root > .ui-modal-overlay:has-text("GC-MS 数据已导入")',
-                timeout=2000)
-        except Exception:
-            pass
+        # GC-MS imports show a non-blocking offer toast (legacy versions used a
+        # modal); dismiss any offer modal/toast if present without blocking non-MS tests.
         offer = page.locator('#modal-root > .ui-modal-overlay',
                              has_text='GC-MS 数据已导入')
         while offer.count():
             offer.last.locator('.ui-modal-close').click()
             page.wait_for_timeout(150)
+        offer_toast = page.get_by_test_id('ms-offer-toast')
+        if offer_toast.count():
+            offer_toast.get_by_role('button', name='稍后', exact=True).click()
         try:
             self.wait_overlays(page, 0, timeout=10000)
         except Exception:

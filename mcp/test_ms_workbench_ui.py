@@ -973,12 +973,34 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         self.assertAlmostEqual(float(report[0]['报告面积_pct_当前分母']),100)
         # Reference source uses workbook rows, not the two engine rows or their IDs.
         self.link_reference(page);page.get_by_test_id('ms-composition-source').select_option('reference')
+        self.assertTrue(page.get_by_test_id('ms-duplicate-alert').is_visible())
+        self.assertIn('1 组', page.get_by_test_id('ms-duplicate-alert').inner_text())
         page.get_by_test_id('ms-rule-preset').select_option('lab')
         page.get_by_test_id('ms-report-csv-export').click()
         page.wait_for_timeout(200)
         report=list(csv.DictReader(io.StringIO(Path(downloads[6].path()).read_text(encoding='utf-8-sig'))))
         self.assertEqual(len(report),1);self.assertEqual(report[0]['参考原表行'],'2')
         self.assertEqual(report[0]['SI_原尺度'],'90')
+        self.assertIn('可能重复/重叠积分', report[0]['重复积分提示'])
+        ref_meta=json.loads(Path(downloads[7].path()).read_text(encoding='utf-8-sig'))
+        self.assertEqual(len(ref_meta['possible_duplicates']), 1)
+        self.assertEqual(ref_meta['retained_possible_duplicates'][0]['retained_rows_in_report'], [2])
+        # Partial missing Area% must stay empty under renormalization, never coerced to 0.
+        page.unroute('**/api/ms/gcms/peak-table/import')
+        page.get_by_test_id('ms-reference-file').set_input_files({
+            'name': 'synthetic-gcms.csv', 'mimeType': 'text/csv',
+            'buffer': b'RT,Area,Area%,Name,Category\n3,60,60,Alpha,A\n6,40,,Beta,B\n'})
+        page.wait_for_function("()=>document.querySelector('[data-testid=ms-sheet]').value==='0'")
+        page.get_by_test_id('ms-rule-preset').select_option('none')
+        page.get_by_test_id('ms-composition-basis').select_option('area_pct_reported')
+        page.get_by_test_id('ms-rule-percent-basis').select_option('renormalized')
+        page.get_by_test_id('ms-report-csv-export').click()
+        page.wait_for_timeout(200)
+        partial_rows=list(csv.DictReader(io.StringIO(Path(downloads[8].path()).read_text(encoding='utf-8-sig'))))
+        self.assertEqual(len(partial_rows), 2)
+        self.assertAlmostEqual(float(partial_rows[0]['报告面积_pct_当前分母']), 100.0)
+        self.assertEqual(partial_rows[1]['面积_pct_原值'], '')
+        self.assertEqual(partial_rows[1]['报告面积_pct_当前分母'], '')
 
     def test_u11_column_chooser_integer_counts_and_chinese_reference_figure(self):
         page=self.page(1920,1080);self.import_open(page);self.detect(page);self.link_reference(page)
@@ -1002,6 +1024,71 @@ class MsWorkbenchBrowserTest(unittest.TestCase):
         self.assertEqual(result['file'],'synthetic-gcms.cdf')
         self.assertEqual(result['docId'],page.evaluate('App.doc.id'))
         self.assertTrue(result['helpers'])
+
+    def test_reviewed_denominators_bilingual_notes_nonblocking_offer_and_non_gcms_guidance(self):
+        page=self.page(1366,768)
+        # Verify offer toast is non-blocking (no modal overlay) right after GC-MS import.
+        page.evaluate(r"""spec => {
+          const bytes=Uint8Array.from(atob(spec.raw), c=>c.charCodeAt(0)), transfer=new DataTransfer();
+          transfer.items.add(new File([bytes], spec.name));
+          window.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+        }""", {'name': self.cdf.name, 'raw': base64.b64encode(self.cdf.read_bytes()).decode('ascii')})
+        page.wait_for_selector('.dw-step[data-step="instrument"]:not([hidden])')
+        page.locator('[data-wizard-action="next"]').click()
+        page.wait_for_selector('.dw-stepbtn-on[data-step-btn="2"]')
+        page.locator('.dw-steps [data-step-btn="5"]').click()
+        page.locator('[data-wizard-action="create"]').click()
+        page.wait_for_function("() => !document.querySelector('.dw-modal')")
+        page.wait_for_selector('[data-testid="ms-offer-toast"]')
+        self.assertEqual(page.locator('#modal-root > .ui-modal-overlay').count(), 0)
+        page.get_by_role('button', name='打开质谱工作台', exact=True).click()
+        page.wait_for_selector('[data-testid="ms-chromatogram"] svg')
+        self.detect(page)
+        page.get_by_test_id('ms-review-category-0').fill('芳香烃')
+        page.get_by_test_id('ms-composition-condition').fill('260')
+        page.get_by_test_id('ms-composition-unit').fill('°C')
+        page.get_by_test_id('ms-rule-preset').select_option('custom')
+        page.get_by_test_id('ms-rule-top').fill('2')
+        # Compare of_total vs renormalized in both zh and en for reviewed source.
+        for basis, zh_phrase, en_phrase in [
+            ('of_total', '全部采纳积分峰面积（of_total）', 'all adopted-integral peak area (of_total)'),
+            ('renormalized', '保留峰重新归一化（renormalized）', 'retained peaks renormalized to 100%'),
+        ]:
+            page.get_by_test_id('ms-rule-percent-basis').select_option(basis)
+            for lang, expected in [('zh', zh_phrase), ('en', en_phrase)]:
+                page.get_by_test_id('ms-figure-language').select_option(lang)
+                page.get_by_test_id('ms-composition-insert').click()
+                confirm_btn = page.get_by_role('button', name='确认插入组成图', exact=True)
+                confirm_btn.wait_for()
+                modal_text = page.locator('.ui-modal-overlay').last.inner_text()
+                self.assertIn('归类覆盖提醒', modal_text)
+                confirm_btn.click()
+                page.wait_for_function("()=>document.querySelector('[data-testid=ms-status]').textContent.includes('已插入当前')")
+                svg = page.evaluate('FigExport.toSVGString(App.doc,{panel_id:App.doc.elements.at(-1).id})')
+                text = page.evaluate('s=>new DOMParser().parseFromString(s,"image/svg+xml").documentElement.textContent', svg)
+                self.assertIn(expected, text)
+                self.assertIn('未归类面积份额' if lang == 'zh' else 'Unassigned area share', text)
+        page.locator('.ms-modal .ui-modal-close').click()
+        # Verify HRMS/Online MS boundary notice via real MGF import + toolbar MS button.
+        mgf = HERE / 'fixtures' / 'instruments' / 'hrms_pyteomics_test.mgf'
+        page.evaluate(r"""spec => {
+          const bytes=Uint8Array.from(atob(spec.raw), c=>c.charCodeAt(0)), transfer=new DataTransfer();
+          transfer.items.add(new File([bytes], spec.name));
+          window.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:transfer}));
+        }""", {'name': mgf.name, 'raw': base64.b64encode(mgf.read_bytes()).decode('ascii')})
+        page.wait_for_selector('.dw-step[data-step="instrument"]:not([hidden])')
+        page.locator('[data-wizard-action="next"]').click()
+        page.wait_for_selector('.dw-stepbtn-on[data-step-btn="2"]')
+        page.locator('.dw-steps [data-step-btn="5"]').click()
+        page.locator('[data-wizard-action="create"]').click()
+        page.wait_for_function("() => !document.querySelector('.dw-modal')")
+        page.wait_for_selector('[data-testid="ms-non-gcms-toast"]')
+        self.assertIn('docs/ms/hrms.md', page.get_by_test_id('ms-non-gcms-toast').inner_text())
+        page.locator('#btn-ms-workbench').click()
+        picker = page.locator('.ui-modal-overlay').last.inner_text()
+        self.assertIn('高分辨/通用质谱数据', picker)
+        self.assertIn('docs/ms/hrms.md', picker)
+        page.keyboard.press('Escape')
 
     @unittest.skipUnless(Path('F:/2026-11/GCMS数据/HTL-300-oil.qgd').is_file(), 'F: real GC-MS data absent')
     def test_real_qgd_import_smoke(self):

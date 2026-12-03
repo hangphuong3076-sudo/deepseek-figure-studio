@@ -562,7 +562,7 @@
     add(m.title || spec.characterization.title || spec.title || (spec.axes || {}).title);
     var summary = info.ms_summary && info.ms_summary.source_summary || {};
     var sourceNotes = m.figure_notes || [];
-    if (!c.zh && summary.figure_notes_en && JSON.stringify(sourceNotes) === JSON.stringify(summary.figure_notes)) sourceNotes = summary.figure_notes_en;
+    if (!c.zh && (summary.reviewed_notes_en || summary.figure_notes_en) && JSON.stringify(sourceNotes) === JSON.stringify(summary.figure_notes)) sourceNotes = summary.reviewed_notes_en || summary.figure_notes_en;
     sourceNotes.concat(info.figure_notes || []).forEach(add);
     var rule = m.report_rule || info.report_rule;
     if (rule && !notes.some(function(n){return rule.rule_label && n.indexOf(rule.rule_label)>=0;})) add(rule.rule_label);

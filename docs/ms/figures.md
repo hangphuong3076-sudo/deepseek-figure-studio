@@ -28,7 +28,7 @@ TIC 叠放在绘制时保持所选色盲友好色板的色相和顺序，将白�
 
 组成图的百分比段值在单栏显示为整数、双栏显示到一位小数（均为显示四舍五入，不改数据或阈值判断）；这是为保留印刷字号的呈现约定。图宽不足以放入所请求的全部段值时明确报错。
 
-`result.figure_notes`、`result.report_rule.rule_label` 和调用方 `parameters.figure_notes` 均作为图注逐行排版、自动折行，重复句子去重。组成后端另提供固定双语模板生成的 `figure_notes_en`；默认英文模式使用该版本，中文模式保留 `figure_notes`。两者均打印百分比来源/分母、真实规则、逐运行 kept share，以及未验证 SI 的明确警告；不把 skip_rule 误写成通过 SI 阈值。用户原文、规则标签和无法对应固定英文模板的来源警告不机翻。百分比科学提醒始终保留，图形层只展示规则，不执行 SI/top-N 分析筛选。
+`result.figure_notes`、`result.report_rule.rule_label` 和调用方 `parameters.figure_notes` 均作为图注逐行排版、自动折行，重复句子去重。组成后端另提供固定双语模板生成的 `figure_notes_en`（工作台逐峰复核表来源亦同步生成对应复核口径英文图注 `reviewed_notes_en`）；默认英文模式使用英文版本，中文模式保留中文 `figure_notes`。两者均打印百分比来源/分母（区分 `of_total` 占全部积分面积与 `renormalized` 保留峰重归一化为 100%）、真实规则、逐运行 kept share、未归类面积份额与已归类覆盖率（存在未归类面积时明示类别分布仅反映已归类部分），以及未验证 SI 的明确警告；不把 skip_rule 误写成通过 SI 阈值。用户原文、规则标签和无法对应固定英文模板的来源警告不机翻。百分比科学提醒始终保留，图形层只展示规则，不执行 SI/top-N 分析筛选。
 
 `parameters.title`、`x_label`、`y_label` 可编辑标题图注和轴标签，也兼容直接图表的 `characterization.title/y_label/x_label`。组成图轴标签用所提供的条件名及单位，例如 `HTL temperature (°C)`。已归一的多运行叠图显示 `Relative TIC (offset)`；单曲线不打印垂直偏移句。杆谱/镜像图支持 `run_label`、`rt_min`、`background_window`（明确窗口字符串）、`query_name`、`library_name`、`library_record_id`、`library_score`、`score_scale`；英文默认、`language:zh` 切换内置措辞。从 gcms/spectrum 结果自动提取 RT、SHA 和实际背景扫描时间窗；没有运行名时以 SHA 标记而不猜文件名。镜像明确向上为查询、向下为候选参考；缺失记录或量表写 not supplied，不编造。匹配分数绝不当作 NIST SI。
 
@@ -42,7 +42,7 @@ TIC 和杆谱均支持 `x_range:[min,max]`，优先于自动取景；裁剪不�
 
 报告规则图注分两条：用户 rule_label 原文只打印一次，解析后的 SI 尺度、面积门槛和 top-N/并列规则另打印一次。中文相同 SI 跳过警告合并列出所有相关运行，重复积分警告合并保留各运行组数；逐运行 kept share 保留。详细原始 warnings 不变。旧项目中已经保存的自定义图注原文不会被重写，需从分析结果重新建图以更新图注措辞。
 
-渲染实现在 `app/chart-render.js`，只按显式 technique 选择 MS 分支，旧图仍走原渲染器。浏览器预览与 bridge 均加载此适配器，再调用 canonical `FigRender.toSVG` 和原 SVG/PDF/PNG 导出链路。
+渲染实现在 `app/chart-render.js`，只按显式 technique 选择 MS 分支，旧图仍走原渲染器。浏览器预览与 bridge 均加载此适配器，再调用 canonical `FigRender.toSVG` 和原 SVG/PDF/PNG 导出链路。在查看器界面中，当画布恰好选中单张图表（如刚从质谱工作台或批量 TIC 插入的图表）打开「导出图像」对话框时，导出范围默认设为「仅选中的图表或图组」并显示可读图表标题与文件名；未选中、多选或选中普通面板时仍默认导出整个画布，且可随时一键切换。
 
 类别合并后的峰表/route 原始结果仍保留每一输入行；面积汇总不代表物质质量、浓度或化学鉴定结论。
 

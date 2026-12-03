@@ -164,6 +164,7 @@ class MsBatchBrowserTest(unittest.TestCase):
         self.idle(page)
         self.assertIn('已另建 2 个工作页', page.get_by_test_id('ms-batch-status').inner_text())
         self.assertEqual(page.evaluate('App.doc.id'), original_id)
+        self.assertEqual(page.evaluate('App.selection()'), [self.overlay(page)['id']])
         tabs = page.request.get(self.server.base+'/api/tabs').json()['tabs']
         self.assertEqual(len(tabs), max(1, tabs_before)+2)
         # Workpages must contain actual complete data and a usable scan-cache source.
@@ -178,6 +179,11 @@ class MsBatchBrowserTest(unittest.TestCase):
                 self.assertEqual(provenance['normalization'], 'none')
                 self.assertEqual(provenance['runs'][0]['normalization_divisor'], 1)
         page.locator('.ms-batch-modal .ui-modal-close').click()
+        page.locator('#btn-export').click()
+        dialog = page.locator('[data-export-dialog]')
+        self.assertEqual(dialog.locator('select').first.input_value(), 'panel')
+        self.assertIn('GC-MS TIC 多运行叠图', dialog.inner_text())
+        page.keyboard.press('Escape')
         page.wait_for_function("async()=> (await fetch('/api/current').then(r=>r.json())).doc?.elements?.some(e=>e.chart?.data?.source_info?.ms_batch)")
         page.reload()
         page.wait_for_function('()=>App.doc?.elements?.some(e=>e.chart?.data?.source_info?.ms_batch)')

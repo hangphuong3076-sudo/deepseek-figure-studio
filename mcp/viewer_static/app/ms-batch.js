@@ -252,6 +252,7 @@
               created++;
             }
             if (!await global.Tabs.switchTab(docId)) throw new Error("叠图已插入且工作页已建，请在标签栏切回叠图。");
+            global.App.select([ready.element.id]);
           }
           status.textContent = "已插入完整 TIC 叠图（"+ready.runs.length+" 个运行）；一次撤销可移除叠图。"+(created ? " 已另建 "+created+" 个工作页，工作页独立保留。" : "");
         }); return false;
