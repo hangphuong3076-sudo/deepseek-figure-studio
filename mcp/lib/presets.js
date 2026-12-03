@@ -331,7 +331,7 @@
   var OV_PRES_HATCH = ["/", "\\", "x", ".", "-", "|"];
   var OV_PRES_MARKERS = ["none", "circle", "square", "triangle", "diamond"];
   var OV_PRES_PEAK_KEYS = ["color", "fontSizePt"];
-  var OV_PRES_PLOT_KEYS = ["frame", "tickDirection", "axisWidthPt", "tickLengthPt",
+  var OV_PRES_PLOT_KEYS = ["frame", "tickDirection", "mirrorTicks", "minorTicks", "axisWidthPt", "tickLengthPt",
     "markerSizePt", "lineWidthPt", "markerFill", "markerCycle", "dashCycle",
     "background", "gridColor", "seriesColors", "componentFill", "errorStyle"];
   var OV_PRES_ERROR_STYLE = ["bars", "band"];
@@ -463,6 +463,8 @@
       var pl = pres.plot;
       if (pl.frame !== undefined && OV_PRES_PLOT_FRAME.indexOf(pl.frame) < 0) _ovFail(tpl, "frame 非法");
       if (pl.tickDirection !== undefined && OV_PRES_TICKDIR.indexOf(pl.tickDirection) < 0) _ovFail(tpl, "tickDirection 非法");
+      if (pl.mirrorTicks !== undefined && typeof pl.mirrorTicks !== "boolean") _ovFail(tpl, "mirrorTicks 必须是 true/false");
+      if (pl.minorTicks !== undefined && typeof pl.minorTicks !== "boolean") _ovFail(tpl, "minorTicks 必须是 true/false");
       if (pl.markerFill !== undefined && OV_PRES_MARKER_FILL.indexOf(pl.markerFill) < 0) _ovFail(tpl, "markerFill 非法");
       if (pl.dashCycle !== undefined && OV_PRES_DASH_CYCLE.indexOf(pl.dashCycle) < 0) _ovFail(tpl, "dashCycle 非法");
       if (pl.errorStyle !== undefined && OV_PRES_ERROR_STYLE.indexOf(pl.errorStyle) < 0) _ovFail(tpl, "errorStyle 非法");

@@ -1,6 +1,6 @@
 ---
 name: instrument-data
-description: 仪器原始数据直读与表征出图技能（属于 figure-drawing 插件包）。用户直接给出仪器导出文件（XPS .vms/.spe/.sle/Avantage .xlsx、拉曼 .wdf/LabSpec .txt、XRD .brml/.raw/.ras/.rasx/.xrdml、红外 .spa/.jdx/OPUS、UV-Vis Cary/UVProbe、BET ASiQwin .txt/Micromeritics .xls 与文本报告/AIF、EDS .msa/.spc、电化学 CHI/BioLogic .mpt/.mpr/Gamry .DTA/Autolab NOVA、电池 Neware .ndax/LAND、热分析 NETZSCH/TA TRIOS/METTLER STARe 文本、GC-MS Shimadzu .qgd/ANDI .cdf/Agilent data.ms、高分辨质谱 mzML/mzXML/MGF/文本、在线质谱 QUADERA/MASsoft/RGA 文本等）时使用：识别格式 → 读成带单位与采集参数的数据 → 按测试类型推荐期刊风格模板出图 → XPS/拉曼按参考峰位库与用户交互分峰拟合（组分峰填色）→ BET 比表面积 / EIS 等效电路 / 电池循环（电压-容量、dQ/dV、库仑效率与倍率）/ 质谱色谱与候选谱库分析。触发说法：“这是仪器导出的数据”“帮我画 XPS 分峰”“C 1s 怎么分峰”“画 Nyquist 图”“算 BET 比表面积”“分析电池充放电/dQ/dV/库仑效率”“直接读 .vms/.mpr/.DTA/.ndax/.qgd/.mzML 文件”。
+description: 仪器原始数据直读与表征出图技能（属于 figure-drawing 插件包）。用户直接给出仪器导出文件（XPS .vms/.spe/.sle/Avantage .xlsx、拉曼 .wdf/LabSpec .txt、XRD .brml/.raw/.ras/.rasx/.xrdml 与 θ/d/Q 扫描表或待修复 SVG 图稿、红外 .spa/.jdx/OPUS、UV-Vis Cary/UVProbe、BET ASiQwin .txt/Micromeritics .xls 与文本报告/AIF、EDS .msa/.spc、电化学 CHI/BioLogic .mpt/.mpr/Gamry .DTA/Autolab NOVA、电池 Neware .ndax/LAND、热分析 NETZSCH/TA TRIOS/METTLER STARe 文本、GC-MS Shimadzu .qgd/ANDI .cdf/Agilent data.ms、高分辨质谱 mzML/mzXML/MGF/文本、在线质谱 QUADERA/MASsoft/RGA 文本等）时使用：识别格式 → 读成带单位与采集参数的数据 → 按测试类型推荐期刊风格模板出图 → XPS/拉曼按参考峰位库与用户交互分峰拟合（组分峰填色）→ XRD 坐标/波长换算与图稿无损自查修复 → BET 比表面积 / EIS 等效电路 / 电池循环（电压-容量、dQ/dV、库仑效率与倍率）/ 质谱色谱与候选谱库分析。触发说法：“这是仪器导出的数据”“帮我画 XPS 分峰”“C 1s 怎么分峰”“检查修复 XRD 图”“把 d 值/Mo 靶 XRD 换算成 Cu 靶 2θ”“画 Nyquist 图”“算 BET 比表面积”“分析电池充放电/dQ/dV/库仑效率”“直接读 .vms/.mpr/.DTA/.ndax/.qgd/.mzML/.raw/.brml 文件”。
 ---
 
 # instrument-data —— 仪器原始数据直读与表征出图
@@ -46,6 +46,13 @@ description: 仪器原始数据直读与表征出图技能（属于 figure-drawi
 2. 未提供正数活性物质质量 `active_mass_mg` 且源表不是比容量时，保持绝对容量 `mAh` 并转述缺质量警告，**不推算 `mAh g⁻¹`**；源表已是比容量时原样保留。
 3. 选定循环默认 `1/2/50/100` 圈，缺圈跳过并告警，不替补；`dQ/dV` 先在电压网格线性插值再对 Q 做奇数窗口居中移动平均后求导（默认 `grid_points=200`、`window=7`，在参数里如实记录）；库仑效率按 `100 × discharge / charge` 计算且不裁剪，倍率档位标注实测 `mA`（仅源表给出 `c_rate` 时才标 C 倍率）。
 4. 用分析结果表配合四个模板出图：`tpl-battery-voltage-capacity`（选定圈电压-容量，按圈渐变色）、`tpl-battery-dqdv`（微分容量 dQ/dV，保留导数符号）、`tpl-battery-retention-ce`（容量保持率左轴 + 库仑效率右轴 `axes.y2`）、`tpl-battery-rate-performance`（倍率阶段容量）。画布默认刻度朝内且无背景网格线。
+
+## XRD：图稿自查、换算与期刊出图
+
+1. **先做四路径决策**：① **原位矢量修复**（`figure_xrd_analyze {mode:"edit_svg", svg|svg_path, repairs}`）：仅当原稿是可编辑 SVG 且曲线几何无误、只需修文字/单位/样品名时采用，工具自动锁定全部 `<path>`/`<polyline>`/`<polygon>`/`<line>`/`viewBox` 几何不变（富文本多 `<tspan>` 须显式指定 `tspan_index`）；② **原始数据重绘**（`mode:"analyze"` → `figure_create_chart`）：当曲线移位/截断/缺参考棒或需重新换算横纵轴时采用；③ **复杂精修/织构/定量定制分析**（如 Rietveld 残差与排除区间断口、Williamson–Hall、Harris 织构系数、内标法非晶定量）：核对公式见 `docs/references/xrd.md`；④ **纯栅格原图或内嵌 `<image>` 的伪矢量**：`mode:"diagnose_svg"` 检出后如实告知可验证边界，禁止手绘补峰。
+2. **横轴布拉格与波长换算**：用 `figure_open_instrument` 读取 Bruker `.brml`/`.raw`、Rigaku `.ras`/`.rasx`、PANalytical `.xrdml` 或文本表后，经 `figure_xrd_analyze` 显式处理横轴——**仅源数据明确为 `θ` 时才乘 2**；`d`（Å/nm）、`Q`（Å⁻¹/nm⁻¹）或跨波长换算（`wavelength_angstrom → target_wavelength_angstrom`，如 Mo/Co 靶换算至 Cu Kα）必须使用已证实的精确波长并校验 `|sin θ| ≤ 1`，禁止猜测波长；零点漂移按 `2θ_corr = 2θ_raw − zero_shift_deg` 记录。
+3. **计数率、背景扣除与断口保留**：不同曝光时间对比时传 `dwell_time_s` 换算为 `counts/s`；扣除空支架背景时只在背景实测角度区间内线性插值（不外推，超界置空告警），**默认保留负净值并转述告警**；归一化（`max100`/`max1`/`area`）严格在纵向 `offset` 之前完成；原始采集顺序与 `NaN`/缺测断口原样保留，禁止跨断口连线。
+4. **期刊模板与闭环核验**：单谱用 `tpl-xrd`，多谱叠放用 `tpl-xrd-stack`（默认闭合框、四边朝内主/次刻度 `mirrorTicks`+`minorTicks`、无背景网格线、叠图右侧 `inline` 直标与隐藏任意单位纵轴刻度）；底部标准卡通过图表 `references`（`style:"sticks"`，附相名与 PDF/ICSD/COD 卡号，多物相自动分行）绘制，峰位相近不能单独定相。交付前用 `mode:"verify_svg"` 按各自 `axes_*`/图表作用域从刻度反演曲线坐标与源数据逐点核对，并检查导出 PNG 无峰标重叠或裁切。
 
 ## 边界
 

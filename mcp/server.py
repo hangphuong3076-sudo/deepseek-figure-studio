@@ -2103,6 +2103,20 @@ def _layout_audit_result(doc):
     return result
 
 
+def tool_figure_xrd_analyze(a):
+    from xrd import analyze
+    allowed = {
+        "mode", "table", "patterns", "reference_peaks",
+        "svg", "svg_path", "repairs", "out_path", "root", "ylabel",
+    }
+    if set(a) - allowed:
+        raise ToolError("未知 XRD 分析参数：%s" % ", ".join(sorted(set(a) - allowed)))
+    try:
+        return {"ok": True, "result": analyze(**a)}
+    except (TypeError, ValueError, ET.ParseError, OSError) as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def tool_figure_battery_analyze(a):
     from battery import analyze
     allowed = {"table", "column_roles", "units", "active_mass_mg", "selected_cycles", "dq_dv"}
@@ -3967,6 +3981,7 @@ def tool_figure_export_bundle(a):
 
 
 HANDLERS = {
+    "figure_xrd_analyze": tool_figure_xrd_analyze,
     "figure_battery_analyze": tool_figure_battery_analyze,
     "figure_ms_analyze": tool_figure_ms_analyze,
     "figure_ms_figure": tool_figure_ms_figure,

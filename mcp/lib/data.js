@@ -259,6 +259,8 @@
       frame: (pl.frame === "box" || pl.frame === "open") ? pl.frame : "box",
       tickDirection: (pl.tickDirection === "in" || pl.tickDirection === "out")
         ? pl.tickDirection : "in",
+      mirrorTicks: pl.mirrorTicks === true,
+      minorTicks: pl.minorTicks === true,
       axisWidthPt: numOr(pl.axisWidthPt, STYLE_DEFAULTS.axisWidthPt),
       tickLengthPt: numOr(pl.tickLengthPt, STYLE_DEFAULTS.tickLengthPt),
       markerSizePt: (typeof pl.markerSizePt === "number") ? pl.markerSizePt : null,
@@ -2210,40 +2212,60 @@
     var groups = stickRefs(ctx);
     if (!groups.length || !fr.stickBand) return "";
     var sb = fr.stickBand, u = ctx.dpi / 72, f = fr.tickF;
+    var plot = effPlot(ctx);
+    var inwardClear = plot.tickDirection === "in" ? (plot.tickLengthPt * u + 1.5 * u) : (1.5 * u);
+    var usableH = Math.max(groups.length * 6 * u, sb.h - inwardClear);
     var parts = [];
-    var rowH = sb.h / groups.length;
+    var rowH = usableH / groups.length;
     var baseY = fr.y0 + fr.ph; // 带底 = 绘图区底（数据区已上移）
     var bandTop = baseY - sb.h;
     // 带底衬：与绘图区底色一致，盖住网格
-    var bg = effPlot(ctx).background || "#FFFFFF";
+    var bg = plot.background || "#FFFFFF";
     parts.push(rectEl(fr.x0, bandTop, fr.pw, sb.h, bg));
-    parts.push(rectEl(fr.x0, bandTop, fr.pw, sb.h, "none",
-      ' stroke="#CCCCCC" stroke-width="' + px(0.5 * u) + '"'));
+    parts.push(lineEl(fr.x0, bandTop, fr.x0 + fr.pw, bandTop, "#CCCCCC",
+      ' stroke-width="' + px(0.5 * u) + '"'));
     for (var gi = 0; gi < groups.length; gi++) {
       var g = groups[gi], rowY = bandTop + gi * rowH;
-      var midY = rowY + rowH * 0.72; // 文字基线附近
+      var baseLineY = rowY + rowH - 1.6 * u;
+      var stickMaxH = Math.max(3 * u, rowH - 3.4 * u);
       var label = String(g.label || "");
       var src = g.source ? "  " + String(g.source) : "";
       var lab = label + src;
       var col = g.color || "#888888";
       var n = Math.min((g.positions || []).length, 200);
       var hs = (g.heights && g.heights.length === n) ? g.heights : null;
-      // R6-5：先画竖线再画组名——组名带底色衬底，竖线不再穿字。
+      parts.push(lineEl(fr.x0, baseLineY, fr.x0 + fr.pw, baseLineY, "#E5E7EB",
+        ' stroke-width="' + px(0.45 * u) + '"'));
+      var drawnSticks = [];
       for (var pi = 0; pi < n; pi++) {
         var xv = g.positions[pi];
         var pxv = xPxOf(ctx, xv);
         if (!isFinite(pxv) || pxv < fr.x0 - 1 || pxv > fr.x0 + fr.pw + 1) continue;
         var hFrac = hs ? hs[pi] : 1;
         if (!(hFrac > 0)) continue;
-        var yTop = midY - hFrac * (rowH * 0.62);
-        parts.push(lineEl(pxv, midY, pxv, yTop, col,
-          ' stroke-width="' + px(0.9 * u) + '" data-chart-part="reference"'));
+        var yTop = baseLineY - hFrac * stickMaxH;
+        drawnSticks.push({ pxv: pxv, hFrac: hFrac });
+        parts.push(lineEl(pxv, baseLineY, pxv, yTop, col,
+          ' stroke-width="' + px(1.15 * u) + '" data-chart-part="reference"'));
       }
-      var lx = fr.x0 + 3 * u;
-      var labW = textW(lab, f * 0.82);
-      parts.push(rectEl(lx - 1.5 * u, rowY + 0.8 * u, labW + 3 * u, rowH - 1.6 * u, bg));
-      parts.push(text(lx, midY, lab, {
-        anchor: "start", size: f * 0.82, fill: "#444444", part: "reference"
+      var labSize = f * 0.82;
+      var labW = textW(lab, labSize);
+      var leftX0 = fr.x0 + 3.5 * u, leftX1 = leftX0 + labW + 3 * u;
+      var rightX1 = fr.x0 + fr.pw - 3.5 * u, rightX0 = rightX1 - labW - 3 * u;
+      var leftScore = 0, rightScore = 0;
+      for (var si = 0; si < drawnSticks.length; si++) {
+        var ds = drawnSticks[si];
+        if (ds.pxv >= leftX0 - 2 * u && ds.pxv <= leftX1) leftScore += ds.hFrac;
+        if (ds.pxv >= rightX0 && ds.pxv <= rightX1 + 2 * u) rightScore += ds.hFrac;
+      }
+      var useRight = rightScore + 1e-6 < leftScore && rightX0 > fr.x0 + 4 * u;
+      var tx = useRight ? rightX1 : leftX0;
+      var anchor = useRight ? "end" : "start";
+      var boxX = useRight ? (rightX1 - labW - 1.5 * u) : (leftX0 - 1.5 * u);
+      var textY = rowY + Math.min(baseLineY - rowY - 1.2 * u, Math.max(labSize + 1.2 * u, rowH * 0.68));
+      parts.push(rectEl(boxX, textY - labSize * 0.92, labW + 3 * u, labSize * 1.15, bg, ' fill-opacity="0.86"'));
+      parts.push(text(tx, textY, lab, {
+        anchor: anchor, size: labSize, fill: col === "#888888" ? "#444444" : col, part: "reference"
       }));
     }
     return '<g data-chart-part="references">' + parts.join("") + "</g>";
@@ -2757,9 +2779,11 @@
     if (!groups.length) return null;
     var u = ctx.dpi / 72;
     var f = tickFontPx(ctx);
-    // 每组一行：行高 ≈ 字号*1.3 + 2u，上限 ~26% plot 高
-    var rowH = Math.max(f * 1.35, 9 * u);
-    var h = Math.min(groups.length * rowH + 3 * u, ctx.H * 0.26);
+    var plot = effPlot(ctx);
+    var inwardClear = plot.tickDirection === "in" ? (plot.tickLengthPt * u + 1.5 * u) : (1.5 * u);
+    // 每组一行：行高留足标准卡竖线高度，底部避让朝内刻度线，上限 ~28% plot 高
+    var rowH = Math.max(f * 1.85, 13.5 * u);
+    var h = Math.min(groups.length * rowH + inwardClear, ctx.H * 0.28);
     return { h: h, groups: groups };
   }
 
@@ -3031,6 +3055,10 @@
       }
     }
     var tickExtra = ' stroke-width="' + px(tickW) + '"';
+    var minorLen = tickLen * 0.55;
+    var minorExtra = ' stroke-width="' + px(tickW * 0.75) + '"';
+    var hasY2 = !!(o.y2Ticks && o.y2Ticks.length);
+    var mirrorOnBox = !!(plot.mirrorTicks && plot.frame === "box");
 
     if (!hideYTick) {
       for (i = 0; i < o.yTicks.length; i++) {
@@ -3041,6 +3069,12 @@
           parts.push(lineEl(tickDir === 1 ? x0 : x0 - tickLen, t.px,
             tickDir === 1 ? x0 + tickLen : x0, t.px, STYLE_DEFAULTS.tickColor,
             tickExtra));
+          if (mirrorOnBox && !hasY2) {
+            var xrMir = x0 + pw;
+            parts.push(lineEl(tickDir === 1 ? xrMir - tickLen : xrMir, t.px,
+              tickDir === 1 ? xrMir : xrMir + tickLen, t.px, STYLE_DEFAULTS.tickColor,
+              tickExtra + ' data-chart-part="axis-tick-mirror-y"'));
+          }
         }
         parts.push(text(x0 - labOff, t.px + f * 0.35, t.label, {
           anchor: "end",
@@ -3049,6 +3083,22 @@
           weight: tickStyleY.fontWeight || undefined,
           part: "axis-tick-y"
         }));
+      }
+      if (plot.minorTicks && minorLen > 0 && o.yTicks.length >= 2) {
+        for (i = 1; i < o.yTicks.length; i++) {
+          var my = (o.yTicks[i - 1].px + o.yTicks[i].px) * 0.5;
+          if (my > y0 + 0.5 && my < yb - 0.5) {
+            parts.push(lineEl(tickDir === 1 ? x0 : x0 - minorLen, my,
+              tickDir === 1 ? x0 + minorLen : x0, my, STYLE_DEFAULTS.tickColor,
+              minorExtra + ' data-chart-part="axis-tick-minor-y"'));
+            if (mirrorOnBox && !hasY2) {
+              var xrMin = x0 + pw;
+              parts.push(lineEl(tickDir === 1 ? xrMin - minorLen : xrMin, my,
+                tickDir === 1 ? xrMin : xrMin + minorLen, my, STYLE_DEFAULTS.tickColor,
+                minorExtra + ' data-chart-part="axis-tick-minor-y"'));
+            }
+          }
+        }
       }
     }
 
@@ -3104,6 +3154,10 @@
         if (tickLen > 0) {
           parts.push(lineEl(t.px, tickDir === 1 ? yb - tickLen : yb, t.px, tickDir === 1 ? yb : yb + tickLen,
             STYLE_DEFAULTS.tickColor, tickExtra));
+          if (mirrorOnBox) {
+            parts.push(lineEl(t.px, tickDir === 1 ? y0 : y0 - tickLen, t.px, tickDir === 1 ? y0 + tickLen : y0,
+              STYLE_DEFAULTS.tickColor, tickExtra + ' data-chart-part="axis-tick-mirror-x"'));
+          }
         }
         var tickSize = (typeof tickStyleX.fontSizePt === "number") ? fontPx(tickStyleX.fontSizePt, ctx.dpi) : f;
         if (xRot) {
@@ -3125,6 +3179,19 @@
             weight: tickStyleX.fontWeight || undefined,
             part: "axis-tick-x"
           }));
+        }
+      }
+      if (plot.minorTicks && !xCat && minorLen > 0 && xt.length >= 2) {
+        for (i = 1; i < xt.length; i++) {
+          var mx = (xt[i - 1].px + xt[i].px) * 0.5;
+          if (mx > x0 + 0.5 && mx < x0 + pw - 0.5) {
+            parts.push(lineEl(mx, tickDir === 1 ? yb - minorLen : yb, mx, tickDir === 1 ? yb : yb + minorLen,
+              STYLE_DEFAULTS.tickColor, minorExtra + ' data-chart-part="axis-tick-minor-x"'));
+            if (mirrorOnBox) {
+              parts.push(lineEl(mx, tickDir === 1 ? y0 : y0 - minorLen, mx, tickDir === 1 ? y0 + minorLen : y0,
+                STYLE_DEFAULTS.tickColor, minorExtra + ' data-chart-part="axis-tick-minor-x"'));
+            }
+          }
         }
       }
     }
@@ -4095,9 +4162,15 @@
     for (i = 0; i < char.peak_annotations.length; i++) {
       if (char.peak_annotations[i] && char.peak_annotations[i].label) { hasPeakLabels = true; break; }
     }
-    if (hasPeakLabels && (!yr || yr.max == null) && isFinite(dom.max) && isFinite(dom.min)) {
+    if ((!yr || yr.max == null) && isFinite(dom.max) && isFinite(dom.min)) {
       var yspan0 = dom.max - dom.min;
-      if (yspan0 > 0) dom.max += yspan0 * 0.07;
+      if (yspan0 > 0) {
+        if (char.technique === "XRD") {
+          dom.max += yspan0 * (hasPeakLabels ? 0.12 : 0.05);
+        } else if (hasPeakLabels) {
+          dom.max += yspan0 * 0.07;
+        }
+      }
     }
     var yTicks = rangeTicks(dom, yr, 5);
     if ((!yr || yr.min == null) && yTicks.length) dom.min = Math.min(dom.min, yTicks[0]);
@@ -4385,7 +4458,9 @@
     var f = fr.tickF;
     var publicationSurvey = spec.data && spec.data.source_info && spec.data.source_info.xps_figures;
     var peakLabels = {}, placedLabels = [];
-    if (publicationSurvey && publicationSurvey.kind === "survey") {
+    if ((publicationSurvey && publicationSurvey.kind === "survey") || char.technique === "XRD") {
+      var topCeil = fr.y0 + (effPlot(ctx).mirrorTicks && effPlot(ctx).tickDirection === "in"
+        ? (effPlot(ctx).tickLengthPt * u + 2 * u) : (1.5 * u));
       var screenCurves = series.map(function (se) {
         return se.points.map(function (p) { return {x:sx(xT(p.x)), y:sy(p.y * se.scale + se.yShift)}; });
       });
@@ -4418,7 +4493,7 @@
             while ((collision = placedLabels.find(function (box) {
               return left < box.right + gap && right + gap > box.left && y - size < box.bottom + gap && y + size * 0.3 + gap > box.top;
             }))) y = collision.top - gap - size * 0.3;
-            var cost = Math.abs(left + width / 2 - peakX) + Math.abs(peakY - y) + Math.max(0, fr.y0 - (y - size)) * 100;
+            var cost = Math.abs(left + width / 2 - peakX) + Math.abs(peakY - y) + Math.max(0, topCeil - (y - size)) * 100;
             if (!best || cost < best.cost) best = {x:left + width / 2, y:y, peakY:peakY, size:size,
               left:left, right:right, top:y - size, bottom:y + size * 0.3, cost:cost};
           });
@@ -9071,6 +9146,8 @@
       widthPt: plot.axisWidthPt,
       tickLengthPt: plot.tickLengthPt,
       tickDirection: plot.tickDirection,
+      mirrorTicks: plot.mirrorTicks,
+      minorTicks: plot.minorTicks,
       frame: plot.frame,
       gridlines: axes.gridlines === true
     };

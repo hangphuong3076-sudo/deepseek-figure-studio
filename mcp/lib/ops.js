@@ -80,7 +80,7 @@
   var CP_PRES_HATCH = ["/", "\\", "x", ".", "-", "|"];
   var CP_PRES_MARKERS = ["none", "circle", "square", "triangle", "diamond"];
   var CP_PRES_PEAK_KEYS = ["color", "fontSizePt"];
-  var CP_PRES_PLOT_KEYS = ["frame", "tickDirection", "axisWidthPt", "tickLengthPt",
+  var CP_PRES_PLOT_KEYS = ["frame", "tickDirection", "mirrorTicks", "minorTicks", "axisWidthPt", "tickLengthPt",
     "markerSizePt", "lineWidthPt", "markerFill", "markerCycle", "dashCycle",
     "background", "gridColor", "seriesColors", "componentFill", "errorStyle"];
   var CP_PRES_ERROR_STYLE = ["bars", "band"];
@@ -2329,7 +2329,7 @@
   // plot/legend/grid + 系列覆盖重置 + styleRef；保留 points/peaks/轴标签
   // 文本/y2 配置/数据与 mapping，以及用户自定义的颜色类覆盖
   // （legend.color、axes.*.color、series.opacity、points、peaks）。
-  var CS_PLOT_TOKEN_KEYS = ["frame", "tickDirection", "axisWidthPt", "tickLengthPt",
+  var CS_PLOT_TOKEN_KEYS = ["frame", "tickDirection", "mirrorTicks", "minorTicks", "axisWidthPt", "tickLengthPt",
     "markerSizePt", "lineWidthPt", "markerFill", "markerCycle", "dashCycle",
     "background", "gridColor"];
 
@@ -3666,6 +3666,14 @@
             CP_PRES_PLOT_TICKDIR.indexOf(pv2.tickDirection) < 0) {
           errors.push("presentation.plot.tickDirection 必须是 " + CP_PRES_PLOT_TICKDIR.join("/"));
         }
+        if (pv2.mirrorTicks !== undefined && pv2.mirrorTicks !== null &&
+            typeof pv2.mirrorTicks !== "boolean") {
+          errors.push("presentation.plot.mirrorTicks 必须是布尔值或 null");
+        }
+        if (pv2.minorTicks !== undefined && pv2.minorTicks !== null &&
+            typeof pv2.minorTicks !== "boolean") {
+          errors.push("presentation.plot.minorTicks 必须是布尔值或 null");
+        }
         if (pv2.axisWidthPt !== undefined && pv2.axisWidthPt !== null &&
             (typeof pv2.axisWidthPt !== "number" || !(pv2.axisWidthPt >= 0 && pv2.axisWidthPt <= 5))) {
           errors.push("presentation.plot.axisWidthPt 必须是 0–5 的数字（0 表示不画轴线）");
@@ -4806,7 +4814,7 @@
         "characterization:null 表示清除表征参数回到通用渲染",
         "presentation 为展示覆盖（不改数据/统计/绑定列）：axes.{x,y}.{title,tick}.{fontSizePt,color,fontWeight}（tick 另支持 hidden:true 隐藏刻度线与数字）、" +
           "legend.{position,fontSizePt,color}（position 另支持 inline 行内标签/inside-best 自动角）、series[稳定键].{stroke,strokeWidthPt,dash,marker,markerSizePt,opacity,hatch,markerFill}、" +
-          "plot.{frame,tickDirection,axisWidthPt,tickLengthPt,markerSizePt,lineWidthPt,markerFill,markerCycle,dashCycle,background,gridColor,seriesColors,componentFill,errorStyle}、" +
+          "plot.{frame,tickDirection,mirrorTicks,minorTicks,axisWidthPt,tickLengthPt,markerSizePt,lineWidthPt,markerFill,markerCycle,dashCycle,background,gridColor,seriesColors,componentFill,errorStyle}、" +
           "points[标记键].{fill,sizePt,opacity,marker,stroke,strokeWidthPt}（单次≤" + CP_PRES_POINTS_MAX + " 键）、" +
           "peaks[峰id].{color,fontSizePt}；null 语义＝删除该级覆盖（恢复继承），presentation:null 清除整块",
         "R6 表征标注（chart 级，整组替换）：axes.xMin/xMax/yMin/yMax 为 number|null 坐标范围（刻度限于范围内、超范围数据计数进 warnings）；" +
@@ -5155,6 +5163,14 @@
         if (plot.tickDirection !== undefined) {
           bits.push(plot.tickDirection === null ? "刻度朝向恢复默认"
             : "刻度" + (TICKDIR_NAMES[plot.tickDirection] || safeStr(plot.tickDirection)));
+        }
+        if (plot.mirrorTicks !== undefined) {
+          bits.push(plot.mirrorTicks === null ? "对边镜像刻度恢复默认"
+            : (plot.mirrorTicks ? "开启四边镜像刻度" : "关闭对边镜像刻度"));
+        }
+        if (plot.minorTicks !== undefined) {
+          bits.push(plot.minorTicks === null ? "次刻度恢复默认"
+            : (plot.minorTicks ? "开启次刻度" : "关闭次刻度"));
         }
         if (plot.axisWidthPt !== undefined) {
           bits.push(plot.axisWidthPt === null ? "轴线粗细恢复默认" : "轴线粗细改为 " + plot.axisWidthPt + " pt");

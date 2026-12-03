@@ -54,7 +54,7 @@ connector 在同节点同侧按稳定 connector id 分散：1 条取 50%，2 条
 | 依赖 | 要求 | 检查命令 |
 |---|---|---|
 | Python | 3.13（需含 numpy / scipy 等运行依赖） | `python --version` |
-| numpy / scipy | 必需（表征拟合、电池循环分析与质谱色谱/同位素/解混数值计算） | `python -c "import numpy,scipy; print('ok')"` |
+| numpy / scipy | 必需（表征拟合、XRD 换算/核验、电池循环分析与质谱色谱/同位素/解混数值计算） | `python -c "import numpy,scipy; print('ok')"` |
 | svg2pdf-py / pypdfium2 | 必需（矢量 PDF、栅格化与 PDF 验证） | `python -c "import svg2pdf_py,pypdfium2; print('ok')"` |
 | Pillow | 11.x（PNG/JPEG/TIFF 编码与尺寸/DPI 校验，不承担科学映射） | `python -c "import PIL; print(PIL.__version__)"` |
 | openpyxl | 3.1.x，本机实测 3.1.5（.xlsx/.xlsm 只读导入） | `python -c "import openpyxl; print(openpyxl.__version__)"` |
@@ -74,7 +74,7 @@ connector 在同节点同侧按稳定 connector id 分散：1 条取 50%，2 条
 | 6. 审阅 | `figure_check` → `figure_review` | `figure_check` 给结构告警；`figure_review` 无 key 时 `mode:"fallback"`，必须如实告知是规则回退意见 |
 | 7. 导出 | `figure_render`（SVG 预览）/ `figure_export` | 格式 `png\|jpeg\|tiff\|pdf\|svg`；期刊位图建议用其 `dpi_recommended` |
 
-辅助工具：`figure_battery_analyze`（Neware/LAND/BioLogic 语义电池循环分析：容量、CE、保持率、连续电流阶段与分支 dQ/dV）、`figure_ms_analyze` / `figure_ms_figure`（GC-MS/HRMS/在线质谱分析与发表图）、`figure_schematic`（明确实体—关系合同）、`figure_lineage`（图元—来源回溯）、`figure_export_bundle`（SVG/PNG/PDF 与来源清单）、`figure_journals`（列期刊预设）、`figure_apply_journal`（套期刊）、`figure_recolor`（换配色）、`figure_place` / `figure_panel_layout`（定位与多面板）、`figure_history` / `figure_revert`（历史与回滚）、`figure_save_project` / `figure_load_project`（工程文件）、`figure_open_viewer`（人工复核查看器）。
+辅助工具：`figure_xrd_analyze`（XRD 布拉格/波长换算、空支架背景扣除及 SVG 图稿几何锁定修复与刻度反演核验）、`figure_battery_analyze`（Neware/LAND/BioLogic 语义电池循环分析：容量、CE、保持率、连续电流阶段与分支 dQ/dV）、`figure_ms_analyze` / `figure_ms_figure`（GC-MS/HRMS/在线质谱分析与发表图）、`figure_schematic`（明确实体—关系合同）、`figure_lineage`（图元—来源回溯）、`figure_export_bundle`（SVG/PNG/PDF 与来源清单）、`figure_journals`（列期刊预设）、`figure_apply_journal`（套期刊）、`figure_recolor`（换配色）、`figure_place` / `figure_panel_layout`（定位与多面板）、`figure_history` / `figure_revert`（历史与回滚）、`figure_save_project` / `figure_load_project`（工程文件）、`figure_open_viewer`（人工复核查看器）。
 
 示意图使用结构化 `{id,nodes,relations,sources,canvas?,layout?}`：节点必须明确 label/role，关系必须明确 source/target/kind；include 表示原生包含分组，associate 为无向并列线，activate/sequence 为箭头，inhibit 为 T 端。提交走 `apply_schematic` 历史事务，移动节点时动态 connector 按真实 bbox 重算；同语义节点默认保留手动布局，只有 `layout.auto_layout=true` 才显式重排。`set_chart_data` 只有用户显式 `approved=true` 才可替换 inline 数据，并要求 source_ref/version；mapping/style 和统计 metadata 不变，原始版本归档，缺 n 或单位时要求统计重审。
 

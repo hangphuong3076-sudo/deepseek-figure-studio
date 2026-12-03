@@ -44,6 +44,43 @@ _OPEN_INSTRUMENT_DESCRIPTION = (
 
 TOOLS = [
     {
+        "name": "figure_xrd_analyze",
+        "description": "XRD 衍射数据换算、强度/背景处理及 SVG 图稿自查与无损修复：支持 2θ/θ/d/Q 与跨波长布拉格换算、零点校准、曝光计数率、空支架背景扣除（不外推、默认保留负净值并告警）、先归一化再 offset、保留缺测断口，以及 SVG 位图/转曲诊断、锁定曲线几何的原位文字修复与按 axes 作用域反演核验。返回：{ok,result}。",
+        "output": "{ok,result}",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": ["string", "null"],
+                    "enum": ["analyze", "diagnose_svg", "edit_svg", "verify_svg", None],
+                    "description": "默认按入参自动判定：含 repairs 为 edit_svg，仅含 svg/svg_path 为 diagnose_svg，其余为 analyze",
+                },
+                "table": {"type": ["object", "null"], "description": "单条扫描 {columns,rows} 或单区块 instrument-dataset"},
+                "patterns": {
+                    "type": ["array", "null"],
+                    "items": {"type": "object"},
+                    "description": "一条或多条扫描配置（支持 table 或 file/path、x/y、x_quantity、x_unit、wavelength_angstrom、target_wavelength_angstrom、zero_shift_deg、dwell_time_s、background、normalization、offset、draft_selector）",
+                },
+                "reference_peaks": {
+                    "type": ["array", "null"],
+                    "items": {"type": "object"},
+                    "description": "参考棒（style='stick'，含 angle/intensity/phase/card）或峰标注（style='label'，含 angle/label/pattern/marker）",
+                },
+                "svg": {"type": ["string", "null"], "description": "待诊断、原位修复或刻度反演核验的 SVG XML 文本"},
+                "svg_path": {"type": ["string", "null"], "description": "待诊断、原位修复或刻度反演核验的本机 SVG 文件路径"},
+                "repairs": {
+                    "type": ["array", "null"],
+                    "items": {"type": "object"},
+                    "description": "edit_svg 修复项数组：{id?, selector?, match_text?, tspan_index?, attribute?, value}；严禁改动几何属性",
+                },
+                "out_path": {"type": ["string", "null"], "description": "edit_svg 修复后可选写出的本机 SVG 文件路径"},
+                "root": {"type": ["string", "null"], "description": "解析 patterns 中相对文件路径的基准目录"},
+                "ylabel": {"type": ["string", "null"], "description": "显式指定输出纵轴标题"},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "figure_battery_analyze",
         "description": "纯电池循环分析：按语义列解析 Neware、LAND、BioLogic 表格，计算容量、CE、保持率、连续电流阶段及分支 dQ/dV；缺失质量保留 mAh 并告警，不推测质量或倍率，不保存数据。返回：{ok,result}。",
         "output": "{ok,result}",

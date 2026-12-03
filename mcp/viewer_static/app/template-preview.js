@@ -1282,10 +1282,16 @@
       }
       return +(y + _nz(x * 11.3 + gi * 7.7, 1.7) * 0.12).toFixed(3);
     });
-    s.references = [{ label: "TiO₂ anatase", source: "JCPDS 21-1272",
-      style: "sticks",
-      positions: [25.3, 26.6, 36.5, 44.9, 50.1, 53.9, 62.7, 68.1, 75.0],
-      heights: [0.55, 1.0, 0.75, 0.5, 0.6, 0.35, 0.3, 0.45, 0.3] }];
+    s.references = [
+      { label: "TiO₂ anatase", source: "JCPDS 21-1272", color: "#1F4E79",
+        style: "sticks",
+        positions: [25.3, 37.8, 48.0, 53.9, 55.1, 62.7, 68.8, 75.0],
+        heights: [1.0, 0.25, 0.35, 0.22, 0.20, 0.16, 0.12, 0.15] },
+      { label: "TiO₂ rutile", source: "JCPDS 21-1276", color: "#B83A2D",
+        style: "sticks",
+        positions: [27.4, 36.1, 41.2, 54.3, 56.6, 69.0],
+        heights: [1.0, 0.50, 0.25, 0.60, 0.20, 0.22] }
+    ];
     return kernelPreview(s, FOOTER_LOCAL_SPECTRUM, template);
   };
 

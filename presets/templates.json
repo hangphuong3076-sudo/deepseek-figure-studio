@@ -2151,9 +2151,35 @@
         "normalize": "none",
         "offset_each_series": null
       },
+      "chart_overrides": {
+        "presentation": {
+          "plot": {
+            "frame": "box",
+            "tickDirection": "in",
+            "mirrorTicks": true,
+            "minorTicks": true
+          },
+          "axes": {
+            "x": {
+              "title": {
+                "fontWeight": "bold"
+              }
+            },
+            "y": {
+              "title": {
+                "fontWeight": "bold"
+              }
+            }
+          }
+        }
+      },
+      "hints": [
+        "源表若为 θ/d/Q 或需波长换算、扣背景，先用 figure_xrd_analyze",
+        "在「参考线/标准卡」填入 JCPDS 卡片峰位（sticks），峰位相近不单独定相"
+      ],
       "journal_default": "nature-single",
-      "palette_default": "npg",
-      "notes": "2θ 升序；衍射峰位置标注由用户以 {x, 标签} 申报，不做物相自动指认。"
+      "palette_default": "aaas",
+      "notes": "2θ 升序；默认四边朝内主/次刻度且无网格线；衍射峰标注由用户以 {x, 标签} 申报，不做物相自动指认。"
     },
     {
       "id": "tpl-ftir",
@@ -2442,11 +2468,25 @@
       },
       "chart_overrides": {
         "presentation": {
+          "plot": {
+            "frame": "box",
+            "tickDirection": "in",
+            "mirrorTicks": true,
+            "minorTicks": true
+          },
           "legend": {
             "position": "inline"
           },
           "axes": {
+            "x": {
+              "title": {
+                "fontWeight": "bold"
+              }
+            },
             "y": {
+              "title": {
+                "fontWeight": "bold"
+              },
               "tick": {
                 "hidden": true
               }
