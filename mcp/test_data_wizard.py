@@ -246,7 +246,23 @@ const data = %s;
 const csv = 'rownames,time,value\n1,1949,112\n2,1949.08333333333,118\n' +
   '3,1949.16666666667,132\n4,1949.25,129\n5,1949.33333333333,121';
 Import._applyDataTable(csv, 'air-passengers.csv');
-const w = global.__lastDataWizard;
+const wTime = global.__lastDataWizard;
+assert.strictEqual(wTime.draft().mapping.x, 'time');
+wTime.closeModal();
+
+const numOnly = FigData.parseCSV('a,b\n1,10\n2,20\n3,30', {delimiter: ',', header: true});
+const w = global.DataWizard.open({
+  filename: 'missing-cat.csv',
+  data: numOnly,
+  recommendations: [{template_id: 'tpl-bar', score: 1, reasons: []}],
+  currentCanvas: global.App.doc.canvas,
+  buildDraft: (templateId, mapping) => {
+    const opts = {journal_id: null, palette_id: null};
+    if (mapping && Object.keys(mapping).length) opts.mapping = mapping;
+    return FigPresets.templateFromStats(templateId, numOnly, opts);
+  },
+  onCreate: () => Promise.resolve(true)
+});
 function findPreview(el) {
   if (el.getAttribute('data-wizard-preview')) return el;
   return el.children.map(findPreview).find(Boolean);
@@ -259,9 +275,10 @@ assert.ok(box.textContent.includes('横轴（x）'));
 w.goTo(1);
 assert.strictEqual(box.textContent, '下一步选好列后即可预览。');
 w.goTo(2);
-w.setMapping('x', 'time');
-w.setMapping('y', 'value');
+w.setMapping('x', 'a');
+w.setMapping('y', 'b');
 assert.ok(box.innerHTML.includes('<svg'));
+w.closeModal();
 assert.strictEqual(commits, 0);
 console.log(JSON.stringify({ok:true}));
 """)
