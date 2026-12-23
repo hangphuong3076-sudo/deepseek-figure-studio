@@ -10,6 +10,22 @@ from py import applog, figpaths
 
 
 class AppLogTests(unittest.TestCase):
+    def test_cleanup_keeps_unrecognised_dates_and_retention_boundary(self):
+        from datetime import timedelta
+
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"FIGURE_DATA_DIR": folder}):
+            logs = figpaths.logs_dir()
+            logs.mkdir(parents=True, exist_ok=True)
+            now = datetime(2026, 12, 22, tzinfo=timezone.utc)
+            keep = ["events-19990229.jsonl", "events-2020AB10.jsonl",
+                    f"events-{now - timedelta(days=14):%Y%m%d}.jsonl"]
+            for name in keep + ["events-20000229.jsonl"]:
+                (logs / name).touch()
+            with patch.object(applog, "datetime", wraps=datetime) as clock:
+                clock.now.return_value = now
+                applog.cleanup()
+            self.assertCountEqual([p.name for p in logs.iterdir()], keep)
+
     def test_jsonl_redacts_secrets_and_prunes_old_files(self):
         with tempfile.TemporaryDirectory(prefix="figure-applog-") as directory:
             with patch.dict(os.environ, {"FIGURE_DATA_DIR": directory}):

@@ -69,13 +69,13 @@
       }
       name = declaredName(name);
       var ci = name === null ? -1 : columns.indexOf(name);
-      var rows = [];
+      var rowSet = new Set();
       points.forEach(function (p) {
         p.raw_points.forEach(function (rp) {
-          if (rp.values[role] !== null && rows.indexOf(rp.source_row) < 0) rows.push(rp.source_row);
+          if (rp.values[role] !== null) rowSet.add(rp.source_row);
         });
       });
-      rows.sort(function (a, b) { return a - b; });
+      var rows = Array.from(rowSet).sort(function (a, b) { return a - b; });
       var unit = null, unitSource = null;
       if (role === "x" || role === "y") {
         var axis = role === "x" ? "x" : "y";
@@ -370,7 +370,7 @@
       (typeof stats.technical_replicates === "number" && isFinite(stats.technical_replicates));
   }
 
-  function audit(doc) {
+  function audit(doc, query) {
     var report = manifest(doc), issues = report.issues;
     function add(code, msg, c, severity, extra) {
       var w = issue(code, msg, c.element_id, severity, extra);
@@ -409,10 +409,21 @@
             { mapping_role: f.role });
         }
       });
-      if (!hasN(stats)) {
+      // A raw acquisition trace is not a set of independent replicates. Only
+      // exempt the measured channels and never hide a partial statistical claim.
+      var src = spec.data && spec.data.source_info;
+      var scan = src && src.line_order === "input" && src.scan_mapping;
+      var m = spec.mapping || {};
+      var rawScan = scan && (c.chart_type === "line" || c.chart_type === "line_multi") &&
+        m.x === scan.x && m.y === scan.y && !m.error && !stats.uncertainty_source &&
+        !stats.center && !stats.spread && stats.n == null && !hasN(stats) &&
+        (!spec.characterization || !spec.characterization.curves);
+      if (rawScan) {
+        c.statistics_scope = "raw_scan_no_replicate_summary";
+      } else if (!hasN(stats)) {
         add("STAT_N_MISSING", "统计未申报 n_definition 或 biological/technical_replicates；不从柱数或点数猜测 n", c, "warning");
       }
-      if (typeof stats.center !== "string" || !stats.center || typeof stats.spread !== "string" || !stats.spread) {
+      if (!rawScan && (typeof stats.center !== "string" || !stats.center || typeof stats.spread !== "string" || !stats.spread)) {
         add("STAT_SUMMARY_MISSING", "统计缺少 center/spread 申报；此处仅报告缺口，不判断显著性", c, "warning");
       }
       if ((c.chart_type === "bar" || c.chart_type === "bar_grouped") && stats.center &&
@@ -503,10 +514,37 @@
     report.error_count = issues.filter(function (w) { return w.severity === "error"; }).length;
     report.warning_count = issues.length - report.error_count;
     report.status = report.error_count ? "issues_found" : (issues.length ? "warnings" : "mapped_with_partial_coverage");
+    // Only reuse the mapping built for this call. Edits can change rows without changing the chart ID.
+    if (query !== undefined) report.lookup = lookupRows(doc, query, report);
     return report;
   }
 
   function lookup(doc, query) {
+    return lookupRows(doc, query);
+  }
+
+  // Only for a compact request. Audit the complete dataset first, including
+  // unqueried charts. The bridge must reject invalid numbers before projection.
+  function auditSummary(doc, query, validate) {
+    var report = audit(doc);
+    validate(report);
+    if (query !== undefined) report.lookup = lookupRows(doc, query, report, 6);
+    report.reply_mode = "compact";
+    report.charts.forEach(function (c) {
+      if (c.row_mapping_status === "mapped") {
+        c.excluded_row_count = c.excluded_rows.length;
+        c.mapped_row_count = c.source_row_indices.length;
+      }
+      // Keep the source descriptors, all audit issues and their original row
+      // references. Python checks value fingerprints for every chart on return.
+      ["points", "series", "source_row_indices", "rendered_row_indices", "excluded_rows",
+       "field_matrix_by_role", "columns"].forEach(function (key) { delete c[key]; });
+      (c.field_matrix || []).forEach(function (field) { delete field.source_rows; });
+    });
+    return report;
+  }
+
+  function lookupRows(doc, query, report, limit) {
     assertDoc(doc, "lookup");
     query = query === undefined ? {} : query;
     if (!isObj(query)) throw new Error("lookup：query 须为 {element_id?, source_row?} 对象");
@@ -517,19 +555,28 @@
         Math.floor(sourceRow) !== sourceRow || sourceRow < 0)) {
       throw new Error("lookup：source_row 必须是从 0 开始的非负整数原始行号");
     }
-    var report = manifest(doc), matchedCharts = report.charts.filter(function (c) {
+    var matchedCharts = (report || manifest(doc)).charts.filter(function (c) {
       return id === null || c.element_id === id;
     });
     if (id !== null && !matchedCharts.length) throw new Error("lookup：chart 元素不存在：" + id);
     if (id !== null && matchedCharts.length > 1) throw new Error("lookup：chart stable id 不唯一：" + id);
-    var matches = [], matchedPoints = [];
+    var matches = [], matchedPoints = [], count = 0, pointCount = 0, abbreviated = false;
     matchedCharts.forEach(function (c) {
       c.points.forEach(function (p) {
         var pointMatched = false;
         p.raw_points.forEach(function (rp) {
           if (sourceRow !== null && rp.source_row !== sourceRow) return;
           pointMatched = true;
-          matches.push({
+          count++;
+          // For a bar displaying the mean of N observations, the point itself
+          // contains all N rows. Never clone that N-row object for every match
+          // before deciding whether this request needs those details.
+          if (limit && count > limit) {
+            abbreviated = true;
+            return;
+          }
+          if (limit && p.source_rows.length > limit) abbreviated = true;
+          var match = {
             element_id: c.element_id,
             chart_stable_id: c.element_id,
             chart_status: c.status,
@@ -543,15 +590,20 @@
             value: p.value,
             count: p.count,
             source_row: rp.source_row,
-            source_rows: p.source_rows.slice(),
-            raw_point: clone(rp),
-            point: clone(p)
-          });
+            source_rows: p.source_rows.slice(0, limit || p.source_rows.length),
+            raw_point: clone(rp)
+          };
+          if (!abbreviated) match.point = clone(p);
+          if (limit) match.source_row_count = p.source_rows.length;
+          matches.push(match);
         });
-        if (pointMatched) matchedPoints.push(clone(p));
+        if (pointMatched) {
+          pointCount++;
+          if (!abbreviated) matchedPoints.push(clone(p));
+        }
       });
     });
-    return {
+    var result = {
       schema_version: "fig-lineage/1.0",
       scope: "chart_only",
       coverage: "partial",
@@ -559,13 +611,24 @@
       query: { element_id: id, source_row: sourceRow },
       chart_status: id !== null && matchedCharts.length ? matchedCharts[0].status : null,
       chart_error: id !== null && matchedCharts.length ? matchedCharts[0].error : null,
-      count: matches.length,
+      count: count,
       matches: matches,
       points: matchedPoints
     };
+    if (abbreviated) {
+      delete result.points;
+      result.point_count = pointCount;
+      result.omitted_matches = count - matches.length;
+      result.detail_hint = "仅列匹配摘要，逐行查 source_row，完整聚合点用 reply_mode=full。";
+      matches.forEach(function (match) { delete match.point; });
+    } else if (limit) {
+      matches.forEach(function (match) { delete match.source_row_count; });
+    }
+    return result;
   }
 
   global.FigLineage = {
+    auditSummary: auditSummary,
     manifest: manifest,
     audit: audit,
     lookup: lookup,

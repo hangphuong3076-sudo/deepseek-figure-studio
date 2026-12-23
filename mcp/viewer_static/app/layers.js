@@ -147,19 +147,7 @@
       var d = F.clone(current);
       fn(d, F);
       d = F.touch(d);
-      // FigDoc.clone/touch 不复制不可枚举的运行期缓存。保留同一缓存对象，
-      // 后续 note 与普通 undo 才能继续访问此次图层修改之前的快照。
-      var cache = current.__snapshots || null;
-      if (cache) {
-        try {
-          Object.defineProperty(d, "__snapshots", {
-            value: cache, enumerable: false, configurable: true, writable: true
-          });
-        } catch (err) {
-          try { d.__snapshots = cache; } catch (ignored) { /* ignore */ }
-        }
-      }
-      return d;
+      return global.FigOps.inheritSnapshots(d, current);
     }, { reason: reason, history: false }).then(function () {
       // 在 publishDoc 返回后再排队；不要从队列工厂里直接返回 App.commit，
       // 否则事务会等待排在自己后面的任务而形成自死锁。

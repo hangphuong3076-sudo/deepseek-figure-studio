@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="styles/science.css">
   <link rel="stylesheet" href="styles/ms-workbench.css">
   <link rel="stylesheet" href="styles/ms-batch.css">
+  <link rel="stylesheet" href="styles/data-pair.css">
 </head>
 <body>
   <div id="app">
@@ -24,6 +25,8 @@
       <button id="btn-new" title="新建空白工程">新建</button>
       <button id="btn-open" title="打开工程文件 (*.figureproj.json)">打开</button>
       <button id="btn-save" title="保存工程">保存</button>
+      <button id="btn-data-pair" title="从两份原始数据生成双图，或沿用已打开的双图换表">数据双图</button>
+      <button id="btn-pair-original" hidden title="切换回原画布，保留当前版本">返回原稿</button>
       <span class="sep"></span>
       <button id="btn-undo" title="撤销 (Ctrl+Z)" disabled>撤销</button>
       <button id="btn-redo" title="重做 (Ctrl+Shift+Z)" disabled>重做</button>
@@ -161,6 +164,7 @@
 
     <!-- ============================ 状态栏 ============================ -->
     <footer id="status-bar">
+      <button id="btn-pair-annotations" hidden title="按双图绑定数据核对标注，逐项选择恢复">核对标注</button>
       <span id="status-text">就绪</span>
       <span id="status-selection-path" hidden></span>
       <span id="status-selection-hint" hidden>再点一次进入组内 · Esc 返回上一级 · Ctrl+单击直接选中最里层</span>
@@ -230,6 +234,7 @@
   <!-- v3 扩展：查看器与本地服务（viewer.py）的集成层，必须在 main.js 之前定义 -->
   <script src="app/viewer-boot.js"></script>
   <script src="app/tabs.js"></script>
+  <script src="app/data-pair.js"></script>
   <script src="app/science.js"></script>
   <script src="app/chart-edit.js"></script>
   <script src="app/main.js"></script>

@@ -122,19 +122,13 @@ PRESET_FILES = ("journals.json", "templates.json", "palettes.json", "styles.json
 sys.path.insert(0, str(PY_DIR))
 
 import applog as APPLOG  # noqa: E402
+from build_identity import BUILD, VERSION, fingerprint, matches as _matches_build  # noqa: E402
 import ms as MS  # noqa: E402
 
 try:
     import fitting as FITTING  # noqa: E402
 except Exception:  # pragma: no cover
     FITTING = None
-
-try:
-    VERSION = json.loads(
-        (PLUGIN_DIR.parent / "package.json").read_text(encoding="utf-8")
-    )["version"]
-except Exception:  # pragma: no cover - source bundle always includes package.json
-    VERSION = "1.0"
 
 try:
     import figpaths as FIGPATHS  # noqa: E402  (py/figpaths.py，R08 用户数据目录)
@@ -173,9 +167,10 @@ else:  # pragma: no cover
 TEACHING_DIR = PLUGIN_DIR.parent / "examples" / "teaching"
 
 from server import MAX_SPREADSHEET_BYTES, MAX_INSTRUMENT_BYTES, INSTRUMENTS, \
+    FigureInputError, \
     tool_figure_detect_instrument, tool_figure_open_instrument, BridgeCallError, ToolError, \
-    _export_filename, _filter_scoped_svg_content, _render_svg, _spreadsheet_preview, \
-    _svg_physical_dimensions, _validate_export_panel, \
+    _export_filename, _render_svg, _spreadsheet_preview, \
+    _export_review, _validate_export_panel, \
     bet_analyze_arrays, eis_fit_arrays  # noqa: E402
 
 MAX_SPREADSHEET_JSON_BYTES = 4 * ((MAX_SPREADSHEET_BYTES + 2) // 3) + 65536
@@ -354,6 +349,12 @@ def _get_current_doc():
         return _STATE["doc"]
 
 
+def _current_snapshot():
+    """The token and document must describe the same commit, even with two writers."""
+    with _STATE_LOCK:
+        return _STATE["doc"], _current_save_token()
+
+
 def _current_save_token():
     """当前文档的缓存 save_token。
 
@@ -408,7 +409,8 @@ def _validate_base_token(base_token):
         raise ValueError("base_token 必须是 null 或 GET 文档时返回的 save_token")
 
 
-def _save_current(doc, base_token=_EXPLICIT_REPLACE, preserve_tabs=False):
+def _save_current(doc, base_token=_EXPLICIT_REPLACE, preserve_tabs=False, *,
+                  beacon_id=None, after_beacon=None):
     """校验、按条件比较并原子落盘，在锁内最后发布本次文档。
 
     preserve_tabs=True 仅用于 /api/doc 显式整体替换：推送 id 与当前 id 不同时
@@ -422,7 +424,21 @@ def _save_current(doc, base_token=_EXPLICIT_REPLACE, preserve_tabs=False):
     with _STATE_LOCK:
         if base_token is not _EXPLICIT_REPLACE:
             current_token = _current_save_token()
-            if base_token != current_token:
+            current = _STATE["doc"]
+            # A beacon receives no response. Only the last committed beacon
+            # can bridge its own old base to the exact current tab and token.
+            confirmed = (after_beacon is not None and current is not None
+                         and current.get("id") and current["id"] == doc.get("id")
+                         and _STATE.get("beacon_receipt") ==
+                         (after_beacon, base_token, current_token, BUILD["build_id"]))
+            if confirmed and save_token == current_token:
+                return _STATE["project_path"], current_token
+            if base_token != current_token and not confirmed:
+                raise SaveConflict(current_token)
+            # A save-as may introduce a fresh id, but saving the content of
+            # another open tab using this tab's token is never a tab switch.
+            if (current and doc.get("id") != current.get("id")
+                    and doc.get("id") in _tabs_index_load()["order"]):
                 raise SaveConflict(current_token)
         elif preserve_tabs:
             _tabs_preserve_on_replace_locked(doc)
@@ -430,6 +446,10 @@ def _save_current(doc, base_token=_EXPLICIT_REPLACE, preserve_tabs=False):
         _STATE["doc"] = doc
         _STATE["save_token"] = save_token
         _STATE["project_path"] = path
+        if beacon_id is not None:
+            _STATE["beacon_receipt"] = (beacon_id, base_token, save_token, BUILD["build_id"])
+        else:
+            _STATE.pop("beacon_receipt", None)
     return path, save_token
 
 
@@ -515,8 +535,8 @@ def _commit_blob_refs(doc, staged, used):
 
 # ---- 多画布标签页（tabs）----
 # PROJECT_DIR/tabs/index.json  {order:[doc_id], active:doc_id}
-# PROJECT_DIR/tabs/<doc_id>.figureproj.json  各标签页最近一次保存副本
-# PROJECT_DIR/tabs/closed/<id>-<ts>.figureproj.json  关闭归档（不删除）
+# PROJECT_DIR/tabs/<key>.figureproj.json  各标签页最近一次保存副本
+# PROJECT_DIR/tabs/closed/<key>-<ts>.figureproj.json  关闭归档（不删除）
 TABS_DIR = PROJECT_DIR / "tabs"
 TABS_INDEX_PATH = TABS_DIR / "index.json"
 TABS_CLOSED_DIR = TABS_DIR / "closed"
@@ -590,9 +610,46 @@ def _tabs_index_save(idx):
     os.replace(str(tmp), str(TABS_INDEX_PATH))
 
 
+_RESERVED_TAB_NAME = re.compile(r"^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)", re.I)
+
+
+def _tab_key(doc_id):
+    # Preserve ordinary generated names. The '~' namespace is disjoint from
+    # legacy sanitized names, even on a case-insensitive volume.
+    if re.fullmatch(r"[a-z0-9_-][a-z0-9_.-]{0,95}", doc_id) and not _RESERVED_TAB_NAME.match(doc_id):
+        return doc_id
+    return "~" + hashlib.sha256(doc_id.encode("utf-8")).hexdigest()
+
+
 def _tab_file(doc_id):
-    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", str(doc_id))
-    return TABS_DIR / (safe + ".figureproj.json")
+    return TABS_DIR / (_tab_key(doc_id) + ".figureproj.json")
+
+
+def _tab_read_path(doc_id):
+    """Only read legacy names. New saves use the canonical path."""
+    path = _tab_file(doc_id)
+    if path.exists():
+        return path
+    legacy = re.sub(r"[^A-Za-z0-9_.-]", "_", doc_id)
+    if len(legacy) <= 239 and not _RESERVED_TAB_NAME.match(legacy):
+        candidate = TABS_DIR / (legacy + ".figureproj.json")
+        if candidate.is_file():
+            return candidate
+    return path
+
+
+def _load_tab_doc(doc_id, path):
+    doc = DOCIO.load_project(str(path)).get("doc")
+    if not isinstance(doc, dict) or doc.get("id") != doc_id:
+        raise ValueError("标签页文件与请求的工程 id 不符，已停止操作。请核对备份：" + doc_id)
+    return doc
+
+
+def _tab_destination(doc_id):
+    path = _tab_file(doc_id)
+    if path.exists():
+        _load_tab_doc(doc_id, path)
+    return path
 
 
 def _tabs_save_current_locked():
@@ -604,12 +661,23 @@ def _tabs_save_current_locked():
     did = doc.get("id")
     if not isinstance(did, str) or not did or DOCIO is None:
         return
-    DOCIO.save_project(doc, str(_tab_file(did)))
+    _tabs_write_doc_file(doc, did)
 
 
-def _tabs_write_doc_file(doc, doc_id):
-    """把给定文档写到指定标签文件（新建标签用）。"""
-    DOCIO.save_project(doc, str(_tab_file(doc_id)))
+def _tabs_write_doc_file(doc, doc_id, *, creating=False):
+    """新建标签若遇到未登记的同名文件，只允许重试完全相同的文档。"""
+    if doc.get("id") != doc_id:
+        raise ValueError("画布 id 和标签页不一致")
+    path = _tab_file(doc_id)
+    if creating and path.exists():
+        # Saving inserts history_origin. Compare both sides as loaded projects
+        # so retrying the original request after an index failure is safe.
+        staged = _load_tab_doc(doc_id, path)
+        expected = DOCIO.doc_from_project(DOCIO.project_from_doc(doc))
+        if _save_token(staged) != _save_token(expected):
+            raise ValueError("存在同 id 的未登记工程，请先核对备份：" + doc_id)
+        return
+    DOCIO.save_project(doc, str(_tab_destination(doc_id)))
 
 
 def _tabs_preserve_on_replace_locked(new_doc):
@@ -618,8 +686,8 @@ def _tabs_preserve_on_replace_locked(new_doc):
 
     1) 旧活动文档先落到自己的标签文件——其最新内容此前只在
        current.figureproj.json，tabs/ 下副本只在切换时更新；
-    2) index 中已有同 id → 设为 active；否则追加到 order 末尾并设为 active；
-    3) 把推送文档写到它自己的标签文件。
+    2) 校验并写入目标标签文件；
+    3) 目标文件写入成功后才更新标签清单及活动项。
 
     同 id 推送、空服务器、旧文档无有效 id 时不做任何事（维持原行为）。"""
     old = _STATE.get("doc")
@@ -635,29 +703,31 @@ def _tabs_preserve_on_replace_locked(new_doc):
     _tabs_save_current_locked()
     idx = _tabs_index_ensure()
     order = list(idx.get("order") or [])
-    if new_id not in order:
+    creating = new_id not in order
+    if creating:
         order.append(new_id)
         idx["order"] = order
     idx["active"] = new_id
+    _tabs_write_doc_file(new_doc, new_id, creating=creating)
     _tabs_index_save(idx)
-    _tabs_write_doc_file(new_doc, new_id)
 
 
 def _tabs_entry(doc_id, doc=None):
     """{id,title,elements,updated}；doc 缺省时尝试读标签文件。"""
+    path = CURRENT_PROJECT_PATH if doc is not None else _tab_read_path(doc_id)
     if doc is None:
         try:
-            if _tab_file(doc_id).is_file():
-                doc = DOCIO.load_project(str(_tab_file(doc_id))).get("doc")
-        except Exception:
-            doc = None
+            doc = _load_tab_doc(doc_id, path)
+        except Exception as exc:
+            return {"id": doc_id, "title": "", "elements": 0, "updated": None,
+                    "error": str(exc)}
     if not isinstance(doc, dict):
         return {"id": doc_id, "title": "", "elements": 0, "updated": None}
     els = doc.get("elements")
     updated = None
     try:
         updated = datetime.fromtimestamp(
-            _tab_file(doc_id).stat().st_mtime, tz=timezone.utc).isoformat()
+            path.stat().st_mtime, tz=timezone.utc).isoformat()
     except Exception:
         pass
     return {"id": doc_id,
@@ -667,11 +737,12 @@ def _tabs_entry(doc_id, doc=None):
 
 
 def _tabs_list():
-    idx = _tabs_index_load()
-    cur = _get_current_doc()
-    cur_id = cur.get("id") if isinstance(cur, dict) else None
-    return idx, [_tabs_entry(d, cur if d == cur_id else None)
-                for d in idx["order"]]
+    with _STATE_LOCK:
+        idx = _tabs_index_load()
+        cur = _STATE["doc"]
+        cur_id = cur.get("id") if isinstance(cur, dict) else None
+        return idx, [_tabs_entry(d, cur if d == cur_id else None)
+                     for d in idx["order"]]
 
 
 def _tabs_check_token(base_token):
@@ -861,12 +932,14 @@ class ViewerHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def _send_bytes(self, data, ctype, filename=None, status=200):
+    def _send_bytes(self, data, ctype, filename=None, status=200, *, review_count=0):
         self._response_status = status
         self._response_error = None
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        if review_count:
+            self.send_header("X-Figure-Review-Count", str(review_count))
         if filename:
             try:
                 filename.encode("ascii")
@@ -955,7 +1028,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 content_type = (self.headers.get("Content-Type") or "") \
                     .split(";", 1)[0].strip().lower()
                 raw_instrument = (
-                    path == "/api/instrument/open" and
+                    path in ("/api/instrument/open", "/api/import-txt") and
                     content_type == "application/octet-stream")
                 if content_type != "application/json" and not raw_instrument:
                     self._send_json(
@@ -984,7 +1057,12 @@ class ViewerHandler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             index = STATIC_DIR / "index.html"
             if index.is_file():
-                self._send_file(index)
+                # The page may have been updated since this process started.
+                # Pin this page to the files being served, not the cached backend ID.
+                meta = ('<meta name="figure-build" content="%s" data-protocol="%d">' %
+                        (fingerprint() or "", BUILD["build_protocol"])).encode("ascii")
+                self._send_bytes(index.read_bytes().replace(b"<head>", b"<head>" + meta, 1),
+                                 "text/html; charset=utf-8")
                 return True
             self._send_json({"ok": False, "error": "未找到 viewer_static/index.html"},
                             404)
@@ -1039,7 +1117,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
         elif path == "/api/health":
             doc = _get_current_doc()
             self._send_json({
-                "ok": True, "viewer": True, "version": VERSION,
+                "ok": True, "viewer": True, "version": VERSION, **BUILD,
                 "has_doc": doc is not None,
             })
         elif path == "/api/status":
@@ -1064,7 +1142,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 "lib_dir": str(LIB_DIR),
             })
         elif path in ("/api/current", "/api/doc"):
-            doc = _get_current_doc()
+            doc, save_token = _current_snapshot()
             if doc is None:
                 # 空工程是正常状态：200 + exists:false，前端据此新建空文档，
                 # 不再把「暂无文档」当作 404 错误上报到控制台。
@@ -1077,7 +1155,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json({
                     "ok": True, "exists": True, "doc": doc,
-                    "save_token": _current_save_token(),
+                    "save_token": save_token,
                 })
         elif path == "/api/tabs":
             idx, entries = _tabs_list()
@@ -1422,6 +1500,18 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if path == "/api/import-spreadsheet":
                 self._handle_import_spreadsheet()
                 return
+            if path == "/api/data-pair/annotations":
+                from pair_review import inspect_pair_labels
+                body = self._read_json_body(max_bytes=64 * 1024 * 1024)
+                if not isinstance(body, dict) or set(body) != {"doc"} or not isinstance(body["doc"], dict):
+                    raise ValueError("请仅提供要核对的双图文档")
+                _validate_or_raise(body["doc"])
+                report = inspect_pair_labels(body["doc"])
+                self._send_json({"ok": True, **report})
+                return
+            if path == "/api/data-pair/preview":
+                self._handle_pair_preview()
+                return
             if path == "/api/fit/peaks":
                 self._handle_peak_fit()
                 return
@@ -1437,10 +1527,23 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if path.startswith("/api/ms/"):
                 self._handle_ms(path)
                 return
+            if path == "/api/import-txt":
+                from spectrum_text import MAX_TXT_BYTES, workbench_txt
+
+                if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                    self.close_connection = True
+                    self._send_json({"ok": False, "error": "TXT 读取仅允许本机请求"}, 403)
+                    return
+                raw = self._read_body(max_bytes=MAX_TXT_BYTES,
+                                      too_large_message="TXT 不得超过 20 MiB")
+                self._send_json({"ok": True, **workbench_txt(raw)})
+                return
             if path in ("/api/instrument/detect", "/api/instrument/open"):
                 self._handle_instrument(path)
                 return
             body = self._read_json_body()
+            if path.startswith("/api/tabs/") and not self._check_write_build(body):
+                return
             if path in ("/api/current", "/api/doc"):
                 self._handle_save(body, path)
             elif path == "/api/tabs/new":
@@ -1477,6 +1580,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 "save_conflict": True,
                 "save_token": exc.save_token,
             }, 409)
+        except FigureInputError as exc:
+            self._safe_json(exc.response, 400)
         except (ValueError, TypeError, ToolError, BridgeCallError) as exc:
             self._safe_json({"ok": False, "error": str(exc)}, 400)
         except BrokenPipeError:
@@ -1492,6 +1597,20 @@ class ViewerHandler(BaseHTTPRequestHandler):
         if isinstance(body, dict) and "canvas" in body:
             return body
         return None
+
+    def _handle_pair_preview(self):
+        import server
+        from pair_data import preview_pair, PairInputError
+        body = self._read_json_body(max_bytes=64 * 1024 * 1024)
+        if isinstance(body, dict) and body.get("previous_doc") is not None:
+            _validate_or_raise(body["previous_doc"])
+        try:
+            result = preview_pair(server, body)
+            _validate_or_raise(result["doc"])
+        except PairInputError as exc:
+            self._send_json(exc.response, 400)
+            return
+        self._send_json(result)
 
     def _handle_import_spreadsheet(self):
         if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
@@ -1711,7 +1830,16 @@ class ViewerHandler(BaseHTTPRequestHandler):
             raise ValueError("%s失败：%s" % (label, exc)) from exc
         self._send_json({"ok": True, "result": result})
 
+    def _check_write_build(self, body):
+        if isinstance(body, dict) and "expected_build" in body and not _matches_build(body["expected_build"]):
+            self._send_json({"ok": False, "error_code": "BUILD_MISMATCH", **BUILD,
+                             "error": "工作台构建不一致，未覆盖工程。请备份当前修改并核对工作台版本。"}, 412)
+            return False
+        return True
+
     def _handle_save(self, body, path):
+        if not self._check_write_build(body):
+            return
         doc = self._extract_doc(body)
         if doc is None:
             self._send_json({
@@ -1730,8 +1858,17 @@ class ViewerHandler(BaseHTTPRequestHandler):
             return
         doc, staged_blobs, blob_refs = _prepare_blob_doc(body, doc)
         base_token = body.get("base_token") if conditional else _EXPLICIT_REPLACE
+        beacon_id = after_beacon = None
+        if path == "/api/current" and "expected_build" in body:
+            if body.get("reason") == "pagehide":
+                beacon_id = body.get("beacon_id")
+            else:
+                after_beacon = body.get("after_beacon")
+            for key in (beacon_id, after_beacon):
+                if key is not None and (not isinstance(key, str) or not _TOKEN_PATTERN.fullmatch(key)):
+                    raise ValueError("无效的补发确认标识")
         saved_path, save_token = _save_current(
-            doc, base_token,
+            doc, base_token, beacon_id=beacon_id, after_beacon=after_beacon,
             preserve_tabs=(path == "/api/doc"
                            and base_token is _EXPLICIT_REPLACE))
         _commit_blob_refs(doc, staged_blobs, blob_refs)
@@ -1749,9 +1886,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
     # ---- 多画布标签页 ----------------------------------------------------
 
     def _tabs_payload(self):
-        idx, entries = _tabs_list()
-        doc = _get_current_doc()
-        save_token = _current_save_token()
+        with _STATE_LOCK:
+            idx, entries = _tabs_list()
+            doc, save_token = _current_snapshot()
         return {
             "ok": True,
             "doc": doc,
@@ -1774,32 +1911,23 @@ class ViewerHandler(BaseHTTPRequestHandler):
         if not isinstance(tab_id, str) or not tab_id:
             self._send_json({"ok": False, "error": "缺少 id"}, 400)
             return
-        cur = _get_current_doc()
-        cur_id = cur.get("id") if isinstance(cur, dict) else None
-        if tab_id == cur_id:
-            self._send_json({"ok": True, "doc": cur})
-            return
-        idx = _tabs_index_load()
-        if tab_id not in (idx.get("order") or []):
-            self._send_json({
-                "ok": False, "error": "未知画布标签页：%s" % tab_id}, 404)
-            return
-        tab_path = _tab_file(tab_id)
-        if not tab_path.is_file():
-            self._send_json({
-                "ok": False, "error": "标签页文件不存在：%s" % tab_id}, 404)
-            return
-        try:
-            loaded = DOCIO.load_project(str(tab_path))
-        except Exception as exc:
-            self._send_json({
-                "ok": False, "error": "标签页文件损坏：%s" % exc}, 400)
-            return
-        doc = loaded.get("doc") if isinstance(loaded, dict) else None
-        if not isinstance(doc, dict):
-            self._send_json({
-                "ok": False, "error": "标签页文件损坏：%s" % tab_id}, 400)
-            return
+        with _STATE_LOCK:
+            cur = _STATE["doc"]
+            if isinstance(cur, dict) and tab_id == cur.get("id"):
+                doc = cur
+            elif tab_id not in _tabs_index_load()["order"]:
+                self._send_json({"ok": False, "error": "未知画布标签页：" + tab_id}, 404)
+                return
+            else:
+                path = _tab_read_path(tab_id)
+                if not path.is_file():
+                    self._send_json({"ok": False, "error": "标签页文件不存在：" + tab_id}, 404)
+                    return
+                try:
+                    doc = _load_tab_doc(tab_id, path)
+                except Exception as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, 400)
+                    return
         self._send_json({"ok": True, "doc": doc})
 
     def _handle_tab_new(self, body):
@@ -1815,8 +1943,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": False, "error": "新画布缺少文档 id"}, 400)
             return
         _validate_or_raise(doc)
-        # 单临界区：token 校验 + 备份当前标签 + 建新标签 + 切换 current +
-        # 更新 index，任何一步失败都不留下半成品状态。
+        # 在同一临界区内校验 token、备份当前标签、创建新标签并切换。
         with _STATE_LOCK:
             _tabs_check_token(body.get("base_token"))
             idx = _tabs_index_ensure()
@@ -1830,11 +1957,25 @@ class ViewerHandler(BaseHTTPRequestHandler):
             # 「活动标签被替换」而原位覆盖旧 active 项。
             idx["order"].append(new_id)
             idx["active"] = new_id
+            _tabs_write_doc_file(doc, new_id, creating=True)
             _tabs_index_save(idx)
             _save_current(doc, _EXPLICIT_REPLACE)
-            _tabs_write_doc_file(doc, new_id)
+            response = self._tabs_payload()
         _commit_blob_refs(doc, staged_blobs, blob_refs)
-        self._send_json(self._tabs_payload())
+        self._send_json(response)
+
+    @staticmethod
+    def _activate_tab_locked(idx, to_id):
+        if idx["active"] == to_id and _STATE["doc"] is not None:
+            return
+        path = _tab_read_path(to_id)
+        if not path.is_file():
+            raise ValueError("标签页文件不存在：" + to_id)
+        target = _load_tab_doc(to_id, path)
+        _tabs_save_current_locked()
+        _save_current(target, _EXPLICIT_REPLACE)
+        idx["active"] = to_id
+        _tabs_index_save(idx)
 
     def _handle_tab_switch(self, body):
         if DOCIO is None:
@@ -1850,29 +1991,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._send_json({
                     "ok": False, "error": "未知画布标签页：%s" % to_id}, 400)
                 return
-            cur = _STATE.get("doc")
-            if isinstance(cur, dict) and cur.get("id") == to_id:
-                # 切到自己：无操作，直接回当前状态
-                self._send_json(self._tabs_payload())
-                return
-            # 先把目标标签文件读入并校验，失败时不做任何变更
-            tab_path = _tab_file(to_id)
-            if not tab_path.is_file():
-                self._send_json({
-                    "ok": False, "error": "标签页文件不存在：%s" % to_id}, 400)
-                return
-            loaded = DOCIO.load_project(str(tab_path))
-            target = loaded.get("doc")
-            if not isinstance(target, dict):
-                self._send_json({
-                    "ok": False, "error": "标签页文件损坏：%s" % to_id}, 400)
-                return
-            _tabs_save_current_locked()
-            _save_current(target, _EXPLICIT_REPLACE)
-            idx = _tabs_index_load()
-            idx["active"] = to_id
-            _tabs_index_save(idx)
-        self._send_json(self._tabs_payload())
+            self._activate_tab_locked(idx, to_id)
+            response = self._tabs_payload()
+        self._send_json(response)
 
     def _handle_tab_close(self, body):
         if DOCIO is None:
@@ -1905,46 +2026,46 @@ class ViewerHandler(BaseHTTPRequestHandler):
                     neighbour = order[pos - 1]
                 # 关活动标签前先把邻居读入并校验：失败则什么都不改
                 if neighbour is not None:
-                    npath = _tab_file(neighbour)
+                    npath = _tab_read_path(neighbour)
                     if not npath.is_file():
-                        self._send_json({
-                            "ok": False,
-                            "error": "相邻画布文件缺失，无法切换：%s" % neighbour},
-                            400)
-                        return
-                    try:
-                        nloaded = DOCIO.load_project(str(npath))
-                    except Exception as exc:
-                        self._send_json({
-                            "ok": False,
-                            "error": "相邻画布文件损坏，无法切换：%s" % exc},
-                            400)
-                        return
-                    neighbour_doc = nloaded.get("doc")
-                    if not isinstance(neighbour_doc, dict):
-                        self._send_json({
-                            "ok": False,
-                            "error": "相邻画布文件损坏，无法切换：%s" % neighbour},
-                            400)
-                        return
-            # ---- 以下为变更 ----
-            if was_active and neighbour_doc is not None:
-                _tabs_save_current_locked()   # 被关标签的最后状态先归档素材
-                _save_current(neighbour_doc, _EXPLICIT_REPLACE)
-            # 归档被关标签文件（不删除）
-            src = _tab_file(tab_id)
-            if src.is_file():
-                TABS_CLOSED_DIR.mkdir(parents=True, exist_ok=True)
-                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-                os.replace(str(src), str(TABS_CLOSED_DIR /
-                                         ("%s-%s.figureproj.json" % (tab_id, stamp))))
-            idx = _tabs_index_load()
+                        raise ValueError("相邻画布文件缺失，无法切换：" + neighbour)
+                    neighbour_doc = _load_tab_doc(neighbour, npath)
+            if was_active:
+                _tabs_save_current_locked()
+                src = _tab_file(tab_id)
+            else:
+                src = _tab_read_path(tab_id)
+                if not src.is_file():
+                    raise ValueError("标签页文件不存在：" + tab_id)
+                _load_tab_doc(tab_id, src)
+            TABS_CLOSED_DIR.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            key = _tab_key(tab_id)
+            archive = TABS_CLOSED_DIR / f"{key}-{stamp}.figureproj.json"
+            sequence = 1
+            while archive.exists():
+                sequence += 1
+                archive = TABS_CLOSED_DIR / f"{key}-{sequence}-{stamp}.figureproj.json"
+            # Keep the source reachable until the close has committed. An
+            # interruption may leave a duplicate, never a dangling index.
+            previous = _STATE["doc"]
+            DOCIO.atomic_write(str(archive), src.read_bytes())
             idx["order"] = [d for d in idx["order"] if d != tab_id]
-            if idx.get("active") == tab_id or was_active:
-                idx["active"] = neighbour if neighbour in idx["order"] else (
-                    idx["order"][0] if idx["order"] else None)
-            _tabs_index_save(idx)
-        self._send_json(self._tabs_payload())
+            try:
+                if was_active:
+                    _save_current(neighbour_doc, _EXPLICIT_REPLACE)
+                    idx["active"] = neighbour
+                _tabs_index_save(idx)
+            except Exception:
+                if was_active and _STATE["doc"] is not previous:
+                    _save_current(previous, _EXPLICIT_REPLACE)
+                # Only discard our own staged copy. Older archives stay intact.
+                if src.is_file():
+                    archive.unlink()
+                raise
+            src.unlink()
+            response = self._tabs_payload()
+        self._send_json(response)
 
     def _handle_tab_restore(self, body):
         """还原 tabs/closed/ 里的归档：移回 tabs/<id>.figureproj.json 并激活。
@@ -1972,7 +2093,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
             idx = _tabs_index_ensure()
             # 先读入归档并校验，失败时什么都不改
             try:
-                loaded = DOCIO.load_project(str(archive))
+                archive_bytes = []
+                loaded = DOCIO.load_project(str(archive), on_bytes=archive_bytes.append)
             except Exception as exc:
                 self._send_json({
                     "ok": False, "error": "归档文件损坏：%s" % exc}, 400)
@@ -1987,47 +2109,30 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._send_json({
                     "ok": False, "error": "归档文档缺少 id"}, 400)
                 return
-            if doc_id in idx["order"]:
-                # 该 id 已是打开的标签：等价于切换到它，归档保留原位
-                tab_path = _tab_file(doc_id)
-                if not tab_path.is_file():
-                    self._send_json({
-                        "ok": False,
-                        "error": "标签页文件不存在：%s" % doc_id}, 400)
-                    return
-                try:
-                    target = DOCIO.load_project(str(tab_path)).get("doc")
-                except Exception as exc:
-                    self._send_json({
-                        "ok": False, "error": "标签页文件损坏：%s" % exc},
-                        400)
-                    return
-                if not isinstance(target, dict):
-                    self._send_json({
-                        "ok": False,
-                        "error": "标签页文件损坏：%s" % doc_id}, 400)
-                    return
-                cur = _STATE.get("doc")
-                if isinstance(cur, dict) and cur.get("id") == doc_id:
-                    self._send_json(self._tabs_payload())
-                    return
-                _tabs_save_current_locked()
-                _save_current(target, _EXPLICIT_REPLACE)
-                idx = _tabs_index_load()
-                idx["active"] = doc_id
-                _tabs_index_save(idx)
+            registered = doc_id in idx["order"]
+            if registered and (idx["active"] == doc_id or _tab_read_path(doc_id).exists()):
+                # Switching to an existing tab must preserve the archived copy.
+                self._activate_tab_locked(idx, doc_id)
             else:
-                # 归档移回 tabs/<id>.figureproj.json，成为活动标签。
-                # 先把 id 登记进 order 再切 current（同 tabs/new）：否则
-                # _tabs_normalize 会把新 current id 当成「活动标签被替换」
-                # 原位覆盖掉现有 active 项。
+                # Keep the archive reachable through every write, including an
+                # interrupted index save. A retry may find the staged copy.
+                dest = _tab_destination(doc_id)
+                raw = archive_bytes[0]  # Stage exactly the bytes we validated.
+                if dest.exists() and dest.read_bytes() != raw:
+                    raise ValueError("存在同 id 的未登记工程，已保留归档，请先核对备份：" + doc_id)
                 _tabs_save_current_locked()
-                os.replace(str(archive), str(_tab_file(doc_id)))
-                idx["order"].append(doc_id)
+                if not dest.exists():
+                    DOCIO.atomic_write(str(dest), raw)
+                # An older interrupted close could leave an entry without a
+                # file. Restore in place without duplicating that tab.
+                if not registered:
+                    idx["order"].append(doc_id)
                 idx["active"] = doc_id
                 _tabs_index_save(idx)
                 _save_current(doc, _EXPLICIT_REPLACE)
-        self._send_json(self._tabs_payload())
+                archive.unlink()
+            response = self._tabs_payload()
+        self._send_json(response)
 
     def _handle_export(self, body):
         self._export_logged(body, to_dir=False)
@@ -2078,6 +2183,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
             raise ValueError(
                 "请求体缺少 doc，且服务端暂无当前文档（请先 POST /api/current）")
         _validate_or_raise(doc)
+        from pair_review import verify_for_export
+        report = verify_for_export(doc)
+        review_count = len(report["issues"]) if report["status"] == "needs_review" else 0
         panel_id = _validate_export_panel(doc, body.get("panel_id"))
         transparent = body.get("transparent", False)
         if not isinstance(transparent, bool):
@@ -2104,9 +2212,10 @@ class ViewerHandler(BaseHTTPRequestHandler):
             raise ValueError("dpi 必须是有限正数，实际为 %r" % dpi_raw)
 
         svg = _render_svg(doc, panel_id=panel_id)
-        if fmt != "svg" and panel_id is not None:
-            svg = _filter_scoped_svg_content(svg, doc, panel_id)
-        size_mm = _svg_physical_dimensions(svg)
+        svg, size_mm, bounds, layout = _export_review(svg, doc, panel_id, fmt, body)
+        if not to_dir and layout["status"] != "pass":
+            # A binary download has no JSON sidecar in which to flag a draft.
+            raise ValueError("版面未通过核验，浏览器下载仅接受已核验的图。")
 
         if to_dir:
             # 服务端直接写盘：用户数据目录 exports/（与插件代码分离），
@@ -2126,18 +2235,19 @@ class ViewerHandler(BaseHTTPRequestHandler):
                     filename = safe
                 else:
                     filename = safe + "." + ("jpg" if fmt == "jpeg" else fmt)
-            target = exports_dir / filename
-            n = 1
-            while target.exists():
-                stem = target.stem
-                target = exports_dir / ("%s-%d%s" % (stem, n, target.suffix))
-                n += 1
-            if fmt == "svg":
-                target.write_text(svg, encoding="utf-8")
-            else:
-                FIGRASTER.export_svg(
-                    svg, doc, str(target), fmt, dpi=dpi,
-                    panel_id=panel_id, transparent=transparent)
+            requested = Path(DOCIO.safe_path(str(exports_dir / filename), base_dir=exports_dir))
+            # Finish writing privately on the same volume. A collision at
+            # publication must never replace another successful request.
+            with tempfile.TemporaryDirectory(dir=exports_dir, prefix=".export-") as staging:
+                staged = Path(staging) / ("figure" + requested.suffix)
+                if fmt == "svg":
+                    DOCIO.atomic_write(str(staged), svg.encode("utf-8"))
+                else:
+                    FIGRASTER.export_svg(
+                        svg, doc, str(staged), fmt, dpi=dpi,
+                        panel_id=panel_id, transparent=transparent,
+                        **({"quality": body["quality"]} if fmt == "jpeg" and "quality" in body else {}))
+                target = _publish_export(staged, requested)
             self._send_json({
                 "ok": True,
                 "path": str(target.resolve()),
@@ -2145,6 +2255,10 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 "format": fmt,
                 "dpi": dpi,
                 "size_mm": list(size_mm),
+                **({"rendered_layout": layout, "status": "needs_layout_review"}
+                   if layout["status"] != "pass" else {}),
+                **({"export_bounds": bounds} if bounds and bounds["issues"] else {}),
+                **({"review_count": review_count, "annotations": report} if review_count else {}),
             })
             return
 
@@ -2155,11 +2269,12 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 out = Path(td) / ("figure." + ("jpg" if fmt == "jpeg" else fmt))
                 FIGRASTER.export_svg(
                     svg, doc, str(out), fmt, dpi=dpi,
-                    panel_id=panel_id, transparent=transparent)
+                    panel_id=panel_id, transparent=transparent,
+                    **({"quality": body["quality"]} if fmt == "jpeg" and "quality" in body else {}))
                 data = out.read_bytes()
 
         filename = _suggest_filename(doc, fmt, dpi, size_mm, panel_id)
-        self._send_bytes(data, EXPORT_CONTENT_TYPES[fmt], filename)
+        self._send_bytes(data, EXPORT_CONTENT_TYPES[fmt], filename, review_count=review_count)
 
     def _handle_ai_progress(self):
         """GET /api/ai/progress?request_id=… —— 轻量进度查询。
@@ -2366,6 +2481,22 @@ class ViewerHandler(BaseHTTPRequestHandler):
             pass
 
 
+def _publish_export(staged, requested):
+    """Choose an unused name atomically, including across viewer processes."""
+    # Windows rename refuses an existing destination. POSIX rename replaces
+    # it, so link the completed file and let the staging directory clean up.
+    publish = os.rename if os.name == "nt" else os.link
+    target = requested
+    n = 0
+    while True:
+        try:
+            publish(staged, target)
+            return target
+        except FileExistsError:
+            n += 1
+            target = requested.with_name(f"{requested.stem}-{n}{requested.suffix}")
+
+
 def _suggest_filename(doc, fmt, dpi, size_mm=None, panel_id=None) -> str:
     """Filename mirrors server.py, including the true scope and overridden DPI."""
     ext = "jpg" if fmt == "jpeg" else fmt
@@ -2387,6 +2518,7 @@ def _load_initial_state():
         _STATE["doc"] = doc
         _STATE["save_token"] = _save_token(doc)
         _STATE["project_path"] = str(CURRENT_PROJECT_PATH)
+        _STATE.pop("beacon_receipt", None)
 
 
 def serve(port=DEFAULT_PORT, host="127.0.0.1"):

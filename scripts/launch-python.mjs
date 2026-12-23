@@ -24,7 +24,7 @@ export function resolvePython(base = root, env = process.env) {
   const portable = process.platform === 'win32'
     ? path.join(base, 'runtime', 'python', 'python.exe')
     : path.join(base, 'runtime', 'python', 'bin', 'python')
-  return existsSync(portable) ? portable : findOnPath('python', env.PATH) || 'python'
+  return existsSync(portable) ? portable : findOnPath('python3', env.PATH) || findOnPath('python', env.PATH) || 'python'
 }
 
 function run(args) {

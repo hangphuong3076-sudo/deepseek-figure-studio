@@ -237,6 +237,22 @@ console.log(JSON.stringify({withoutImage, withImage}));
 
 
 class HostMessageOnlyTests(unittest.TestCase):
+    def test_fallback_and_invalid_harness_reply_never_use_a_direct_key(self):
+        def local(fn, **args):
+            self.assertEqual(fn, "ai.fallback_review")
+            return []
+        with mock.patch.object(server, "get_api_key", side_effect=AssertionError("key lookup")), \
+                mock.patch.object(server, "_deepseek_chat", side_effect=AssertionError("second call")), \
+                mock.patch.object(server, "bcall", side_effect=local) as bridge:
+            reply = server.tool_figure_review(dict(doc=DOC, offline_only=True))
+            self.assertEqual(reply["mode"], "fallback")
+            for value in (None, "", " ", "{}", '{"items":1}', '[{"text":'):
+                with self.subTest(value=value), self.assertRaises((server.ToolError, ValueError)):
+                    server.tool_figure_review(dict(doc=DOC, model_response=value))
+            good = server.tool_figure_review(dict(doc=DOC, model_response='{"items":[]}'))
+            self.assertEqual(good["via"], "harness")
+            self.assertEqual(bridge.call_count, 1)
+
     def test_host_rpc_receives_text_messages_before_key_model_or_fallback(self):
         doc = copy.deepcopy(DOC)
         doc["elements"] = [{
@@ -523,7 +539,7 @@ class RenderFailureGateTests(unittest.TestCase):
             self.assertFalse(output.exists())
 
     def test_tool_contract_includes_instrument_tools_and_hides_host_internal_mode(self):
-        self.assertEqual(len(server.tools_spec.TOOLS), 35)
+        self.assertEqual(len(server.tools_spec.TOOLS), 36)
         review = server.tools_spec.get_tool("figure_review")
         self.assertNotIn("build_messages_only", review["input_schema"]["properties"])
         generated = json.loads((MCP_DIR / "tools.json").read_text(encoding="utf-8"))

@@ -541,7 +541,17 @@
             _ls: null
         };
 
-        adapter.open = async function () {
+        // Store.attach() and the boot-time FigStore.open() can overlap.
+        // Share only the outstanding attempt, never a failed or closed DB.
+        var opening = null;
+        adapter.open = function () {
+            if (!opening) {
+                opening = openStorage().finally(function () { opening = null; });
+            }
+            return opening;
+        };
+
+        async function openStorage() {
             if (global.indexedDB && typeof global.indexedDB.open === "function") {
                 try {
                     adapter._db = await openIDB();
@@ -566,7 +576,7 @@
             }
             throw new Error("FigStore.adapters.localStorage: 当前环境没有可用的本地存储" +
                 "（IndexedDB 与 localStorage 均不可用）");
-        };
+        }
 
         adapter.saveProject = async function (project) {
             requireProject(project, "saveProject");

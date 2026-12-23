@@ -166,8 +166,7 @@
       throw new Error("缺少 FigOps.ensureSnapshot，无法按历史重放");
     }
     try {
-      var cache = doc.__snapshots || {};
-      return global.FigDoc.clone(global.FigOps.ensureSnapshot(doc, rev, cache));
+      return global.FigDoc.clone(global.FigOps.ensureSnapshot(doc, rev));
     } catch (err) {
       throw replayError(doc, rev, err);
     }
@@ -218,17 +217,7 @@
     return global.App.publishDoc(function (doc) {
       if (!findRecord(doc, rev)) throw new Error("版本不存在：第 " + rev + " 版");
       var next = global.FigDoc.touch(doc);
-      // touch 深拷贝会丢弃运行期快照，图层/命名事务必须保留旧缓存才能撤销。
-      var cache = doc.__snapshots || null;
-      if (cache) {
-        try {
-          Object.defineProperty(next, "__snapshots", {
-            value: cache, enumerable: false, configurable: true, writable: true
-          });
-        } catch (e) {
-          try { next.__snapshots = cache; } catch (e2) { /* ignore */ }
-        }
-      }
+      global.FigOps.inheritSnapshots(next, doc);
       var rec = findRecord(next, rev);
       rec.label = cleanLabel;
       return next;

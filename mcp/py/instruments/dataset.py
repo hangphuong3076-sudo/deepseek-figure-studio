@@ -2,14 +2,28 @@ import hashlib
 from pathlib import PureWindowsPath
 
 from .techniques import TECHNIQUES as TECHNIQUE_INFO
+from figure_input import FigureInputError
 
 
 INSTRUMENT_DATASET_SCHEMA = "instrument-dataset/1"
 TECHNIQUES = frozenset((
     "xps", "raman", "xrd", "ftir", "bet", "uvvis", "eds", "cv", "eis",
     "gcd", "battery_cycle", "tga", "dsc", "gcms", "ms", "online_ms",
-    "amperometric", "other",
+    "amperometric", "lsv", "voltammetry", "other",
 ))
+
+
+class ScanInputError(FigureInputError):
+    """A scan cannot be reconstructed by interpolating gaps or guessing channels."""
+
+    def __init__(self, code, line, message, **details):
+        columns = code == "SCAN_COLUMNS"
+        super().__init__(
+            code, code + "：" + message,
+            "columns" if columns else "rows",
+            "confirm_scan_channels" if columns else "check_original_export",
+            line=line, **details,
+        )
 
 
 def make_dataset(format_id, technique, name, raw, blocks, instrument=None,
@@ -64,6 +78,18 @@ def make_dataset(format_id, technique, name, raw, blocks, instrument=None,
     }
 
 
+def _scan_order(dataset, blocks):
+    """Preserve repeated potentials and acquisition direction within each block."""
+    if dataset["technique"] not in ("cv", "lsv", "voltammetry"):
+        return {}
+    for block in blocks:
+        roles = {(column["role"], column["quantity"]) for column in block["columns"]}
+        if ("y", "current") not in roles or not roles.intersection(
+                {("x", "potential"), ("x", "potential_applied")}):
+            return {}
+    return {"line_order": "input"}
+
+
 def summarize(dataset):
     result = {
         "schema": dataset["schema"],
@@ -81,9 +107,35 @@ def summarize(dataset):
         ],
         "warnings": dataset["warnings"],
     }
+    if _scan_order(dataset, dataset["blocks"]):
+        result["line_order"] = "input"
+        axes = {c["role"]: c for c in dataset["blocks"][0]["columns"] if c["role"] in ("x", "y")}
+        units = [(" (" + axes[key]["unit"] + ")") if axes[key]["unit"] else "" for key in ("x", "y")]
+        # Reflect actual source units. Do not imply conversion to volts or amperes.
+        result["technique_info"] = {
+            **result["technique_info"], "default_x": axes["x"]["quantity"],
+            "labels": {"zh": ["电位" + units[0], "电流" + units[1]],
+                       "en": ["Potential" + units[0], "Current" + units[1]]},
+        }
     if "ms_store" in dataset:
         result["ms_store"] = dataset["ms_store"]
     return result
+
+
+def _as_table(columns, rows, source_info, *, grouped=False, wide=False):
+    """Carry declared column roles through the inline table boundary."""
+    if source_info.get("line_order") == "input":
+        x = [c["name"] for c in columns if c["role"] == "x"]
+        y = [c["name"] for c in columns if c["role"] == "y"]
+        if len(x) == 1 and y and (len(y) == 1 or wide):
+            mapping = {"x": x[0], "y": y[0]}
+            if grouped:
+                mapping["group"] = "Block"
+            if wide:
+                mapping["ys"] = y
+            source_info["scan_mapping"] = mapping
+        source_info["column_units"] = {c["name"]: c["unit"] for c in columns if c["unit"]}
+    return {"columns": [col["name"] for col in columns], "rows": rows, "source_info": source_info}
 
 
 def to_table(dataset, block_ids=None, layout="long"):
@@ -101,6 +153,7 @@ def to_table(dataset, block_ids=None, layout="long"):
         raise ValueError("没有选择任何数据块")
     source_info = {
         **dataset["source"],
+        **_scan_order(dataset, blocks),
         "format_id": dataset["format_id"],
         "technique": dataset["technique"],
         "instrument": dataset["instrument"],
@@ -133,15 +186,10 @@ def to_table(dataset, block_ids=None, layout="long"):
                 block["rows"][row_index][indices[0][0]]
                 for block, indices in zip(blocks, y_columns)
             ])
-        return {"columns": [column["name"] for column in columns],
-                "rows": rows, "source_info": source_info}
+        return _as_table(columns, rows, source_info, wide=True)
 
     if len(blocks) == 1:
-        return {
-            "columns": [column["name"] for column in blocks[0]["columns"]],
-            "rows": blocks[0]["rows"],
-            "source_info": source_info,
-        }
+        return _as_table(blocks[0]["columns"], blocks[0]["rows"], source_info)
 
     columns_by_name = {}
     for block in blocks:
@@ -160,5 +208,4 @@ def to_table(dataset, block_ids=None, layout="long"):
                 row[indices[column["name"]]] if column["name"] in indices else None
                 for column in ordered
             ])
-    return {"columns": [block_column["name"]] + [column["name"] for column in ordered],
-            "rows": rows, "source_info": source_info}
+    return _as_table([block_column] + ordered, rows, source_info, grouped=True)

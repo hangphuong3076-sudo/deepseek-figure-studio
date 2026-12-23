@@ -63,6 +63,19 @@ TECHNIQUES = {
                    "en": ["Energy (keV)", "Counts (counts)"]},
         "templates": ["tpl-xrd"],
     },
+    # An E/I trace without an explicit technique declaration is not a verified CV.
+    "voltammetry": {
+        "default_x": "potential", "default_y": "current",
+        "x_reversed": False, "aspect": None,
+        "labels": {"zh": ["电位 (V)", "电流 (A)"], "en": ["Potential (V)", "Current (A)"]},
+        "templates": ["tpl-line"],
+    },
+    "lsv": {
+        "default_x": "potential", "default_y": "current",
+        "x_reversed": False, "aspect": None,
+        "labels": {"zh": ["电位 (V)", "电流 (A)"], "en": ["Potential (V)", "Current (A)"]},
+        "templates": ["tpl-line"],
+    },
     "cv": {
         "default_x": "potential",
         "default_y": "current",

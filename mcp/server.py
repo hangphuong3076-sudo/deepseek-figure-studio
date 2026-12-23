@@ -18,8 +18,9 @@
   - bridge.js 子进程崩溃自动重启一次，第二次失败返回可读中文排查提示。
 """
 
-import argparse
 import base64
+from bisect import bisect_right
+from contextlib import contextmanager
 import collections
 import hashlib
 import json
@@ -27,17 +28,10 @@ import math
 import os
 for _thread_env in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_thread_env, "1")
-import queue
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
-import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PLUGIN_DIR = Path(__file__).resolve().parent
@@ -52,6 +46,7 @@ def _resolve_node():
                       root / ".tools" / "node" / "node.exe"):
         if candidate.is_file():
             return str(candidate)
+    import shutil
     return shutil.which("node") or "node"
 
 # 自包含预设目录解析（插件副本补丁，原版只有最后一级回退）：
@@ -73,15 +68,60 @@ sys.path.insert(0, str(PLUGIN_DIR))
 sys.path.insert(0, str(PY_DIR))
 
 import applog  # noqa: E402
-import tools_spec  # noqa: E402  (工具清单单一来源)
+from build_identity import BUILD, VERSION, matches as _matches_build  # noqa: E402
 import figpaths as FIGPATHS  # noqa: E402
-from ms import composition  # noqa: E402
+from figure_input import FigureInputError  # noqa: E402
+
+
+# The host and stdio backend share the same generated schema. Importing the
+# schema generator itself scans every instrument reader, including SciPy.
+def _tool_catalog():
+    path = PLUGIN_DIR / "tools.json"
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf8"))["tools"]
+    import tools_spec
+    return tools_spec.mcp_tools()
+
+
+def __getattr__(name):
+    if name in ("queue", "shutil", "subprocess"):
+        from importlib import import_module
+        return import_module(name)
+    # Keep the existing module aliases (including urlopen mocks) without
+    # importing the HTTP, XML and workbook stacks for initialize / tools/list.
+    if name == "urllib":
+        import urllib.request
+        return urllib
+    if name == "ET":
+        import xml.etree.ElementTree as ET
+        return ET
+    if name == "SPREADSHEET":
+        return _spreadsheet_module()
+    if name in _IO_MODULES:
+        return _io_module(name)
+    # Preserve access for callers that regenerate or inspect the schema.
+    if name == "tools_spec":
+        import tools_spec
+        return tools_spec
+    # viewer.py imports these public aliases even when running without readers.
+    if name in ("INSTRUMENTS", "FITTING"):
+        from importlib import import_module
+        try:
+            return import_module(name.lower())
+        except ImportError:
+            return None
+    raise AttributeError(name)
+
+
+MCP_TOOLS = _tool_catalog()
+MCP_INPUTS = {tool["name"]: tool["inputSchema"] for tool in MCP_TOOLS}
+
 
 # ---------------------------------------------------------------------------
 # 全局状态
 # ---------------------------------------------------------------------------
 
-SERVER_INFO = {"name": "figure-plugin", "title": "科研绘图 MCP 插件 (v3)", "version": "1.0"}
+SERVER_INFO = {"name": "figure-plugin", "title": "科研绘图 MCP 插件 (v3)", "version": VERSION, **BUILD}
 PROTOCOL_VERSION_DEFAULT = "2024-11-05"
 
 API_BASE_URL = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
@@ -93,29 +133,44 @@ _KEY_FROM_FILE = {"value": None}
 _BRIDGE = None
 _BRIDGE_LOCK = threading.Lock()
 
-# 容错加载 py/ 下的并行任务产物；缺失不致命（相关工具报中文错误）
-DOCIO = None
-FIGRASTER = None
-try:
-    import docio as DOCIO  # noqa: E402
-except Exception:  # pragma: no cover
-    DOCIO = None
-try:
-    import figraster as FIGRASTER  # noqa: E402
-except Exception:  # pragma: no cover
-    FIGRASTER = None
-try:
-    import spreadsheet as SPREADSHEET  # noqa: E402
-except Exception:  # pragma: no cover
-    SPREADSHEET = None
-try:
-    import instruments as INSTRUMENTS  # noqa: E402
-except Exception:  # pragma: no cover
-    INSTRUMENTS = None
-try:
-    import fitting as FITTING  # noqa: E402
-except Exception:  # pragma: no cover
-    FITTING = None
+_IO_MODULES = {
+    "DOCIO": ("docio", "提示：py/docio.py 尚未就绪，工程文件读写将使用内置兜底实现"),
+    "FIGRASTER": ("figraster", "提示：py/figraster.py 尚未就绪，位图/PDF 导出将返回中文错误"),
+}
+
+
+def _io_module(name):
+    # Preserve module attributes and explicit overrides, including None.
+    # Defer optional I/O while the client initializes or browses tools.
+    if name not in globals():
+        from importlib import import_module
+        module, diagnostic = _IO_MODULES[name]
+        try:
+            globals()[name] = import_module(module)
+        except Exception:
+            globals()[name] = None
+            _log(diagnostic)
+    return globals()[name]
+
+
+def _spreadsheet_module():
+    # Keep the same optional-reader semantics and respect an explicit override.
+    global SPREADSHEET
+    if "SPREADSHEET" not in globals():
+        try:
+            import spreadsheet as SPREADSHEET
+        except Exception:
+            SPREADSHEET = None
+    return SPREADSHEET
+
+
+def _optional_module(name, diagnostic):
+    from importlib import import_module
+    try:
+        return import_module(name)
+    except ImportError as exc:
+        raise ToolError(f"{diagnostic}：{exc}") from exc
+
 
 SPREADSHEET_EXTENSIONS = frozenset((".xlsx", ".xlsm", ".xls"))
 SPREADSHEET_MIME_TYPES = frozenset((
@@ -320,7 +375,7 @@ class Bridge(object):
         self._dir = str(plugin_dir)
         self._proc = None
         self._lock = threading.RLock()
-        self._resp_q = queue.Queue()
+        self._requests = self._resp_q = None
         self._req_seq = 0
         self._stderr_tail = collections.deque(maxlen=30)
         self._last_start_error = None
@@ -328,74 +383,116 @@ class Bridge(object):
     # -- 进程管理 ----------------------------------------------------------
 
     def _alive(self):
-        return self._proc is not None and self._proc.poll() is None
+        return self._requests is not None and self._proc is not None and self._proc.poll() is None
 
     def _spawn(self):
+        from draw_start import spawn_bridge
         try:
-            self._proc = subprocess.Popen(
-                [_resolve_node(), "bridge.js"],
-                cwd=self._dir,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
-            )
+            proc = spawn_bridge(self._dir, _resolve_node())
         except OSError as e:
             self._last_start_error = str(e)
             raise BridgeError("无法启动 Node 桥（node bridge.js）：%s" % e)
-        threading.Thread(target=self._stdout_loop, daemon=True).start()
-        threading.Thread(target=self._stderr_loop, daemon=True).start()
+        self.attach(proc)
+
+    def attach(self, proc):
+        """Bind each worker and both queues to a single renderer generation."""
+        import queue
+        with self._lock:
+            if self._proc is not None:
+                raise BridgeError("Node 桥已启动")
+            self._requests = queue.SimpleQueue()
+            self._resp_q = queue.SimpleQueue()
+            self._proc = proc
+            try:
+                threading.Thread(target=self._exchange_loop,
+                                 args=(proc, self._requests, self._resp_q), daemon=True).start()
+                threading.Thread(target=self._stderr_loop, args=(proc.stderr,), daemon=True).start()
+            except RuntimeError:
+                self.close()
+                raise
+
+    def close(self):
+        with self._lock:
+            self._kill()
 
     def _kill(self):
-        proc, self._proc = self._proc, None
+        import subprocess
+        proc = self._proc
         if proc is None:
             return
+        # End the child before touching buffered streams. A blocked writer can
+        # hold the stdin lock, so closing stdin first could hang the caller.
+        if self._requests is not None:
+            self._requests.put(None)  # release an idle worker, too
+            self._requests = self._resp_q = None
         try:
-            proc.terminate()
-        except Exception:
-            pass
-        try:
-            for stream in (proc.stdin, proc.stdout, proc.stderr):
-                try:
-                    if stream:
-                        stream.close()
-                except Exception:
-                    pass
-        except Exception:
-            pass
+            proc.kill()
+            proc.wait(timeout=3)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            # Retain ownership for the next cleanup attempt. Never launch a
+            # replacement alongside a renderer we could not stop.
+            if proc.poll() is None:
+                raise BridgeError("无法停止失联的 Node 桥，请核对进程状态") from exc
+        self._proc = None
+        for stream in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                if stream:
+                    stream.close()
+            except (OSError, ValueError):
+                pass
 
     def _restart(self):
         self._kill()
-        self._resp_q = queue.Queue()  # 丢弃旧进程的残留响应
         try:
             self._spawn()
             return True
         except BridgeError:
             return False
 
-    def _stdout_loop(self):
-        try:
-            for line in self._proc.stdout:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    msg = json.loads(line)
-                except ValueError:
-                    self._stderr_tail.append("stdout 非法 JSON 行: %s" % line[:200])
-                    continue
-                self._resp_q.put(msg)
-        except Exception:
-            pass
-        finally:
-            self._resp_q.put({"__bridge_eof__": True})
+    def start_if_idle(self):
+        """Start a cold kernel without sending a request or waiting on another caller."""
+        if self._lock.acquire(blocking=False):
+            try:
+                # call() still owns retries and reporting any startup failure.
+                return self._proc is None and self._restart()
+            finally:
+                self._lock.release()
+        return False
 
-    def _stderr_loop(self):
+    def _exchange_loop(self, proc, requests, responses):
+        """One request at a time. Keep both blocking pipe operations off the caller."""
         try:
-            for line in self._proc.stderr:
+            while True:
+                task = requests.get()
+                if task is None:
+                    return
+                rid, payload = task
+                del task
+                proc.stdin.write(payload)
+                proc.stdin.flush()
+                del payload
+                for line in proc.stdout:
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        self._stderr_tail.append("stdout 非法 JSON 行: %s" % line[:200])
+                        continue
+                    if not isinstance(msg, dict) or msg.get("id") != rid:
+                        continue
+                    responses.put(msg)
+                    # No document or encoded reply should survive an idle wait.
+                    del msg, line
+                    break
+                else:
+                    return  # EOF even if the process is still alive
+        except (OSError, ValueError) as exc:
+            self._stderr_tail.append("桥管道中断: %s" % str(exc)[:200])
+        finally:
+            responses.put({"__bridge_eof__": True})
+
+    def _stderr_loop(self, stream):
+        try:
+            for line in stream:
                 self._stderr_tail.append(line.rstrip()[:300])
         except Exception:
             pass
@@ -417,6 +514,7 @@ class Bridge(object):
     # -- 调用 ---------------------------------------------------------------
 
     def call(self, fn, args, timeout=60):
+        import queue
         with self._lock:
             last_err = None
             for attempt in (1, 2):  # 崩溃后只自动重启重试一次
@@ -424,33 +522,33 @@ class Bridge(object):
                     if not self._restart():
                         raise BridgeError(self._hint(
                             self._last_start_error or "启动失败" + self._stderr_dump()))
+                    # Load the validator and SVG geometry code during the kernel's
+                    # cold start. Font and raster engines still load only on demand.
+                    # On an already running bridge this would delay creation.
+                    if fn == "doc.create":
+                        _io_module("DOCIO")
+                        import export_bounds  # noqa: F401
                 self._req_seq += 1
                 rid = self._req_seq
                 try:
                     payload = json.dumps(
-                        {"id": rid, "fn": fn, "args": args}, ensure_ascii=False)
-                    self._proc.stdin.write(payload + "\n")
-                    self._proc.stdin.flush()
-                except Exception as e:
-                    last_err = "向桥写入请求失败（fn=%s）：%s" % (fn, e)
-                    self._kill()
-                    continue  # 重启后重试
+                        {"id": rid, "fn": fn, "args": args}, ensure_ascii=False) + "\n"
+                except (TypeError, ValueError, RecursionError) as exc:
+                    raise BridgeError("无法编码桥请求（fn=%s）：%s" % (fn, exc)) from exc
                 deadline = time.monotonic() + timeout
-                crashed = False
+                self._requests.put((rid, payload))
+                del payload
                 while True:
                     remain = deadline - time.monotonic()
                     if remain <= 0:
-                        last_err = "桥在 %d 秒内未响应（fn=%s）" % (timeout, fn)
-                        self._kill()
-                        crashed = True
+                        last_err = "桥在 %g 秒内未响应（fn=%s）" % (timeout, fn)
                         break
                     try:
                         msg = self._resp_q.get(timeout=min(remain, 1.0))
                     except queue.Empty:
                         continue
                     if msg.get("__bridge_eof__"):
-                        last_err = "Node 桥进程意外退出（fn=%s）" % fn
-                        crashed = True
+                        last_err = "Node 桥管道已断开（fn=%s）" % fn
                         break
                     if msg.get("id") != rid:
                         continue  # 上一次超时请求的迟到响应，忽略
@@ -458,8 +556,8 @@ class Bridge(object):
                         return msg.get("result")
                     # 桥业务失败：不重启不重试，原样转成中文错误
                     raise BridgeCallError(str(msg.get("error") or "桥返回未知错误"))
-                if not crashed:
-                    break
+                # A live process with a disconnected pipe cannot be retried.
+                self._kill()
             raise BridgeError(self._hint(last_err or "未知桥错误" + self._stderr_dump()))
 
 
@@ -472,12 +570,10 @@ def _get_bridge():
 
 
 def bcall(fn, timeout=60, **kwargs):
-    """调用桥。为兼容两种桥实现（整体对象 / 按参数名展开），
-    顶层同时携带各命名参数与等价的 opts 对象。"""
-    bridge = _get_bridge()
-    args = dict(kwargs)
-    args["opts"] = dict(kwargs)
-    return bridge.call(fn, args, timeout=timeout)
+    """Send each document or table once. Only apply_all consumes nested options."""
+    if fn == "ops.apply_all":
+        kwargs["opts"] = {k: v for k, v in kwargs.items() if k not in ("doc", "ops")}
+    return _get_bridge().call(fn, kwargs, timeout=timeout)
 
 
 # ---------------------------------------------------------------------------
@@ -503,8 +599,9 @@ def _as_doc_result(res, fn_name):
 
 def _validate_doc(doc):
     """结构校验：优先 docio/figraster 的实现，否则内置最小校验。返回中文错误列表。"""
-    for mod, names in ((DOCIO, ("validate_doc", "validate")),
-                       (FIGRASTER, ("validate_doc",))):
+    for alias, names in (("DOCIO", ("validate_doc", "validate")),
+                         ("FIGRASTER", ("validate_doc",))):
+        mod = _io_module(alias)
         if mod is None:
             continue
         for name in names:
@@ -539,14 +636,13 @@ def _validate_doc(doc):
     return errors
 
 
-def _save_project_file(doc, path, assets):
+def _save_project_file(doc, path, assets, *, on_bytes=None):
     """保存工程文件；优先 docio.save_project，否则内置实现。"""
-    if DOCIO is not None and callable(getattr(DOCIO, "save_project", None)):
+    docio = _io_module("DOCIO")
+    if callable(getattr(docio, "save_project", None)):
         try:
-            res = DOCIO.save_project(doc, path, assets)
+            res = docio.save_project(doc, path, assets, on_bytes=on_bytes)
             return str(res) if res else str(path)
-        except TypeError:
-            pass  # 签名不匹配 -> 内置兜底
         except Exception as e:
             raise ToolError("保存工程失败：%s" % e)
     doc2 = json.loads(json.dumps(doc, ensure_ascii=False))
@@ -559,29 +655,49 @@ def _save_project_file(doc, path, assets):
         "assets": assets if isinstance(assets, dict) else {},
     }
     p = Path(path)
-    if p.parent and str(p.parent):
-        try:
-            os.makedirs(str(p.parent), exist_ok=True)
-        except Exception:
-            pass
-    with open(str(p), "w", encoding="utf-8") as f:
-        json.dump(project, f, ensure_ascii=False, indent=2)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(project, ensure_ascii=False, indent=2).encode("utf-8")
+    _atomic_output(p, payload)
+    if on_bytes is not None:
+        on_bytes(payload)
     return str(p)
 
 
-def _load_project_file(path):
+def _atomic_output(p, payload):
+    """Preserve a previous file on write errors, even without optional docio."""
+    docio = _io_module("DOCIO")
+    if callable(getattr(docio, "atomic_write", None)):
+        docio.atomic_write(str(p), payload)
+        return
+    import tempfile
+    fd, temp = tempfile.mkstemp(dir=str(p.parent), suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(payload)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp, p)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
+def _load_project_file(path, *, on_bytes=None):
     """读取工程文件；优先 docio.load_project，否则内置实现。"""
     if not os.path.isfile(path):
         raise ToolError("文件不存在：%s" % path)
-    if DOCIO is not None and callable(getattr(DOCIO, "load_project", None)):
+    docio = _io_module("DOCIO")
+    if callable(getattr(docio, "load_project", None)):
         try:
-            return DOCIO.load_project(path)
-        except TypeError:
-            pass
+            return docio.load_project(path, on_bytes=on_bytes)
+        except FigureInputError:
+            raise
         except Exception as e:
             raise ToolError("读取工程失败：%s" % e)
-    with open(path, "r", encoding="utf-8") as f:
-        obj = json.load(f)
+    payload = Path(path).read_bytes()
+    if on_bytes is not None:
+        on_bytes(payload)
+    obj = json.loads(payload.decode("utf-8-sig"))
     if isinstance(obj, dict) and obj.get("format") == "figure-project" and isinstance(obj.get("doc"), dict):
         doc = obj["doc"]
         history = obj.get("history", [])
@@ -678,6 +794,7 @@ def _deepseek_chat(messages, timeout=60, image_data_url=None):
         "messages": messages,
         "stream": False,
     }
+    import urllib.request
     req = urllib.request.Request(
         API_BASE_URL.rstrip("/") + "/chat/completions",
         data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -737,95 +854,14 @@ def _order_elements_parents_first(elements):
 
 
 # ---------------------------------------------------------------------------
-# 历史记录与快照
-#
-# EditOp 的校验、规范化、事务历史和 no-op 语义统一由 FigOps.applyAll 处理；
-# Python 只保存跨桥调用无法传输的运行期快照，供同会话回退使用。
+# 历史记录以当前文档的持久检查点及操作为准。
+# 不按 doc.id / rev / 历史哈希在会话之间共享快照，导入的副本可能已被修改。
 # ---------------------------------------------------------------------------
-
-_SNAPSHOT_STORE = collections.OrderedDict()  # (doc_id, rev, history_sha256) -> stripped doc
-_SNAP_LOCK = threading.Lock()
-MAX_HISTORY = 200  # 与 FigOps.MAX_HISTORY 一致
-MAX_SNAPSHOTS = MAX_HISTORY
-_SNAPSHOT_OMIT_KEYS = frozenset(("history_origin", "__snapshots", "key", "DOM", "saveToken"))
 
 
 def _now_iso():
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime()) + \
         time.strftime("%z")[:3] + ":" + time.strftime("%z")[3:]
-
-
-def _snap_key(doc):
-    return str(doc.get("id") or "default")
-
-
-def _snapshot_copy(value, root=False):
-    if isinstance(value, list):
-        return [_snapshot_copy(item) for item in value]
-    if isinstance(value, dict):
-        return {
-            key: _snapshot_copy(item)
-            for key, item in value.items()
-            if key not in _SNAPSHOT_OMIT_KEYS and not (root and key == "history")
-        }
-    return value
-
-
-def _snapshot_identity(doc, rev):
-    for rec in doc.get("history") or []:
-        if isinstance(rec, dict) and rec.get("rev") == rev:
-            sha = rec.get("doc_sha256")
-            if isinstance(sha, str) and sha:
-                return _snap_key(doc), rev, "sha256:" + sha
-            return None
-    return None
-
-
-def _snap_get(doc, rev):
-    key = _snapshot_identity(doc, rev)
-    if key is None:
-        return None
-    with _SNAP_LOCK:
-        snap = _SNAPSHOT_STORE.get(key)
-        if snap is None:
-            return None
-        return json.loads(json.dumps(snap, ensure_ascii=False))
-
-
-def _snap_put(doc, rev):
-    try:
-        rev = int(rev)
-    except (TypeError, ValueError):
-        return
-    key = _snapshot_identity(doc, rev)
-    if key is None:
-        return
-    snap = _snapshot_copy(doc, root=True)
-    with _SNAP_LOCK:
-        if key in _SNAPSHOT_STORE:
-            del _SNAPSHOT_STORE[key]
-        _SNAPSHOT_STORE[key] = snap
-        while len(_SNAPSHOT_STORE) > MAX_SNAPSHOTS:
-            _SNAPSHOT_STORE.popitem(last=False)
-
-
-def _content_rev(doc):
-    """镜像内核 contentRevOf：revert 记录只是簿记，播放头指向其 revert_to。"""
-    hist = doc.get("history") or []
-    if not hist:
-        return 0
-    rec = hist[-1]
-    seen = set()
-    while isinstance(rec, dict) and rec.get("kind") == "revert" and rec.get("rev") not in seen:
-        seen.add(rec.get("rev"))
-        target = rec.get("revert_to") or 0
-        nxt = next((r for r in hist if r.get("rev") == target), None)
-        if not nxt:
-            return target
-        rec = nxt
-    if isinstance(rec, dict):
-        return rec.get("rev") or 0
-    return 0
 
 
 def _last_rev(doc):
@@ -836,10 +872,11 @@ def _last_rev(doc):
 
 
 
-def _fill_sha256(doc, rev):
-    """经桥补齐该 rev 的 doc_sha256（失败保持 null，不影响主流程）。"""
+def _fill_sha256(doc, rev, extra=None):
+    """优先使用同一事务的摘要。旧桥和回退操作单独请求，计算失败保留 null。"""
     try:
-        sha = bcall("doc.sha256", doc=doc)
+        sha = (extra["history_digest"] if extra is not None and "history_digest" in extra
+               else bcall("doc.sha256", doc=doc))
         if isinstance(sha, str) and sha:
             for rec in doc.get("history", []):
                 if rec.get("rev") == rev and not rec.get("doc_sha256"):
@@ -853,13 +890,10 @@ def _record_history(doc, ops, label, source="ai", checkpoint=False, pre_doc=None
     """从变更前文档经 FigOps 生成同一事务，避免旁路裁剪与持久基线推进。"""
     if not isinstance(pre_doc, dict):
         raise ToolError("历史事务缺少变更前文档，已停止生成可能无法回放的记录")
-    work = json.loads(json.dumps(pre_doc, ensure_ascii=False))
-    if not isinstance(work.get("history"), list):
-        work["history"] = []
-    _snap_put(work, _content_rev(work))
+    work = pre_doc if isinstance(pre_doc.get("history"), list) else {**pre_doc, "history": []}
     res = bcall(
         "ops.apply_all", doc=work, ops=ops, label=label, source=source,
-        ts=_now_iso(), checkpoint=bool(checkpoint),
+        ts=_now_iso(), checkpoint=bool(checkpoint), returnHistoryDigest=True,
     )
     work, extra = _as_doc_result(res, "ops.apply_all")
     applied = extra.get("applied")
@@ -868,66 +902,28 @@ def _record_history(doc, ops, label, source="ai", checkpoint=False, pre_doc=None
     if applied == 0 or extra.get("changed") is False:
         return doc
     rev = _last_rev(work)
-    _fill_sha256(work, rev)
-    _snap_put(work, rev)
+    _fill_sha256(work, rev, extra)
     return work
 
 
-def _chart_data_replacement_is_noop(doc, op):
-    if op.get("approved") is not True or not isinstance(op.get("data"), dict):
-        return False
-    incoming = op["data"]
-    if not isinstance(incoming.get("columns"), list) or not isinstance(incoming.get("rows"), list):
-        return False
-    targets = op.get("targets")
-    if not isinstance(targets, list) or not targets \
-            or not all(isinstance(target, str) for target in targets):
-        return False
-    supplied_source = op.get("source_ref", op.get("sourceRef"))
-    if supplied_source is None:
-        supplied_source = incoming.get("source_ref", incoming.get("sourceRef"))
-    supplied_version = op.get("version", incoming.get("version"))
-    if any(key in op or key in incoming for key in ("raw_source_sha256", "source_info")):
-        return False
-    next_values = {"columns": incoming["columns"], "rows": incoming["rows"]}
-    for target in targets:
-        element = next((item for item in doc.get("elements") or []
-                        if isinstance(item, dict) and item.get("id") == target), None)
-        if not isinstance(element, dict) or element.get("type") != "chart":
-            return False
-        data = (element.get("chart") or {}).get("data")
-        if not isinstance(data, dict) or not isinstance(data.get("inline"), dict):
-            return False
-        inline = data["inline"]
-        current_values = {"columns": inline.get("columns"), "rows": inline.get("rows")}
-        current_source = data.get("source_ref", data.get("ref"))
-        if not _json_deep_equal(current_values, next_values) \
-                or not _json_deep_equal(current_source, supplied_source) \
-                or not _json_deep_equal(data.get("version"), supplied_version):
-            return False
-    return True
+class EditValidationError(ToolError):
+    def __init__(self, verdict):
+        errors = verdict.get("errors") or ["未知校验错误"]
+        super().__init__("EditOp 校验失败，未应用任何变更：%s" % "；".join(map(str, errors)))
+        self.failure = verdict.get("first_failure") or {}
 
 
 def _apply_ops_with_history(doc, ops, label, source="ai"):
-    """经内核完整校验和 applyAll 应用一批 EditOp，并保存会话快照。"""
-    work = json.loads(json.dumps(doc, ensure_ascii=False))
-    if not isinstance(work.get("history"), list):
-        work["history"] = []
-    _snap_put(work, _content_rev(work))
-    verdict = bcall("ops.validate_all", doc=work, ops=ops)
-    if not isinstance(verdict, dict):
-        raise ToolError("桥调用 ops.validate_all 返回结果格式异常")
-    if not verdict.get("ok"):
-        errs = "；".join(str(x) for x in (verdict.get("errors") or ["未知校验错误"]))
-        raise ToolError("EditOp 校验失败，未应用任何变更：%s" % errs)
-    effective_ops = [op for op in ops if op.get("op") != "set_chart_data"
-                     or not _chart_data_replacement_is_noop(work, op)]
-    if not effective_ops:
-        return doc, 0
+    """经内核完整校验和 applyAll 应用一批 EditOp，记录可重放的事务。"""
+    work = doc if isinstance(doc.get("history"), list) else {**doc, "history": []}
+    # The JS transaction validates the whole batch, then checks each op against
+    # the preceding revision. Comparing every op to the original corrupts A→B→A.
     res = bcall(
-        "ops.apply_all", doc=work, ops=effective_ops, label=label, source=source,
-        ts=_now_iso(), checkpoint=False,
+        "ops.apply_all", doc=work, ops=ops, label=label, source=source,
+        ts=_now_iso(), checkpoint=False, returnValidation=True, returnHistoryDigest=True,
     )
+    if isinstance(res, dict) and "validation" in res:
+        raise EditValidationError(res["validation"])
     work, extra = _as_doc_result(res, "ops.apply_all")
     applied = extra.get("applied")
     if not isinstance(applied, int) or isinstance(applied, bool) or applied < 0:
@@ -935,8 +931,7 @@ def _apply_ops_with_history(doc, ops, label, source="ai"):
     if applied == 0 or extra.get("changed") is False:
         return doc, 0
     rev = _last_rev(work)
-    _fill_sha256(work, rev)
-    _snap_put(work, rev)
+    _fill_sha256(work, rev, extra)
     return work, applied
 
 
@@ -1042,8 +1037,6 @@ def _validate_instrument_base64(value):
 
 
 def _instrument_input(args):
-    if INSTRUMENTS is None:
-        raise ToolError("仪器读取模块不可用")
     allowed = {"path", "file_name", "data_base64", "format_id", "layout", "block_ids"}
     unknown = sorted(set(args) - allowed)
     if unknown:
@@ -1065,6 +1058,7 @@ def _instrument_input(args):
 def tool_figure_detect_instrument(args):
     if set(args) - {"path", "file_name", "data_base64"}:
         raise ToolError("仪器检测请求包含不支持的字段")
+    INSTRUMENTS = _optional_module("instruments", "仪器读取模块不可用")
     path_or_bytes, file_name = _instrument_input(args)
     if isinstance(path_or_bytes, (bytes, bytearray, memoryview)):
         raw = bytes(path_or_bytes)
@@ -1075,6 +1069,7 @@ def tool_figure_detect_instrument(args):
 
 
 def tool_figure_open_instrument(args):
+    INSTRUMENTS = _optional_module("instruments", "仪器读取模块不可用")
     path_or_bytes, file_name = _instrument_input(args)
     format_id = args.get("format_id")
     if format_id is not None and (not isinstance(format_id, str) or not format_id.strip()):
@@ -1109,8 +1104,7 @@ def tool_figure_open_instrument(args):
 
 def tool_figure_fit_peaks_series(args):
     """Read-only series model comparison; fitting reuses the joint engine."""
-    if FITTING is None:
-        raise ToolError("分峰拟合引擎不可用")
+    FITTING = _optional_module("fitting", "分峰拟合引擎不可用")
     if (not isinstance(args, dict) or set(args) - {"datasets", "spec", "offset_exceptions"} or
             not isinstance(args.get("spec"), dict)):
         raise ToolError("系列拟合请求需要 datasets、spec 及可选 offset_exceptions")
@@ -1123,8 +1117,7 @@ def tool_figure_fit_peaks_series(args):
 
 def tool_figure_fit_peaks_global(args):
     """HTTP joint-fit adapter; no document mutation."""
-    if FITTING is None:
-        raise ToolError("分峰拟合引擎不可用")
+    FITTING = _optional_module("fitting", "分峰拟合引擎不可用")
     if (not isinstance(args, dict) or set(args) - {"datasets", "spec", "shared"} or
             not isinstance(args.get("spec"), dict)):
         raise ToolError("联合拟合请求需要 datasets、spec 及可选 shared")
@@ -1136,8 +1129,7 @@ def tool_figure_fit_peaks_global(args):
 
 
 def tool_figure_fit_peaks(args):
-    if FITTING is None:
-        raise ToolError("分峰拟合引擎不可用")
+    FITTING = _optional_module("fitting", "分峰拟合引擎不可用")
     allowed = {"doc", "chart_id", "data", "x_column", "y_column", "spec", "approved"}
     unknown = sorted(set(args) - allowed)
     if unknown:
@@ -1742,10 +1734,11 @@ def _sheet_argument(source):
 
 
 def _open_spreadsheet_source(path=None, data_base64=None, file_name=None,
-                             sheet=None, header_row=None):
+                             sheet=None, header_row=None, *, require_visible=False):
     if (path is None) == (data_base64 is None):
         raise ToolError("工作簿必须且只能提供 path 或 Base64 内容之一")
-    if SPREADSHEET is None or not callable(getattr(SPREADSHEET, "open_spreadsheet", None)):
+    reader = _spreadsheet_module()
+    if not callable(getattr(reader, "open_spreadsheet", None)):
         raise ToolError("py/spreadsheet.py 不可用，无法导入 Excel 工作簿")
     if path is not None:
         path = _resolve_data_path(path)
@@ -1757,14 +1750,17 @@ def _open_spreadsheet_source(path=None, data_base64=None, file_name=None,
             raise ToolError("无法读取工作簿大小：%s" % exc) from exc
         if size <= 0 or size > MAX_SPREADSHEET_BYTES:
             raise ToolError("工作簿必须非空且不得超过 %d 字节" % MAX_SPREADSHEET_BYTES)
-        result = SPREADSHEET.open_spreadsheet(
-            path=path, sheet=sheet, header_row=header_row)
+        source = dict(path=path)
     else:
         file_name = _validate_spreadsheet_file_name(file_name or "workbook.xlsx")
         payload = _validate_spreadsheet_base64(data_base64)
-        result = SPREADSHEET.open_spreadsheet(
-            data_base64=payload, file_name=file_name,
-            sheet=sheet, header_row=header_row)
+        source = dict(data_base64=payload, file_name=file_name)
+    # Every accepted workbook needs the bridge for stats or value provenance.
+    # Do not start it for initialize, tools/list or invalid source arguments.
+    _get_bridge().start_if_idle()
+    if require_visible:
+        source["require_visible"] = True
+    result = reader.open_spreadsheet(**source, sheet=sheet, header_row=header_row)
     if not isinstance(result, dict):
         raise ToolError("工作簿解析结果格式异常：应为对象")
     data = result.get("data")
@@ -1816,7 +1812,8 @@ def _spreadsheet_preview(path=None, data_base64=None, file_name=None,
         path=path, data_base64=data_base64, file_name=file_name,
         sheet=sheet, header_row=header_row)
     data = workbook["data"]
-    stats = bcall("data.column_stats", data=data)
+    preview = bcall("data.workbook_preview", data=data)
+    stats = preview["stats"]
     notices = workbook.get("notices") or []
     return {
         "ok": True,
@@ -1829,7 +1826,7 @@ def _spreadsheet_preview(path=None, data_base64=None, file_name=None,
         "header_row": workbook.get("header_row"),
         "notices": notices,
         "warnings": notices,
-        "source_info": workbook.get("source_info") or {},
+        "source_info": _workbook_source_info(workbook, path, preview_hash=preview["sha256"]),
     }
 
 
@@ -1846,7 +1843,18 @@ def _json_deep_equal(left, right):
     return type(left) is type(right) and left == right
 
 
-def _table_value_sha256(data):
+def _table_value_sha256(data, *, preview_hash=None):
+    """Compare stored numbers as rendered by the JS core. Raw file hashes are separate."""
+    rows = data.get("rows") or []
+    # Never erase a difference introduced by converting an unsafe integer to JS Number.
+    if any(type(v) is int and abs(v) > 9007199254740991 for row in rows for v in row):
+        return _legacy_table_sha256(data)
+    if preview_hash is not None:
+        return preview_hash
+    return bcall("data.table_fingerprint", columns=data.get("columns"), rows=rows)
+
+
+def _legacy_table_sha256(data):
     values = {"columns": data.get("columns"), "rows": data.get("rows")}
     canonical = json.dumps(values, ensure_ascii=False, sort_keys=True,
                            separators=(",", ":"), allow_nan=False)
@@ -1880,7 +1888,7 @@ def _text_source_info(data, kind, raw, path=None):
     return source
 
 
-def _workbook_source_info(workbook, path=None, data_base64=None):
+def _workbook_origin(workbook, path):
     source = json.loads(json.dumps(workbook.get("source_info") or {}, ensure_ascii=False))
     source.update({
         "kind": "workbook",
@@ -1889,19 +1897,25 @@ def _workbook_source_info(workbook, path=None, data_base64=None):
         "input_mode": "local_file_bytes" if path is not None else "provided_base64_bytes",
         "source_identity": "provided_workbook_not_publication_verification",
         "verification_status": "input_bytes_hashed_unverified_origin",
-        "value_fingerprint": {
-            "algorithm": "canonical_columns_rows_json_sha256",
-            "sha256": _table_value_sha256(workbook["data"]),
-            "columns": list(workbook["data"].get("columns") or []),
-            "row_count": len(workbook["data"].get("rows") or []),
-        },
     })
     source.setdefault("version", None)
-    source["content_version"] = "sha256:" + source["sha256"]
+    if source.get("sha256"):
+        source["content_version"] = "sha256:" + source["sha256"]
     return source
 
 
-def _parse_data_source_with_info(source, where="data"):
+def _workbook_source_info(workbook, path=None, data_base64=None, *, preview_hash=None):
+    source = _workbook_origin(workbook, path)
+    source["value_fingerprint"] = {
+        "algorithm": "canonical_columns_rows_json_sha256",
+        "sha256": _table_value_sha256(workbook["data"], preview_hash=preview_hash),
+        "columns": list(workbook["data"].get("columns") or []),
+        "row_count": len(workbook["data"].get("rows") or []),
+    }
+    return source
+
+
+def _parse_data_source_with_info(source, where="data", *, pair_field=None):
     """Parse one explicit source without changing its table shape or rows."""
     if not isinstance(source, dict):
         raise ToolError("%s 必须是对象（csv/json/inline/path/xlsx_base64 五选一）" % where)
@@ -1933,6 +1947,10 @@ def _parse_data_source_with_info(source, where="data"):
                 "verification_status": "inline_values_unverified",
                 "source_identity": "provided_inline_values_not_file_verification",
             }
+        if info.get("kind") == "workbook" and "value_fingerprint" in info:
+            # Keep the original import digest even if a caller edited a
+            # detached preview. Lineage will flag it and suppress sheet rows.
+            return inline, info
         info["value_fingerprint"] = {
             "algorithm": "canonical_columns_rows_json_sha256",
             "sha256": _table_value_sha256(inline),
@@ -1943,10 +1961,23 @@ def _parse_data_source_with_info(source, where="data"):
     if present and present[0] == "path" \
             and Path(str(source["path"])).suffix.lower() not in SPREADSHEET_EXTENSIONS:
         path = _resolve_data_path(source["path"])
-        if Path(path).suffix.lower() not in (".csv", ".json", ".tsv"):
-            raise ToolError("文本数据路径只允许显式 .csv/.json/.tsv 文件；不按路径引用读取其他文件")
+        if Path(path).suffix.lower() not in (".csv", ".json", ".tsv", ".txt"):
+            raise ToolError("文本数据路径只允许显式 .csv/.json/.tsv/.txt 文件；不按路径引用读取其他文件")
         with open(path, "rb") as stream:
-            raw = stream.read()
+            pair_text = pair_field and path.lower().endswith((".csv", ".tsv", ".txt"))
+            raw = stream.read(20 * 1024**2 + 1) if pair_text or path.lower().endswith(".txt") else stream.read()
+        if pair_text:
+            from pair_data import parse_pair_text
+            return parse_pair_text(sys.modules[__name__], raw, Path(path).name, pair_field, path)
+        if path.lower().endswith(".txt"):
+            from spectrum_text import spectrum
+            try:
+                data, headers = spectrum(raw)
+            except ValueError as exc:
+                raise ToolError(str(exc)) from exc
+            info = _text_source_info(data, "txt", raw, path=path)
+            info.update(headers=headers, reader="spectrum_text", line_order="input")
+            return data, info
         text = raw.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
         kind = "json" if path.lower().endswith(".json") else "csv"
         data = bcall("data.parse_csv", text=text) if kind == "csv" \
@@ -1956,7 +1987,7 @@ def _parse_data_source_with_info(source, where="data"):
         workbook = _open_spreadsheet_source(
             path=source.get("path"), data_base64=source.get("xlsx_base64"),
             file_name=source.get("file_name"), sheet=_sheet_argument(source),
-            header_row=source.get("header_row"))
+            header_row=source.get("header_row"), require_visible=bool(pair_field))
         return workbook["data"], _workbook_source_info(
             workbook, path=source.get("path"), data_base64=source.get("xlsx_base64"))
     raise ToolError("%s 必须提供 csv、json、inline、path 或 xlsx_base64 之一" % where)
@@ -1984,20 +2015,6 @@ def _attach_source_to_elements(elements, source_info):
             chart["data"]["version"] = str(stored["version"])
 
 
-def _doc_with_source_metadata(doc, source_info):
-    if not isinstance(source_info, dict):
-        return doc
-    work = json.loads(json.dumps(doc, ensure_ascii=False, allow_nan=False))
-    metadata = work.setdefault("meta", {})
-    sources = metadata.get("data_sources")
-    if not isinstance(sources, list):
-        sources = []
-    sources.append(json.loads(json.dumps(source_info, ensure_ascii=False)))
-    metadata["data_sources"] = sources
-    metadata["source_info"] = json.loads(json.dumps(source_info, ensure_ascii=False))
-    return work
-
-
 def tool_figure_open_data(a):
     present = [key for key in ("csv", "json", "path", "xlsx_base64")
                if a.get(key) is not None]
@@ -2019,8 +2036,13 @@ def tool_figure_open_data(a):
             return _spreadsheet_preview(
                 path=path, sheet=_sheet_argument(a), header_row=a.get("header_row"),
                 include_unsupported=a.get("include_unsupported", False))
-        if Path(path).suffix.lower() not in (".csv", ".json", ".tsv"):
-            raise ToolError("文本数据路径只允许显式 .csv/.json/.tsv 文件；不按路径引用读取其他文件")
+        if Path(path).suffix.lower() not in (".csv", ".json", ".tsv", ".txt"):
+            raise ToolError("文本数据路径只允许显式 .csv/.json/.tsv/.txt 文件；不按路径引用读取其他文件")
+        if path.lower().endswith(".txt"):
+            data, info = _parse_data_source_with_info({"path": path})
+            stats = bcall("data.column_stats", data=data)
+            return {"ok": True, "columns": data["columns"], "stats": stats, "source_info": info,
+                    "recommended": _capability_recommendations(stats, a.get("include_unsupported", False))}
         with open(path, "r", encoding="utf-8-sig") as f:
             text = f.read()
         kind = "json" if path.lower().endswith(".json") else "csv"
@@ -2104,6 +2126,7 @@ def _layout_audit_result(doc):
 
 
 def tool_figure_xrd_analyze(a):
+    import xml.etree.ElementTree as ET
     from xrd import analyze
     allowed = {
         "mode", "table", "patterns", "reference_peaks",
@@ -2143,6 +2166,7 @@ def tool_figure_ms_analyze(a):
 
 
 def tool_figure_ms_figure(a):
+    from ms import composition
     doc = _require_doc(a)
     template_id = a.get("template_id")
     if template_id not in ("tpl-gcms-tic-overlay", "tpl-ms-stick", "tpl-gcms-class-composition"):
@@ -2489,17 +2513,72 @@ def tool_figure_ms_figure(a):
     return {"ok": True, "doc": out, "template_id": template_id, "summary": summary, "warnings": summary["warnings"]}
 
 
+def _chart_source(source):
+    if not isinstance(source, dict) or "instrument_path" not in source:
+        if isinstance(source, dict) and ("block_ids" in source or "format_id" in source):
+            raise ToolError("block_ids、format_id 仅随 instrument_path 使用")
+        return _parse_data_source_with_info(source)
+    if set(source) - {"instrument_path", "format_id", "block_ids"}:
+        raise ToolError("instrument_path 只能与 format_id、block_ids 一起使用，不能同时提供多个数据源")
+    args = {key: source[key] for key in ("format_id", "block_ids") if key in source}
+    table = tool_figure_open_instrument({"path": source["instrument_path"], **args})["table"]
+    if not table.get("source_info", {}).get("scan_mapping"):
+        raise FigureInputError("SCAN_MAPPING", "未找到唯一的电位和电流列。请用 figure_open_instrument 核对方法、数据块和单位后明确映射",
+                               "data.instrument_path", "inspect_instrument")
+    return _parse_data_source_with_info({"inline": table})
+
+
+def _scan_defaults(source_info, chart_type, template_id, mapping, warnings):
+    # Only an instrument reader can declare the roles. Never use the order of
+    # numeric columns to distinguish current from potential or infer a CV.
+    if mapping is not None and not isinstance(mapping, dict):
+        raise ToolError("mapping 必须是 {槽位: 列名|null} 对象")
+    if source_info.get("line_order") != "input":
+        return chart_type, mapping
+    if isinstance(source_info.get("warnings"), list):
+        warnings.extend(w for w in source_info["warnings"] if isinstance(w, str))
+    declared = source_info.get("scan_mapping")
+    if not isinstance(declared, dict) or not declared.get("x") or not declared.get("y"):
+        return chart_type, mapping
+    multiple = bool(declared.get("group") or declared.get("ys"))
+    if not chart_type and not template_id:
+        chart_type = "line_multi" if multiple else "line"
+    if chart_type in ("line", "line_multi", "scatter") or template_id in ("tpl-line", "tpl-line-multi", "tpl-scatter"):
+        if multiple and (chart_type == "line" or template_id == "tpl-line"):
+            raise FigureInputError("SCAN_GROUP", "多段扫描不能合并为单条折线。请用 line_multi 或指定一个 block_ids 数据块",
+                                   "chart_type", "keep_scan_groups", suggested_chart_type="line_multi")
+        scatter = chart_type == "scatter" or template_id == "tpl-scatter"
+        if not mapping and not scatter:
+            mapping = dict(declared)
+        else:
+            # A client may send {} or a subset of fields. Never let those
+            # missing axes fall back to the first numeric column in the file.
+            mapping = dict(mapping or {})
+            for axis in ("x", "y"):
+                if not mapping.get(axis):
+                    mapping[axis] = declared[axis]
+        if mapping["x"] == mapping["y"]:
+            raise FigureInputError("SCAN_MAPPING", "横纵轴指向同一列。请核对仪器列角色，或移除 mapping 以使用仪器声明",
+                                   "mapping", "inspect_instrument", suggested_mapping=declared)
+        if any(mapping[k] != declared[k] for k in ("x", "y")):
+            warnings.append("自选坐标列与仪器声明的电位-电流不同，请确认横纵轴与单位")
+        if declared.get("group") and not scatter:
+            if mapping.get("group") and mapping["group"] != declared["group"]:
+                raise FigureInputError("SCAN_GROUP", "按仪器扫描块分组时请使用 Block 列，避免合并不同采集段",
+                                       "mapping.group", "keep_scan_groups", suggested_group=declared["group"])
+            mapping["group"] = declared["group"]
+    return chart_type, mapping
+
+
 def tool_figure_create_chart(a):
     doc = _require_doc(a)
-    parsed, source_info = _parse_data_source_with_info(a.get("data"))
+    parsed, source_info = _chart_source(a.get("data"))
     parsed_before = json.loads(json.dumps(parsed, ensure_ascii=False, allow_nan=False))
     stats = bcall("data.column_stats", data=parsed)
     warnings = []
-    chart_type = a.get("chart_type")
     template_id = a.get("template_id")
-    explicit_mapping = a.get("mapping")
-    if explicit_mapping is not None and not isinstance(explicit_mapping, dict):
-        raise ToolError("mapping 必须是 {槽位: 列名|null} 对象")
+    chart_type, explicit_mapping = _scan_defaults(
+        source_info, a.get("chart_type"), template_id, a.get("mapping"), warnings)
     mapping = explicit_mapping
     template = _require_template_applicable(template_id) if template_id else None
     if template is not None and not chart_type:
@@ -2523,12 +2602,38 @@ def tool_figure_create_chart(a):
             warnings.append(_TEMPLATE_CAPABILITY_NOTES["layout"])
         tpl_kwargs = {"template_id": template_id, "data": parsed,
                       "journal_id": a.get("journal_id"), "palette_id": a.get("palette_id")}
+        # The journal sets style, but its default page may be taller than this document.
+        first_chart = (not doc.get("elements") and not doc.get("panels")
+                       and template["capability"] == "full" and template.get("category") == "chart"
+                       and template.get("panels") == [1, 1])
+        scan_canvas = (source_info.get("line_order") == "input" and not doc.get("elements")
+                       and not a.get("transform"))
+        if ((first_chart or scan_canvas)
+                and all(k in doc["canvas"] for k in ("width_mm", "height_mm"))):
+            tpl_kwargs["canvas"] = {k: doc["canvas"][k] for k in ("width_mm", "height_mm")}
         if explicit_mapping is not None:
             tpl_kwargs["mapping"] = explicit_mapping
         built = bcall("presets.template_from_stats", **tpl_kwargs)
         if isinstance(built, dict) and "elements" in built:
             elements = built["elements"]
             warnings.extend(built.get("warnings") or [])
+            placement = a.get("transform")
+            if first_chart and placement is not None:
+                if not isinstance(placement, dict):
+                    raise ToolError("transform 必须是 {x,y,w,h} 对象")
+                # A manually positioned chart owns its exact rectangle, even at the page edge.
+                panel, chart = elements
+                rect = chart["transform"]
+                for key in ("x", "y", "w", "h"):
+                    if key in placement:
+                        value = placement[key]
+                        if type(value) not in (int, float) or not math.isfinite(value):
+                            raise ToolError("transform.%s 必须为有限数值" % key)
+                        rect[key] = value
+                if rect["w"] <= 0 or rect["h"] <= 0:
+                    raise ToolError("transform.w/h 必须为正数")
+                panel["transform"] = dict(rect)
+                panel["panelLayout"]["padding_mm"] = 0
         else:
             elements = [built]
     else:
@@ -2541,8 +2646,49 @@ def tool_figure_create_chart(a):
         raise ToolError("模板/图表元素生成失败，未得到任何元素")
     if not _json_deep_equal(parsed, parsed_before):
         raise ToolError("数据导入过程中 columns/rows 被意外修改，已停止建图")
+    if a.get("point_errors") is not None:
+        err = a["point_errors"]
+        if (not isinstance(err, dict) or err.get("column") not in parsed["columns"]
+                or err.get("spread") not in ("SD", "SEM", "95CI")):
+            raise ToolError("point_errors 需要实际存在的 column 和 SD/SEM/95CI 类型")
+        charts = [el["chart"] for el in elements if el.get("type") == "chart"]
+        if len(charts) != 1 or charts[0]["chartType"] not in ("line", "line_multi", "scatter") or charts[0].get("characterization"):
+            raise ToolError("逐点误差棒适用普通折线、分组折线和散点，需单个 chart")
+        chart = charts[0]
+        if err["column"] in (chart["mapping"].get("x"), chart["mapping"].get("y")):
+            raise ToolError("误差列须独立于 x、y 列")
+        chart["mapping"]["error"] = err["column"]
+        chart["statistics"] = dict(uncertainty_source="column", uncertainty_column=err["column"],
+                                   spread=err["spread"])
+        chart.setdefault("presentation", {}).setdefault("plot", {})["errorStyle"] = "bars"
+    line_order = a.get("line_order")
+    if line_order is not None and line_order not in ("input", "x"):
+        raise ToolError("line_order 仅允许 input 或 x")
+    plain_lines = [e["chart"] for e in elements if e.get("type") == "chart"
+                   and e["chart"].get("chartType") in ("line", "line_multi")
+                   and not e["chart"].get("characterization")]
+    if line_order is not None and (
+            len(plain_lines) != 1 or sum(e.get("type") == "chart" for e in elements) != 1):
+        raise ToolError("line_order 仅适用于单张普通折线或分组折线图")
+    if source_info.get("line_order") == "input":
+        if line_order == "x" and source_info.get("scan_mapping"):
+            raise FigureInputError("SCAN_ORDER", "伏安扫描必须保留采集顺序。请去掉 line_order 或指定 input，避免将正扫和回扫错误连线",
+                                   "line_order", "keep_input_order", suggested_line_order="input")
+        line_order = line_order or "input"
+    if line_order:
+        for chart in plain_lines:
+            chart.setdefault("presentation", {}).setdefault("plot", {})["lineOrder"] = line_order
+    if source_info.get("line_order") == "input":
+        units = source_info.get("column_units", {})
+        for element in elements:
+            chart = element.get("chart", {})
+            if chart.get("chartType") not in ("line", "line_multi", "scatter") or chart.get("characterization"):
+                continue
+            for axis in ("x", "y"):
+                col = chart.get("mapping", {}).get(axis)
+                if isinstance(col, str) and isinstance(units, dict) and isinstance(units.get(col), str):
+                    chart.setdefault("statistics", {})["unit_" + axis] = units[col]
     _attach_source_to_elements(elements, source_info)
-    doc = _doc_with_source_metadata(doc, source_info)
     elements, replacement, binding = _chart_slot_binding(doc, elements, a)
     try:
         _render_svg({**doc, "elements": elements, "panels": []})
@@ -2558,9 +2704,26 @@ def tool_figure_create_chart(a):
         ops.append({"op": "delete", "targets": [replacement["delete_chart_id"]]})
     ops.extend({"op": "add_element", "element": el}
                for el in _order_elements_parents_first(elements) if isinstance(el, dict))
+    # Record the import once inside the transaction. The previous revision
+    # must not acquire this chart's source, even when the document is blank.
+    for op in ops:
+        el = op.get("element", {})
+        if el.get("type") == "chart" and isinstance(
+                el.get("chart", {}).get("data", {}).get("source_info"), dict):
+            op["record_source"] = True
+            break
     doc, _applied = _apply_ops_with_history(
         doc, ops, "绑定数据 slot（%s）" % chart_type if binding else "创建图表（%s）" % chart_type, "template")
     layout_audit = _layout_audit_result(doc)
+    if template_id and first_chart and a.get("transform"):
+        from export_bounds import frame_issue
+        page = (0, 0, doc["canvas"]["width_mm"], doc["canvas"]["height_mm"])
+        for added in elements:
+            if added.get("type") == "chart":
+                issue = frame_issue(added["id"], _chart_scope_box(doc, added), page)
+                if issue:
+                    layout_audit["warnings"].append(issue)
+                    layout_audit.update(status="needs_layout_review", risk_count=len(layout_audit["warnings"]))
     warnings.extend(layout_audit["warnings"])
     payload = {"ok": True, "doc": doc, "warnings": warnings, "source_info": source_info,
                "capability": template["capability"] if template_id else "full",
@@ -2579,8 +2742,11 @@ def tool_figure_apply_edits(a):
     for i, op in enumerate(ops):
         if not isinstance(op, dict) or "op" not in op:
             return {"ok": False,
+                    "error_code": "EDIT_INVALID", "field": "ops[%d]" % i, "retry_unchanged": False,
+                    "next_action": "correct_edit_parameters",
                     "error": "第 %d 条不是有效 EditOp（缺少 op 字段），未做任何修改" % (i + 1),
                     "errors": ["第 %d 条不是有效 EditOp（缺少 op 字段）" % (i + 1)], "doc": doc}
+    ops = [{**op, "op": "set_canvas"} if op["op"] == "update_canvas" else op for op in ops]
     layout_warnings = []
     # 内核 validateAll 按操作顺序模拟父子链；非法批次保留原始 ops[i] 索引，
     # applyAll 对有效批次统一规范化并只生成一条事务历史。
@@ -2594,7 +2760,13 @@ def tool_figure_apply_edits(a):
         doc, applied = _apply_ops_with_history(doc, ops, "AI 编辑（%d 条）" % len(ops), "ai")
     except ToolError as e:
         msg = "%s；整批未应用（不部分应用）" % e
-        return {"ok": False, "error": msg, "errors": [msg], "doc": doc}
+        failure = e.failure if isinstance(e, EditValidationError) else {}
+        index = failure.get("index")
+        return {"ok": False, "error": msg, "errors": [msg], "doc": doc,
+                "error_code": "EDIT_INVALID", "retry_unchanged": False,
+                "field": "ops[%d]" % index if index is not None else "ops",
+                "next_action": "correct_edit_parameters",
+                **({"usage": failure["usage"]} if failure.get("usage") else {})}
     return {"ok": True, "doc": doc, "applied": applied, "errors": [],
             "warnings": layout_warnings}
 
@@ -2725,14 +2897,150 @@ def tool_figure_panel_layout(a):
     return {"ok": True, "doc": doc}
 
 
+def _check_pair_measurements(doc, *, exporting=True):
+    from pair_review import inspect_pair_labels, verify_for_export
+    try:
+        return verify_for_export(doc) if exporting else inspect_pair_labels(doc)
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+
+
+_INK_LOCK = threading.Lock()
+_LAST_CLEAN_INK = None
+
+
+def _review_ink(svg, doc, *, fresh):
+    """Reuse one successful mask check, never the document, XML, or output files."""
+    from pair_review import inspect_svg
+    if "<text" not in svg and ":text" not in svg:
+        return inspect_svg(svg, doc)
+
+    from svg_export import _load_pdf_engine
+    # In addition to the SVG (including viewBox, fonts and transforms), layer
+    # selection uses the recipe and background removal uses the canvas.
+    context = (doc.get("canvas"), (doc.get("meta") or {}).get("recipe"))
+    digest = hashlib.sha256(svg.encode("utf-8"))
+    digest.update(b"\0")
+    digest.update(json.dumps(context, sort_keys=True).encode("utf-8"))
+    key = digest.digest()
+    global _LAST_CLEAN_INK
+    with _INK_LOCK:
+        engine = _load_pdf_engine()
+        last = _LAST_CLEAN_INK
+        if not fresh and last and last[0] is engine and last[1] == key:
+            return dict(status="pass", issues=[], overlap_mm=None, dpi=last[2], scope=last[3])
+        _LAST_CLEAN_INK = None
+        review = inspect_svg(svg, doc)
+        if review["status"] == "pass" and not review["issues"]:
+            _LAST_CLEAN_INK = (engine, key, review["dpi"], review["scope"])
+        return review
+
+
+def _rendered_layout(svg, doc, bounds, *, fresh=False):
+    """Recheck geometry for each request, even if the rendered ink is unchanged."""
+    try:
+        review = _review_ink(svg, doc, fresh=fresh)
+    except FigureInputError:
+        raise
+    except Exception as exc:
+        review = {"status": "needs_review", "issues": ["渲染检查无法完成：" + str(exc)]}
+    if bounds and bounds["issues"]:
+        review["issues"].extend(issue["message"] for issue in bounds["issues"])
+        if any(i["code"] in ("AXIS_TITLE_OUTSIDE_PAGE", "CHART_OUTSIDE_PAGE")
+               for i in bounds["issues"]):
+            review["status"] = "issue"
+        elif review["status"] == "pass":
+            review["status"] = "needs_review"
+    return review
+
+
+def _require_layout(review, args):
+    """Keep explicitly requested drafts possible, never certify them as finished."""
+    draft = args.get("layout_draft", False)
+    if type(draft) is not bool:
+        raise ToolError("layout_draft 必须是布尔值")
+    if review["status"] != "pass" and not draft:
+        raise FigureInputError(
+            "EXPORT_LAYOUT_ISSUE" if review["status"] == "issue" else "EXPORT_LAYOUT_UNVERIFIED",
+            "版面核验未通过，已停止导出。%s。请调整文字或画布后重新核对。"
+            % "；".join(s.rstrip("。") for s in review["issues"]),
+            "doc", "review_layout", rendered_layout=review)
+
+
+def _export_review(svg, doc, panel_id, fmt, args):
+    """Use the same visible scope for single files, downloads and directory saves."""
+    size_mm, bounds = _export_page(svg, doc, panel_id)
+    visible = _filter_scoped_svg_content(svg, doc, panel_id) if panel_id else svg
+    review = _rendered_layout(visible, doc, bounds)
+    _require_layout(review, args)
+    return (svg if fmt == "svg" else visible), size_mm, bounds, review
+
+
 def tool_figure_check(a):
     doc = _require_doc(a)
     res = bcall("presets.check", doc=doc)
     layout_audit = _layout_audit_result(doc)
     warnings = (res.get("warnings") or []) if isinstance(res, dict) else []
-    warnings = list(warnings) + layout_audit["warnings"]
-    return {"ok": bool(res.get("ok", True)) if isinstance(res, dict) else True,
-            "warnings": warnings, "layout_audit": layout_audit,
+    review = _review_rendered_document(doc)
+    ok = bool(res.get("ok", True)) if isinstance(res, dict) else True
+    return {**review, "ok": ok and review["ok"], "layout_audit": layout_audit,
+            "warnings": list(warnings) + layout_audit["warnings"] + review["warnings"]}
+
+
+def _review_rendered_document(doc):
+    """Use the same SVG geometry, ink and paired-value checks in both audits."""
+    warnings = []
+    rendered = {"status": "not_applicable"}
+    guidance = {}
+    if doc.get("elements"):
+        bounds = None
+        try:
+            svg = _render_svg(doc)
+            _, bounds = _export_page(svg, doc)
+            rendered = _rendered_layout(svg, doc, bounds)
+        except FigureInputError as exc:
+            guidance = {k: exc.response[k] for k in (
+                "status", "error_code", "field", "next_action", "retry_unchanged")}
+            rendered = {"status": "needs_review", "issues": [str(exc)]}
+        except Exception as exc:
+            rendered = {"status": "needs_review", "issues": ["渲染检查无法完成：" + str(exc)]}
+        geometry = {i["message"]: i for i in (bounds or {}).get("issues", [])}
+        for message in rendered.get("issues", []):
+            issue = geometry.get(message) or {
+                "code": guidance.get("error_code", "RENDERED_LAYOUT"), "message": message}
+            warnings.append({"severity": "error" if rendered["status"] == "issue" else "warning",
+                             **issue})
+    ok = True
+    messages = list(rendered.get("issues", []))
+    pair = {}
+    try:
+        annotations = _check_pair_measurements(doc, exporting=False)
+        if annotations["status"] != "not_applicable":
+            pair["annotations"] = annotations
+            for item in annotations["issues"]:
+                warnings.append({"code": item["code"], "message": item["message"],
+                                 "element_id": item["element_id"],
+                                 "severity": "error" if item["blocking"] else "warning"})
+                if item["blocking"]:
+                    ok = False
+                    messages.append(item["message"])
+    except ToolError as exc:
+        ok = False
+        messages.append(str(exc))
+        response = getattr(exc.__cause__, "response", {})
+        warnings.append({"code": response.get("error_code", "PAIR_DATA_CHANGED"),
+                         "message": str(exc), "severity": "error"})
+    except Exception as exc:
+        ok = False
+        message = "标注检查无法完成：" + str(exc)
+        messages.append(message)
+        pair["annotations"] = {"status": "needs_review", "issues": [], "repairable": [],
+                               "repair_ops": []}
+        warnings.append({"code": "PAIR_REVIEW_INCOMPLETE", "message": message,
+                         "severity": "warning"})
+    return {**pair, **guidance, "ok": ok and rendered["status"] not in ("issue", "needs_review"),
+            **({"error": "；".join(messages)} if messages else {}),
+            "rendered_layout": rendered, "warnings": warnings,
             "human_visual_review": "not_performed"}
 
 
@@ -2846,6 +3154,7 @@ def _svg_scope_number(value):
 
 
 def _crop_chart_svg(svg, doc, chart_id):
+    import xml.etree.ElementTree as ET
     chart = _export_scope_element(doc, chart_id)
     box = _chart_scope_box(doc, chart)
     try:
@@ -2876,6 +3185,7 @@ def _crop_chart_svg(svg, doc, chart_id):
 
 
 def _filter_scoped_svg_content(svg, doc, scope_id):
+    import xml.etree.ElementTree as ET
     root = ET.fromstring(svg)
     scope = _export_scope_element(doc, scope_id)
     if scope.get("type") == "chart":
@@ -3001,6 +3311,12 @@ _SVG_LENGTH = re.compile(
 
 def _svg_physical_dimensions(svg):
     """Return physical millimetres from the rendered root, never from doc.canvas."""
+    return _export_page(svg)[0]
+
+
+def _export_page(svg, doc=None, panel_id=None):
+    """Share the parsed SVG between page sizing and the optional layout check."""
+    import xml.etree.ElementTree as ET
     try:
         root = ET.fromstring(svg)
     except (ET.ParseError, TypeError, ValueError) as exc:
@@ -3026,7 +3342,17 @@ def _svg_physical_dimensions(svg):
         if not math.isfinite(value) or value <= 0:
             raise ToolError("SVG root 的 %s 必须是有限正数物理尺寸" % name)
         dimensions.append(value)
-    return tuple(dimensions)
+    review = None
+    charts = _charts_for_render(doc, panel_id) if doc else []
+    if charts:
+        from export_bounds import audit
+        try:
+            review = audit(root, doc, charts, _chart_scope_box)
+        except (ValueError, TypeError, KeyError, AttributeError, ToolError, OverflowError):
+            # A geometry diagnostic must never suppress a valid user-requested file.
+            review = dict(name="export_bounds", status="needs_review", issues=[
+                dict(code="BOUNDS_UNMEASURED", message="未能核对图表边界，请检查导出页面。")])
+    return tuple(dimensions), review
 
 
 def tool_figure_render(a):
@@ -3034,7 +3360,12 @@ def tool_figure_render(a):
     fmt = a.get("format", "svg")
     if fmt != "svg":
         raise ToolError("figure_render 目前仅支持 format=svg，位图/PDF 请用 figure_export")
-    return {"ok": True, "svg": _render_svg(doc)}
+    svg = _render_svg(doc)
+    _, bounds = _export_page(svg, doc)
+    review = _rendered_layout(svg, doc, bounds)
+    # A preview remains visible so the author can locate and correct the problem.
+    return {"ok": True, "svg": svg, "rendered_layout": review,
+            "status": "preview" if review["status"] == "pass" else "needs_layout_review"}
 
 
 def _export_filename(doc, ext, dpi, size_mm=None, panel_id=None):
@@ -3057,8 +3388,113 @@ def _suggest_out_path(doc, ext, dpi=None, size_mm=None, panel_id=None):
     return os.path.join(os.getcwd(), _export_filename(doc, ext, dpi, size_mm, panel_id))
 
 
+def _export_source_paths(doc):
+    """Use saved provenance only. Never open files named by an imported document."""
+    meta = doc.get("meta")
+    sources = meta.get("data_sources") if isinstance(meta, dict) else None
+    records = list(sources) if isinstance(sources, list) else []
+    for item in doc["elements"]:
+        chart = item.get("chart") if isinstance(item, dict) else None
+        data = chart.get("data") if isinstance(chart, dict) else None
+        if isinstance(data, dict):
+            records.extend(data.get(k) for k in ("source_info", "raw_source", "source",
+                                                  "source_ref", "ref"))
+    for source in records:
+        if isinstance(source, dict):
+            if source.get("locator_kind") not in (None, "local_path"):
+                continue
+            source = source.get("locator") or source.get("path")
+        if isinstance(source, str) and source and "://" not in source and "\x00" not in source:
+            yield Path(os.path.abspath(os.path.expanduser(source)))
+
+
+def _single_export_target(doc, fmt, raw):
+    """Check the actual destination before passing it to either atomic writer."""
+    import stat
+
+    suffixes = {"jpeg": (".jpg", ".jpeg"), "tiff": (".tif", ".tiff")}.get(fmt, ("." + fmt,))
+    try:
+        raw = os.fspath(raw)
+        if not isinstance(raw, str) or not os.path.basename(raw):
+            raise ValueError("输出路径必须包含文件名")
+        validate = getattr(_io_module("DOCIO"), "safe_path", None)
+        path = Path(validate(raw) if validate else os.path.abspath(os.path.expanduser(raw)))
+        if path.suffix.lower() not in suffixes or (os.name == "nt" and ":" in path.name):
+            raise ValueError("导出 %s 必须使用 %s 扩展名，不能覆盖工程或原表" %
+                             (fmt, " / ".join(suffixes)))
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            info = None
+        if info is not None and (not stat.S_ISREG(info.st_mode) or info.st_nlink > 1):
+            raise ValueError("不能将目录、链接或特殊文件用作单图输出")
+        # Imported file locators are canonical. Compare both the supplied name
+        # and the destination behind any directory aliases, even for missing inputs.
+        sources = set(_export_source_paths(doc))
+        if sources and (path in sources or path.resolve() in sources):
+            raise ValueError("导出目标与文档记录的输入来源重叠")
+    except (OSError, TypeError, ValueError, RuntimeError) as exc:
+        raise FigureInputError("INVALID_EXPORT_TARGET", "%s。请用 out_path 指定独立的图件文件。" % exc,
+                               "out_path", "choose_export_path") from exc
+    return str(path)
+
+
+def _warm_pdf_platform():
+    # PDFium's first import calls platform.system(). On Windows this can
+    # block on system identification. Prime only the standard library cache.
+    try:
+        import platform
+        platform.system()
+    except Exception:
+        pass  # Optional hint. Let the real import handle errors as usual.
+
+
+def _start_pdf_platform_probe():
+    if sys.platform != "win32" or "pypdfium2" in sys.modules:
+        return None
+    thread = threading.Thread(target=_warm_pdf_platform, name="first-pdf-platform")
+    try:
+        thread.start()
+    except RuntimeError:
+        return None  # Thread creation is optional for prefetch.
+    return thread
+
+
+def _render_for_export(doc, panel_id, fmt):
+    """Overlap the first Node render with converter startup, never PDF operations."""
+    if not _get_bridge().start_if_idle():
+        return _render_svg(doc, panel_id=panel_id)
+    if fmt == "svg":
+        import export_bounds  # noqa: F401
+        return _render_svg(doc, panel_id=panel_id)
+
+    # Only immutable input goes to the renderer. Keep native libraries on
+    # the caller thread. Always join before returning a result or an error.
+    probe = _start_pdf_platform_probe()
+    try:
+        import export_bounds  # noqa: F401
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="first-svg") as pool:
+            render = pool.submit(_render_svg, doc, panel_id=panel_id)
+            try:
+                from svg_export import _load_pdf_engine
+                if probe is not None:
+                    import ctypes.util  # noqa: F401  # Also needed by PDFium.
+                    probe.join()
+                    probe = None
+                _load_pdf_engine()
+            except (ImportError, OSError, RuntimeError):
+                # Preserve the render error if both fail. Conversion will retry.
+                pass
+            return render.result()
+    finally:
+        if probe is not None:
+            probe.join()
+
+
 def tool_figure_export(a):
     doc = _require_doc(a)
+    annotations = _check_pair_measurements(doc)
     fmt = str(a.get("format") or "").lower()
     if fmt not in ("png", "jpeg", "tiff", "pdf", "svg"):
         raise ToolError("format 必须是 png/jpeg/tiff/pdf/svg 之一")
@@ -3070,8 +3506,30 @@ def tool_figure_export(a):
     errors = _validate_doc(doc)
     if errors:
         raise ToolError("文档结构校验未通过，已停止导出：" + "；".join(errors))
+    dpi = _export_dpi(doc, a.get("dpi"))
+    try:
+        panel_id = _validate_export_panel(doc, a.get("panel_id"))
+    except ValueError as exc:
+        raise ToolError(str(exc)) from exc
+    out_path = a.get("out_path")
+    if out_path is not None:
+        out_path = _single_export_target(doc, fmt, out_path)
+    svg = _render_for_export(doc, panel_id, fmt)
+    svg, size_mm, bounds, review = _export_review(svg, doc, panel_id, fmt, a)
+    if out_path is None:
+        suggested = _suggest_out_path(doc, "jpg" if fmt == "jpeg" else fmt, dpi, size_mm, panel_id)
+        out_path = _single_export_target(doc, fmt, suggested)
+    result = _write_rendered_export(doc, svg, fmt, dpi, out_path, size_mm, annotations,
+                                    panel_id=panel_id, transparent=transparent)
+    if a.get("layout_draft"):
+        result.update(status="needs_layout_review", rendered_layout=review)
+    if bounds and bounds["issues"]:
+        result["export_bounds"] = bounds
+    return result
+
+
+def _export_dpi(doc, dpi_raw):
     canvas = doc.get("canvas", {})
-    dpi_raw = a.get("dpi")
     if dpi_raw in (None, ""):
         dpi_raw = canvas.get("dpi") or 300
     try:
@@ -3080,32 +3538,32 @@ def tool_figure_export(a):
         raise ToolError("dpi 必须是数字，实际为 %r" % dpi_raw)
     if not math.isfinite(dpi) or dpi <= 0:
         raise ToolError("dpi 必须大于 0，实际为 %r" % dpi_raw)
-    try:
-        panel_id = _validate_export_panel(doc, a.get("panel_id"))
-    except ValueError as exc:
-        raise ToolError(str(exc)) from exc
-    svg = _render_svg(doc, panel_id=panel_id)
-    if fmt != "svg" and panel_id is not None:
-        svg = _filter_scoped_svg_content(svg, doc, panel_id)
-    size_mm = _svg_physical_dimensions(svg)
-    supplied_path = a.get("out_path")
+    return dpi
+
+
+def _write_rendered_export(doc, svg, fmt, dpi, supplied_path, size_mm, annotations, *,
+                           panel_id=None, transparent=False, bundle_pdf=None):
+    """Write a validated render. No caller-supplied SVG or cross-request cache."""
     out_path = supplied_path or _suggest_out_path(
         doc, fmt if fmt != "jpeg" else "jpg", dpi=dpi,
         size_mm=size_mm, panel_id=panel_id)
+    out_path = os.path.expanduser(os.fspath(out_path))
     if fmt == "svg":
         p = Path(out_path)
         if p.parent and str(p.parent):
             os.makedirs(str(p.parent), exist_ok=True)
-        with open(str(p), "w", encoding="utf-8") as f:
-            f.write(svg)
+        _atomic_output(p, svg.encode("utf-8"))
     else:
-        if FIGRASTER is None or not callable(getattr(FIGRASTER, "export_svg", None)):
+        raster = _io_module("FIGRASTER")
+        if not callable(getattr(raster, "export_svg", None)):
             raise ToolError("未找到 py/figraster.py（或其缺少 export_svg 函数），无法导出 %s。"
                             "请确认 v3-agent-plugin/py/figraster.py 存在。" % fmt)
         try:
-            written = FIGRASTER.export_svg(
+            written = raster.export_svg(
                 svg, doc, str(out_path), fmt, dpi=dpi,
-                panel_id=panel_id, transparent=transparent)
+                panel_id=panel_id, transparent=transparent, _bundle_pdf=bundle_pdf)
+        except FigureInputError:
+            raise
         except Exception as e:
             raise ToolError("导出 %s 失败：%s" % (fmt, e))
         out_path = str(written) if written else str(out_path)
@@ -3114,7 +3572,8 @@ def tool_figure_export(a):
     n_bytes = os.path.getsize(out_path)
     px_w = int(math.ceil(size_mm[0] * float(dpi) / 25.4))
     px_h = int(math.ceil(size_mm[1] * float(dpi) / 25.4))
-    return {"ok": True, "path": os.path.abspath(out_path), "bytes": n_bytes,
+    return {**({"annotations": annotations} if annotations["issues"] else {}),
+            "ok": True, "path": os.path.abspath(out_path), "bytes": n_bytes,
             "px": {"width": px_w, "height": px_h}}
 
 
@@ -3143,15 +3602,19 @@ def tool_figure_review(a):
         return {"ok": True, "messages": messages}
     # DSH host 侧已用 ctx.llm（harness 自带的 DeepSeek 连接）拿到模型响应，
     # 这里只负责把响应解析成结构化 items，不再需要插件自己持有 API key。
-    model_response = a.get("model_response")
-    if isinstance(model_response, str) and model_response.strip():
+    if "model_response" in a:
+        model_response = a["model_response"]
+        if not isinstance(model_response, str) or not model_response.strip():
+            raise ToolError("模型审阅结果为空，未改用其他模型")
         items = _parse_json_items(model_response)
         if isinstance(items, dict):
-            items = items.get("items", [])
+            items = items.get("items")
         if not isinstance(items, list):
             raise ToolError("模型审阅结果不是数组（model_response 无法解析为 items）")
         return {"ok": True, "items": items, "mode": "model", "via": "harness"}
-    if get_api_key():
+    # The host already chose a text-only route. Do not even look up a key on
+    # its fallback path. Direct MCP requests keep their existing behaviour.
+    if not a.get("offline_only") and get_api_key():
         try:
             check = bcall("presets.check", doc=doc)
             messages = bcall("ai.build_review_messages", doc=doc, image_data_url=image_data_url,
@@ -3187,68 +3650,150 @@ def tool_figure_history(a):
     history = doc.get("history")
     if not isinstance(history, list):
         history = []
-    return {"ok": True, "history": history}
+    mode = a.get("reply_mode", "full")
+    if mode not in ("compact", "full"):
+        raise ToolError("figure_history 的 reply_mode 只能是 compact 或 full")
+    if mode == "full" and "before_rev" not in a:
+        return {"ok": True, "history": history}
+
+    before = a.get("before_rev")
+    if "before_rev" in a and (type(before) is not int or before < 0):
+        raise ToolError("before_rev 必须是非负整数，请原样传回 next_before_rev")
+    # Revisions can start above 1 after pruning. Never treat rev as a list offset.
+    prev = -1
+    records = []
+    for item in history:
+        rev = item.get("rev") if isinstance(item, dict) else None
+        if type(rev) is not int or rev <= prev:
+            raise ToolError("历史版本号缺失、重复或乱序，无法分页。请去掉 before_rev 并用 reply_mode=full 核对原记录")
+        prev = rev
+        if before is None or rev < before:
+            records.append(item)
+    page = records[-20:]
+    next_before = page[0]["rev"] if len(page) < len(records) else None
+    if mode == "compact":
+        def summarize(item):
+            entry = {key: item[key] for key in (
+                "rev", "ts", "label", "source", "base_rev", "kind", "revert_to", "revert_kind"
+            ) if key in item}
+            if item.get("checkpoint") is True:
+                entry["checkpoint"] = True
+            ops = item.get("ops", [])
+            if not isinstance(ops, list) or any(
+                    not isinstance(op, dict) or not isinstance(op.get("op"), str) for op in ops):
+                raise ToolError("版本 %d 的操作记录异常，请用 reply_mode=full 核对原记录" % item["rev"])
+            entry["operation_types"] = list(dict.fromkeys(op["op"] for op in ops))
+            return entry
+        page = [summarize(item) for item in page]
+    meta = doc.get("meta") or {}
+    origin = meta.get("history_origin") if isinstance(meta, dict) else None
+    return {"ok": True, "reply_mode": mode, "history": page, "history_count": len(history),
+            "origin_rev": origin.get("rev") if isinstance(origin, dict) else None,
+            "next_before_rev": next_before}
 
 
 def tool_figure_revert(a):
     doc = _require_doc(a)
     rev = a.get("rev")
-    if not isinstance(rev, int) or rev < 0:
+    if not isinstance(rev, int) or isinstance(rev, bool) or rev < 0:
         raise ToolError("rev 必须是非负整数（目标版本号，见 figure_history）")
-    work = json.loads(json.dumps(doc, ensure_ascii=False))
-    if not isinstance(work.get("history"), list):
-        work["history"] = []
+    work = doc if isinstance(doc.get("history"), list) else {**doc, "history": []}
     cur = _last_rev(work)
     if rev > cur:
         raise ToolError("目标版本不存在：%d（当前最新版本为 %d）" % (rev, cur))
 
-    # 缓存命中是以目标 rev 的持久化历史哈希为身份，而不是 doc.id/rev。
-    # 将精确内容作为该 rev 的 origin 交给 FigOps，历史追加、上限裁剪与
-    # 裁剪时的 origin 推进仍由内核统一完成，不在 Python 逆向推算。
-    meta = work.get("meta") if isinstance(work.get("meta"), dict) else {}
-    original_origin = meta.get("history_origin")
-    if isinstance(original_origin, dict):
-        original_origin = json.loads(json.dumps(original_origin, ensure_ascii=False))
-    snap = _snap_get(work, rev)
-    replay_doc = work
-    injected_origin = None
-    if snap is not None:
-        replay_doc = json.loads(json.dumps(work, ensure_ascii=False))
-        replay_doc.setdefault("meta", {})["history_origin"] = {
-            "rev": rev, "doc": snap,
-        }
-        injected_origin = replay_doc["meta"]["history_origin"]
-    may_prune = len(work["history"]) >= MAX_HISTORY and any(
-        not rec.get("checkpoint") for rec in work["history"] if isinstance(rec, dict))
     try:
-        res = bcall("ops.revert", doc=replay_doc, rev=rev)
+        res = bcall("ops.revert", doc=work, rev=rev)
         content, _ = _as_doc_result(res, "ops.revert")
     except BridgeCallError as exc:
-        origin = original_origin if isinstance(original_origin, dict) else {}
+        meta = work.get("meta") if isinstance(work.get("meta"), dict) else {}
+        origin = meta.get("history_origin") if isinstance(meta.get("history_origin"), dict) else {}
         origin_rev = origin.get("rev")
-        if snap is None and isinstance(origin_rev, int) and rev < origin_rev:
+        if isinstance(origin_rev, int) and rev < origin_rev:
             raise ToolError(
                 "无法回到版本 %d：该旧工程只从 rev %d 建立了恢复检查点，"
-                "且没有按目标 rev 历史哈希匹配的会话快照；更早的日志缺少"
-                "可精确回放的基线。当前文档未改变；检查点及其后的版本仍可恢复。"
+                "更早的日志缺少可精确回放的基线。当前文档未改变，请选择检查点或之后的版本。"
                 % (rev, origin_rev)) from exc
         raise ToolError(
             "无法回到版本 %d：恢复检查点或历史重放失败：%s。"
             "当前文档未改变，请先导出工程备份并检查历史记录。"
             % (rev, str(exc))) from exc
 
-    # 未发生裁剪时保留原工程的持久化基线，避免仅为使用会话缓存而缩窄
-    # 跨进程可恢复范围。若内核已推进 origin，则绝不回滚其安全基线。
-    if (injected_origin is not None and original_origin is not None and not may_prune
-            and isinstance(original_origin.get("rev"), int)
-            and original_origin["rev"] <= rev
-            and isinstance(content.get("meta"), dict)
-            and content["meta"].get("history_origin") == injected_origin):
-        content["meta"]["history_origin"] = original_origin
     new_rev = _last_rev(content)
     _fill_sha256(content, new_rev)
-    _snap_put(content, new_rev)
     return {"ok": True, "doc": content}
+
+
+def _expected_project_hash(a):
+    if "expected_sha256" not in a:
+        return None
+    value = a["expected_sha256"]
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", value):
+        raise FigureInputError("INVALID_PROJECT_SHA256", "expected_sha256 须为上次保存或读取工程返回的 64 位十六进制 project_sha256。",
+                               "expected_sha256", "check_project_sha256")
+    return value.lower()
+
+
+@contextmanager
+def _project_write_lock(path):
+    """Coordinate conditional writers across atomic replacements, without a sidecar."""
+    busy = "未能取得工程保存锁，请核对其他窗口和文件后重试。"
+    if os.name != "nt":
+        # Lock the directory, not the inode that os.replace will unlink.
+        import fcntl
+        fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise ToolError(busy) from None
+                    time.sleep(0.05)
+            yield
+        finally:
+            os.close(fd)
+        return
+
+    import ctypes
+    from ctypes import wintypes
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    api.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    api.CreateMutexW.restype = wintypes.HANDLE
+    api.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    api.WaitForSingleObject.restype = wintypes.DWORD
+    api.ReleaseMutex.argtypes = api.CloseHandle.argtypes = [wintypes.HANDLE]
+    target = os.path.normcase(os.path.realpath(path))
+    handle = api.CreateMutexW(None, False, "Local\\FigureStudio-" + hashlib.sha256(os.fsencode(target)).hexdigest())
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        status = api.WaitForSingleObject(handle, 30000)
+        if status not in (0, 0x80):  # acquired or abandoned, always recheck file bytes
+            raise ToolError(busy)
+        try:
+            yield
+        finally:
+            api.ReleaseMutex(handle)
+    finally:
+        api.CloseHandle(handle)
+
+
+def _check_project_base(path, expected):
+    current = hashlib.sha256()
+    try:
+        with path.open("rb") as stream:
+            for block in iter(lambda: stream.read(65536), b""):
+                current.update(block)
+    except FileNotFoundError:
+        pass
+    else:
+        if current.hexdigest() == expected:
+            return
+    raise FigureInputError("PROJECT_CHANGED", "原工程已变更或不存在，未覆盖。请保留当前草稿，另存新路径或核对磁盘版本。勿自动换指纹重试。",
+                           "path", "save_as_or_compare_project")
 
 
 def tool_figure_save_project(a):
@@ -3256,26 +3801,70 @@ def tool_figure_save_project(a):
     path = a.get("path")
     if not path:
         raise ToolError("缺少 path（工程文件保存路径）")
-    written = _save_project_file(doc, str(path), a.get("assets") or {})
-    return {"ok": True, "path": os.path.abspath(written)}
+    digest = hashlib.sha256()
+    try:
+        expected = _expected_project_hash(a)
+        create_only = a.get("create_only", False)
+        if type(create_only) is not bool or (create_only and expected is not None):
+            raise FigureInputError("INVALID_PROJECT_CONDITION", "create_only 须为布尔值，且仅新建时不能指定原版本。",
+                                   "create_only", "check_project_sha256")
+        if expected is None and not create_only:
+            written = _save_project_file(doc, str(path), a.get("assets") or {}, on_bytes=digest.update)
+        else:
+            docio = _io_module("DOCIO")
+            target = Path(os.path.abspath(os.path.expanduser(str(path))))
+            if docio:
+                target = Path(docio.safe_path(str(path), allowed_ext=(docio.PROJECT_EXT,)))
+            if not create_only and not target.is_file():
+                raise FigureInputError("PROJECT_CHANGED", "找不到原工程，未覆盖。请保留当前草稿并核对路径。",
+                                       "path", "save_as_or_compare_project")
+            with _project_write_lock(target):
+                if create_only:
+                    if os.path.lexists(target):
+                        raise FigureInputError("PROJECT_CHANGED", "另存目标已存在，未覆盖。请选择新路径或读取目标核对版本。",
+                                               "path", "save_as_or_compare_project")
+                else:
+                    _check_project_base(target, expected)
+                written = _save_project_file(doc, str(target), a.get("assets") or {}, on_bytes=digest.update)
+    except FigureInputError as e:
+        return e.response
+    return {"ok": True, "path": os.path.abspath(written), "project_sha256": digest.hexdigest()}
 
 
 def tool_figure_load_project(a):
     path = a.get("path")
     if not path:
         raise ToolError("缺少 path（工程文件路径）")
-    loaded = _load_project_file(str(path))
+    try:
+        expected = _expected_project_hash(a)
+    except FigureInputError as e:
+        return e.response
+    digest = hashlib.sha256()
+
+    def verify(payload):
+        # Hash the same immutable bytes we parse. Reopening by path could
+        # silently accept a different branch with the same document ID and rev.
+        digest.update(payload)
+        if expected is not None and digest.hexdigest() != expected:
+            raise FigureInputError("PROJECT_CHANGED", "工程文件与预期保存版本不符，已停止加载。请核对文件路径或找到原版本，勿自动改用新指纹。",
+                                   "path", "locate_saved_project")
+
+    try:
+        loaded = _load_project_file(str(path), on_bytes=verify)
+    except FigureInputError as e:
+        return e.response
     doc = loaded.get("doc")
     history = loaded.get("history", doc.get("history", []) if isinstance(doc, dict) else [])
     if not isinstance(doc, dict) or "canvas" not in doc:
         raise ToolError("工程文件内容异常：未找到有效文档")
-    return {"ok": True, "doc": doc, "history": history if isinstance(history, list) else []}
+    return {"ok": True, "doc": doc, "history": history if isinstance(history, list) else [],
+            "project_sha256": digest.hexdigest()}
 
 
 def tool_figure_open_viewer(a):
     port = _VIEWER_PORT["value"]
     url = "http://127.0.0.1:%d/" % port
-    if not _probe_viewer(port):
+    if not _probe_viewer(port, verify_build=True):
         viewer_py = PLUGIN_DIR / "viewer.py"
         if not viewer_py.is_file():
             # viewer.py 随插件发布，是唯一查看器实现；缺失即安装不完整，
@@ -3288,6 +3877,8 @@ def tool_figure_open_viewer(a):
         # stderr 落临时文件：导入失败/启动崩溃时就绪超时能带出真实原因。
         err_path = None
         try:
+            import subprocess
+            import tempfile
             err_file = tempfile.NamedTemporaryFile(
                 mode="w+b", prefix="fig-viewer-", suffix=".log",
                 delete=False)
@@ -3305,7 +3896,7 @@ def tool_figure_open_viewer(a):
                             % (e, viewer_py, port))
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            if _probe_viewer(port):
+            if _probe_viewer(port, verify_build=True):
                 break
             time.sleep(0.3)
         else:
@@ -3330,7 +3921,10 @@ def tool_figure_open_viewer(a):
                 pass  # Windows 上子进程仍持句柄时删除失败，留在临时目录无妨
     if a.get("doc") is not None:
         _push_doc_to_viewer(port, a["doc"])
-    return {"ok": True, "url": url}
+    from urllib.parse import urlencode
+    query = urlencode(dict(expect=VERSION, expect_build=BUILD["build_id"],
+                           expect_protocol=BUILD["build_protocol"]))
+    return {"ok": True, "url": url + "?" + query, **BUILD}
 
 
 # ---------------------------------------------------------------------------
@@ -3398,7 +3992,7 @@ def tool_figure_scientific_contract(a):
         }
     source = a.get("source") if a.get("source") in ("user", "ai") else "user"
     # 应用经桥 FigOps.set_scientific_contract（校验 + 撤销语义在内核内）；
-    # 变更前文档先留底，供 _record_history 记 base_rev 会话快照（可 revert）
+    # 变更前文档先留底，供 _record_history 建立可重放的初始版本
     pre_doc = json.loads(json.dumps(doc, ensure_ascii=False))
     res = bcall("science.apply_contract", doc=doc, input=contract)
     doc2, extra = _as_doc_result(res, "science.apply_contract")
@@ -3419,11 +4013,15 @@ def tool_figure_scientific_audit(a):
     res = bcall("science.audit", doc=doc)
     if not isinstance(res, dict):
         raise ToolError("桥调用 science.audit 返回结果格式异常")
+    review = _review_rendered_document(doc)
+    ok = bool(res.get("ok")) and review["ok"]
     payload = {
-        "ok": bool(res.get("ok")),
-        "scientific_ready": bool(res.get("scientific_ready")),
+        **review,
+        "ok": ok,
+        "scientific_ready": (ok and bool(res.get("scientific_ready"))
+                             and review.get("annotations", {}).get("status") != "needs_review"),
         "coverage": res.get("coverage") or {},
-        "warnings": res.get("warnings") or [],
+        "warnings": (res.get("warnings") or []) + review["warnings"],
     }
     if res.get("checks") is not None:
         payload["checks"] = res.get("checks")
@@ -3519,6 +4117,10 @@ def _compare_imported_chart_values(doc, report):
                 and re.fullmatch(r"[0-9a-fA-F]{64}", expected["sha256"]) and inline is not None:
             imported_hash = expected["sha256"].lower()
             comparison["imported_value_sha256"] = imported_hash
+            if comparison["current_value_sha256"] != imported_hash and _legacy_table_sha256(inline) == imported_hash:
+                # Prior Python exports used json.dumps (e.g. 1e-05 instead of 0.00001).
+                # Only accept an exact digest of the current values, never a tolerance.
+                comparison.update(current_value_sha256=imported_hash, basis="legacy Python columns/rows JSON")
             matches = comparison["current_value_sha256"] == imported_hash \
                 and _json_deep_equal(inline.get("columns"), expected.get("columns")) \
                 and len(inline.get("rows") or []) == expected.get("row_count")
@@ -3536,6 +4138,12 @@ def _compare_imported_chart_values(doc, report):
                 }
                 record.setdefault("issues", []).append(dict(issue))
                 report.setdefault("issues", []).append(issue)
+        if record.get("element_id") in ("plot-a", "plot-b"):
+            from pair_review import pair_source_issue
+            issue = pair_source_issue(doc.get("meta"), record["element_id"], data)
+            if issue:
+                record.setdefault("issues", []).append(dict(issue))
+                report.setdefault("issues", []).append(issue)
         record["value_comparison"] = comparison
         if isinstance(record.get("source"), dict):
             record["source"]["value_comparison"] = dict(comparison)
@@ -3546,21 +4154,103 @@ def _compare_imported_chart_values(doc, report):
     report["warning_count"] = report["issue_count"] - report["error_count"]
 
 
+def _annotate_workbook_matches(data, info, matches):
+    header, sheet, gaps = info.get("header_row"), info.get("sheet_name"), info.get("row_gaps")
+    if (type(header) is not int or header < 1 or not isinstance(sheet, str) or not sheet
+            or not isinstance(gaps, list) or info.get("selected_worksheet", sheet) != sheet):
+        return
+    n = len(data["inline"]["rows"])
+    cells = None
+    if "source_cells" in data or "transform" in info:
+        # Pair charts have one inline row per group and X, and may reorder
+        # groups. Their explicit source_cells refer to 1-based input records.
+        cells, original = data.get("source_cells"), info.get("original_fingerprint")
+        if (info.get("transform") not in ("wide to long", "group mean and sample SD")
+                or not isinstance(cells, list) or len(cells) != n or not isinstance(original, dict)):
+            return
+        n = original.get("row_count")
+        if type(n) is not int or n < 1:
+            return
+    # Validate once per chart, never interpolate across an inconsistent gap.
+    prev, offset = -1, header + 1
+    for gap in gaps:
+        if (not isinstance(gap, list) or len(gap) != 2 or any(type(v) is not int for v in gap)
+                or not prev < gap[0] < n or gap[1] - gap[0] <= offset):
+            return
+        prev, offset = gap[0], gap[1] - gap[0]
+    if n - 1 + offset > (65536 if info.get("format") == "xls" else 1048576):
+        return
+    for match in matches:
+        i = match.get("source_row")
+        if type(i) is not int or i < 0:
+            continue
+        if cells is not None:
+            cell = cells[i] if i < len(cells) else None
+            if not isinstance(cell, dict) or type(cell.get("row")) is not int:
+                continue
+            i = cell["row"] - 1
+        if 0 <= i < n:
+            pos = bisect_right(gaps, [i + 1])
+            base, row = gaps[pos - 1] if pos else (0, header + 1)
+            match.update(sheet_name=sheet, sheet_row=row + i - base)
+
+
+def _add_sheet_rows(doc, report, lookup):
+    """Only project saved workbook addresses when the inline values still match."""
+    matches = (lookup or {}).get("matches") or []
+    if not matches:
+        return
+    grouped = collections.defaultdict(list)
+    for match in matches:
+        grouped[match.get("element_id")].append(match)
+    verified = {c.get("element_id") for c in report["charts"]
+                if c.get("value_comparison", {}).get("value_matches_import") is True
+                and not any(issue.get("code") == "PAIR_SOURCE_CHANGED" for issue in c.get("issues", []))}
+    elements = [el for el in doc["elements"] if el.get("type") == "chart"]
+    counts = collections.Counter(el.get("id") for el in elements)
+    for element in elements:
+        key = element.get("id")
+        if not key or key not in grouped or key not in verified or counts[key] != 1:
+            continue
+        data = (element.get("chart") or {}).get("data") or {}
+        info = data.get("source_info")
+        if isinstance(info, dict) and info.get("kind") == "workbook":
+            _annotate_workbook_matches(data, info, grouped[key])
+
+
 def tool_figure_lineage(a):
     doc = _require_doc(a)
-    report = bcall("lineage.audit", doc=doc)
+    query = a.get("lookup")
+    if query is not None and not isinstance(query, dict):
+        raise ToolError("lookup 必须是 {element_id?,source_row?} 对象；source_row 从 0 开始")
+    mode = a.get("reply_mode", "full")
+    if mode not in ("compact", "full"):
+        raise ToolError("figure_lineage 的 reply_mode 只能是 compact 或 full")
+    options = {"query": query} if query is not None else {}
+    if mode == "compact":
+        options["reply_mode"] = mode
+    report = bcall("lineage.audit", doc=doc, **options)
     if not isinstance(report, dict):
         raise ToolError("lineage.audit 返回结构异常")
     report = dict(report)
+    lookup = report.pop("lookup", None)
+    if query is not None and not isinstance(lookup, dict):
+        raise ToolError("lineage.audit 未返回请求的 lookup")
     _compare_imported_chart_values(doc, report)
+    _add_sheet_rows(doc, report, lookup)
     diagrams = _diagram_lineage(doc)
     report["schema_version"] = "figure-lineage/1.0"
     report["scope"] = "structured_figure"
     report["diagrams"] = diagrams
-    report["history"] = [
-        {key: item.get(key) for key in ("rev", "ts", "label", "source", "base_rev", "doc_sha256")}
-        for item in doc.get("history") or [] if isinstance(item, dict)
-    ]
+    history = [item for item in doc.get("history") or [] if isinstance(item, dict)]
+    if mode == "compact":
+        report["history_count"] = len(history)
+        report["detail_hint"] = "单行用 lookup={element_id,source_row}（0 起始），完整明细用 reply_mode=full"
+    else:
+        report["history"] = [
+            {key: item.get(key) for key in ("rev", "ts", "label", "source", "base_rev", "doc_sha256")}
+            for item in history
+        ]
     report["status"] = "issues_found" if report.get("error_count") else (
         "partial_missing_sources" if any(d["status"].startswith("partial") for d in diagrams)
         or report.get("issues") else "provided_unverified")
@@ -3571,12 +4261,7 @@ def tool_figure_lineage(a):
         "实体的 locator、字段映射、行号和版本仅支持复核，不证明来源真实性或科学结论。",
         "本地 audit、SVG 文本和导出解码结果不是逐面板真实人类科学/视觉复核。",
     ]
-    if a.get("lookup") is not None:
-        if not isinstance(a["lookup"], dict):
-            raise ToolError("lookup 必须是 {element_id?,source_row?} 对象；source_row 从 0 开始")
-        report["lookup"] = bcall("lineage.lookup", doc=doc, query=a["lookup"])
-    else:
-        report["lookup"] = {"status": "not_requested"}
+    report["lookup"] = lookup if query is not None else {"status": "not_requested"}
     return {"ok": True, **report}
 
 
@@ -3609,6 +4294,8 @@ def _bundle_directory(value):
         raise ToolError("actual output_directory 已存在但不是目录：%s" % path)
     try:
         path.mkdir(parents=True, exist_ok=True)
+        if any(path.iterdir()):
+            raise ToolError("交付目录已有文件，请指定新目录或空目录，保留原工程和上次交付。")
     except OSError as exc:
         raise ToolError("无法创建 actual output_directory：%s" % exc) from exc
     return str(path)
@@ -3710,6 +4397,7 @@ def _bundle_export_requests(contract):
         request_error = None
         if not isinstance(filename, str) or not filename.strip() or filename in (".", "..") \
                 or filename != Path(filename).name or Path(filename).is_absolute() \
+                or filename.endswith((".", " ")) \
                 or any(char in filename for char in ("/", "\\", ":", "\x00")) \
                 or any(ord(char) < 32 for char in filename):
             request_error = "导出 filename 必须是目标目录内的单个文件名，不得含路径或控制字符"
@@ -3724,10 +4412,11 @@ def _bundle_export_requests(contract):
         base, suffix = Path(filename).stem, Path(filename).suffix
         unique = filename
         sequence = 2
-        while unique in names:
+        # Different spellings can refer to one file on a case-insensitive volume.
+        while unique.casefold() in names:
             unique = "%s-%d%s" % (base, sequence, suffix)
             sequence += 1
-        names.add(unique)
+        names.add(unique.casefold())
         requests.append({"format": canonical, "dpi": entry.get("dpi"), "filename": unique,
                          "request_error": request_error, "contract": entry})
     if not requests and not disabled:
@@ -3756,25 +4445,31 @@ def _sha256_file(path):
     return digest.hexdigest()
 
 
+def _bundle_json_bytes(result):
+    return (json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf8")
+
+
 def _write_bundle_json(path, result):
-    text = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
-    if DOCIO is not None and callable(getattr(DOCIO, "atomic_write", None)):
-        DOCIO.atomic_write(str(path), text)
-    else:
-        with open(path, "w", encoding="utf-8", newline="\n") as stream:
-            stream.write(text)
+    _atomic_output(Path(path), _bundle_json_bytes(result))
     return str(path)
 
 
 def _verify_bundle_artifact(path, format_name, dpi, size_mm):
-    from PIL import Image
     if format_name == "svg":
+        import xml.etree.ElementTree as ET
         root = ET.parse(path).getroot()
         if root.tag.rsplit("}", 1)[-1].lower() != "svg":
             raise ToolError("SVG 实际解码失败")
+        from svg_export import _root_geometry
+        width, height, view = _root_geometry(root)
+        if (not view or any(abs(a - b) > 0.001 for a, b in
+                            zip((width, height, *view), (*size_mm, 0, 0, *size_mm)))):
+            raise ToolError("SVG 物理尺寸或 viewBox 与整图画布不符")
         return {"decoded": True, "format": "svg", "mime_type": "image/svg+xml",
                 "text_elements": len(root.findall(".//{http://www.w3.org/2000/svg}text"))}
     if format_name in ("png", "jpeg", "tiff"):
+        from PIL import Image
+        from svg_export import _pixel_size
         with Image.open(path) as image:
             image.verify()
         with Image.open(path) as image:
@@ -3785,7 +4480,10 @@ def _verify_bundle_artifact(path, format_name, dpi, size_mm):
                 raise ToolError("位图实际尺寸无效")
             actual_dpi = image.info.get("dpi")
             if actual_dpi is None and format_name == "tiff":
-                actual_dpi = (image.tag_v2.get(282), image.tag_v2.get(296))
+                # XResolution / YResolution, in inches or centimetres.
+                scale = {2: 1.0, 3: 2.54}.get(image.tag_v2.get(296))
+                if scale and all(key in image.tag_v2 for key in (282, 283)):
+                    actual_dpi = tuple(float(image.tag_v2[key]) * scale for key in (282, 283))
             if not actual_dpi or len(actual_dpi) < 2:
                 raise ToolError("位图缺少实际 DPI 元数据")
             decoded_dpi = [float(value) for value in actual_dpi[:2]]
@@ -3793,6 +4491,10 @@ def _verify_bundle_artifact(path, format_name, dpi, size_mm):
                 raise ToolError("位图实际 DPI 必须是有限正数")
             if dpi is not None and any(abs(value - float(dpi)) > 0.05 for value in decoded_dpi):
                 raise ToolError("位图实际 DPI %r 与请求 %r 不符" % (decoded_dpi, dpi))
+            expected_size = _pixel_size(*size_mm, dpi)
+            if image.size != expected_size:
+                raise ToolError("位图实际尺寸 %r 与画布和 DPI 要求的 %r 像素不符" %
+                                (image.size, expected_size))
             mime_type = {"png": "image/png", "jpeg": "image/jpeg",
                          "tiff": "image/tiff"}[actual_format]
             return {"decoded": True, "format": actual_format, "mime_type": mime_type,
@@ -3837,9 +4539,97 @@ def _verify_bundle_json_artifact(path, kind):
     return {"decoded": True, "format": kind, "mime_type": "application/json"}
 
 
-def tool_figure_export_bundle(a):
-    output_dir = Path(_bundle_directory(a.get("output_directory")))
+def _bundle_stamp(path):
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _recheck_bundle_files(result):
+    """Compare the final files with what was read or decoded earlier in the run."""
+    seen, stamps = {}, {}
+    # Sources are the files most likely to be saved concurrently. Check them
+    # after the potentially large output files, immediately before commit.
+    for entry in result["artifacts"] + result["sources"]:
+        is_source = "input_index" in entry
+        expected = entry.get("actual_sha256" if is_source else "sha256")
+        if not expected and is_source:
+            continue  # Missing sources already prevent ready_for_review.
+        path = Path(entry["path"])
+        role = "来源" if is_source else "产物"
+        if path not in seen:
+            try:
+                stamps[path] = _bundle_stamp(path)
+                seen[path] = _sha256_file(path)
+            except OSError as exc:
+                raise ToolError(f"交付前复核失败，{role}文件 {path.name} 无法读取，请核对后重新导出。") from exc
+        if seen[path] != expected:
+            raise ToolError(f"交付前复核失败，{role}文件 {path.name} 已变化，请核对后重新导出。")
+    return stamps
+
+
+def _confirm_bundle_json(path, record):
+    try:
+        if _sha256_file(path) != hashlib.sha256(_bundle_json_bytes(record)).hexdigest():
+            raise ToolError(f"交付复核失败，{path.name} 内容已变化，请重新导出。")
+    except OSError as exc:
+        raise ToolError(f"交付复核失败，{path.name} 无法读取，请重新导出。") from exc
+
+
+def _commit_bundle_marker(marker, record, manifest_path, manifest):
+    """Pin the manifest too, without listing it as its own artifact."""
+    expected = dict(path=str(manifest_path), sha256=hashlib.sha256(_bundle_json_bytes(manifest)).hexdigest())
+    stamps = _recheck_bundle_files(dict(sources=record["sources"],
+                                        artifacts=[*record["artifacts"], expected]))
+    _write_bundle_json(marker, record)
+    # Catch loss/replacement during the last atomic write. Do not hash large
+    # exports a second time on the successful path.
+    _confirm_bundle_json(marker, record)
+    try:
+        for path, stamp in stamps.items():
+            if _bundle_stamp(path) != stamp:
+                raise ToolError(f"交付复核失败，{path.name} 已变化，请重新导出。")
+    except OSError as exc:
+        raise ToolError(f"交付复核失败，{path.name} 无法读取，请重新导出。") from exc
+    return [item["name"] for item in record["artifacts"]] + [manifest_path.name, marker.name]
+
+
+def _surviving_artifacts(artifacts):
+    """Only list intact recovery files after a failed commit."""
+    valid = []
+    for entry in artifacts:
+        try:
+            if _sha256_file(Path(entry["path"])) == entry["sha256"]:
+                valid.append(entry)
+        except OSError:
+            continue
+    return valid
+
+
+def _declares_bundle_file(key, value):
+    # Caller-defined metadata is normally echoed. A requested output (including
+    # nested filenames) must never be promoted into the actual inventory.
+    name = re.sub(r"([a-z])([A-Z])", r"\1_\2", str(key)).lower().replace("-", "_")
+    if re.search(r"(?:^|_)(?:paths?|files?|file_?names?|scripts?|outputs?|deliverables?|dir|directory)$", name):
+        return True
+    if isinstance(value, str) and re.search(r"(?:[/\\][^/\\]+\.\w+|\.py)$", value, re.I):
+        return True
+    if isinstance(value, dict):
+        return any(_declares_bundle_file(k, v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_declares_bundle_file("", item) for item in value)
+    return False
+
+
+def tool_figure_export_bundle(a, *, preflight_pair=False, defer_ready=False):
     doc = _require_doc(a)
+    annotations = _check_pair_measurements(doc)
+    # A pair with no room for its legend must fail before creating any files.
+    # Render the final document here once. Never accept SVG from tool arguments.
+    svg = None
+    if preflight_pair:
+        from pair_data import render_pair_svg
+        svg = render_pair_svg(sys.modules[__name__], doc)
+    output_dir = Path(_bundle_directory(a.get("output_directory")))
     contract = a.get("output_contract", {})
     if not isinstance(contract, dict):
         raise ToolError("output_contract 必须是对象；所有原始字段会在公开字段范围内保留")
@@ -3848,6 +4638,13 @@ def tool_figure_export_bundle(a):
     requests = _bundle_export_requests(contract)
     sources, source_warnings = _bundle_sources(a.get("input_source"))
     result = _redact_secrets(contract)
+    declared = {k: v for k, v in result.items()
+                if k in ("ok", "output_contract", "exports", "previews", "artifacts")
+                or (k not in ("case_id", "uncertainty") and _declares_bundle_file(k, v))}
+    if declared:
+        for key in declared:
+            del result[key]
+        result["output_contract"] = declared
     native_uncertainty = result.get("uncertainty")
     if native_uncertainty is not None and not isinstance(native_uncertainty, (list, str, dict)):
         raise ToolError("output_contract.uncertainty 必须是列表、字符串、对象或 null")
@@ -3865,6 +4662,7 @@ def tool_figure_export_bundle(a):
     result.update({
         "case_id": _redact_secrets(a.get("case_id", result.get("case_id"))),
         "version": "1.0", "bundle_schema_version": "1.0",
+        **BUILD,
         "status": "partial", "source": sources, "sources": sources,
         "changes": [], "checks": [], "artifacts": [], "errors": [],
         "output_directory": str(output_dir),
@@ -3876,6 +4674,11 @@ def tool_figure_export_bundle(a):
         "limitations": ["不读取论文正文或执行来源中的代码；input_source 只核对文件存在性和 SHA-256，不默认复制原文。",
                         "可编辑 SVG 与导出解码检查不证明科学正确性或真实人类视觉复核。"],
     })
+    if annotations["status"] != "not_applicable":
+        result["checks"].append({"name": "pair_annotations", "status": annotations["status"],
+                                 "issues": annotations["issues"]})
+        for item in annotations["issues"]:
+            add_uncertainty(item["element_id"] + " " + item["message"])
     if not result["human_review"]:
         add_uncertainty("未提供真实人类科学/视觉复核记录；不得将自动检查视为验收。")
     for source_warning in source_warnings:
@@ -3886,20 +4689,64 @@ def tool_figure_export_bundle(a):
     lineage_path = _bundle_output_path(output_dir, "lineage.json")
     project_path = _bundle_output_path(output_dir, "figure.figureproj.json")
 
-    def persist():
-        _write_bundle_json(result_path, result)
-        _write_bundle_json(manifest_path, {key: value for key, value in result.items()
-                                         if key not in ("output_contract", "artifacts")} |
-                                         {"artifacts": result["artifacts"]})
+    def persist(*, final=False, repair=False):
+        # result.json is the commit marker. Never mark it ready before its
+        # manifest or while the paired recipe still has checks to perform.
+        snapshot = {**result, "status": "partial"} if defer_ready else result
+        manifest = {k: v for k, v in snapshot.items() if k != "output_contract"}
+        _write_bundle_json(manifest_path, manifest)
+        if final and not defer_ready:
+            return _commit_bundle_marker(result_path, snapshot, manifest_path, manifest)
+        _write_bundle_json(result_path, snapshot)
+        if repair:
+            _confirm_bundle_json(manifest_path, manifest)
+            _confirm_bundle_json(result_path, snapshot)
 
     for warning in source_warnings:
         result["checks"].append(warning | {"status": "partial"})
+    # Reject a missing source that would be created by this run too. Existing
+    # inputs (including hard links) already fail the empty-directory check.
+    outputs = {project_path, lineage_path, result_path, manifest_path}
+    outputs.update(_bundle_output_path(output_dir, req["filename"]) for req in requests
+                   if not req.get("request_error"))
+    for source in sources:
+        if isinstance(source.get("path"), str) and Path(source["path"]).expanduser().resolve() in outputs:
+            raise ToolError("输入来源与输出文件重叠，请为交付包使用独立目录。")
+    # Preflight before reserving files so a corrected request can reuse the empty directory.
+    errors = _validate_doc(doc)
+    if errors:
+        raise ToolError("文档结构校验失败：" + "；".join(errors))
+    if svg is None:
+        svg = _render_svg(doc)
+    size_mm, bounds = _export_page(svg, doc)
+    font_failure = None
+    try:
+        layout = _rendered_layout(svg, doc, bounds, fresh=True)
+    except FigureInputError as exc:
+        if exc.response["error_code"] != "FONT_GLYPH_MISSING":
+            raise
+        # Preserve the editable project and recovery manifest, but do not write
+        # any figure (even an SVG) that could not pass the font check.
+        font_failure = exc
+        layout = {"status": "needs_review", "issues": [str(exc)]}
+    else:
+        _require_layout(layout, a)
+    result["checks"].append(dict(name="rendered_layout", **layout,
+                                 svg_sha256=hashlib.sha256(svg.encode("utf-8")).hexdigest()))
+    if bounds:
+        result["checks"].append(bounds)
+    for message in layout["issues"]:
+        add_uncertainty(message)
+    # Two writers may have observed the same empty directory. Only one may
+    # reserve its initial partial result. Never remove another writer's files.
+    try:
+        with result_path.open("x", encoding="utf8") as marker:
+            marker.write('{"status":"partial"}\n')
+    except FileExistsError as exc:
+        raise ToolError("此目录已有交付任务，请另选空目录。") from exc
     persist()
     fatal = None
     try:
-        errors = _validate_doc(doc)
-        if errors:
-            raise ToolError("文档结构校验失败：" + "；".join(errors))
         _save_project_file(doc, str(project_path), {})
         result["artifacts"].append({"name": project_path.name, "role": "editable_project",
                                      "format": "figureproj.json", "path": str(project_path),
@@ -3918,14 +4765,19 @@ def tool_figure_export_bundle(a):
             "ops": record.get("ops") or [], "doc_sha256": record.get("doc_sha256"),
         } for record in doc.get("history") or [] if isinstance(record, dict)]
         result["checks"].append({"name": "editable_project_and_lineage", "status": "written_not_scientific_validation"})
-        svg = _render_svg(doc)
-        size_mm = _svg_physical_dimensions(svg)
+        if any(abs(actual - float(doc["canvas"][key])) > 0.001
+               for actual, key in zip(size_mm, ("width_mm", "height_mm"))):
+            raise ToolError("整图渲染尺寸与工程画布不符，请核对画布后重新导出。")
+        # Internal, local to this bundle. Never read cached data from a tool argument.
+        bundle_pdf = {} if sum(r["format"] != "svg" for r in requests) > 1 else None
         for request in requests:
             fmt = request["format"]
             dpi = request.get("dpi")
             try:
                 if request.get("request_error"):
                     raise ToolError(request["request_error"])
+                if font_failure is not None:
+                    raise font_failure.with_traceback(None)
                 if fmt not in ("svg", "png", "jpeg", "tiff", "pdf"):
                     raise ToolError("扩展名 .%s 不在真实 svg/png/jpeg/tiff/pdf 导出链内" % fmt)
                 if dpi is not None and (isinstance(dpi, bool) or not isinstance(dpi, (int, float))
@@ -3934,8 +4786,10 @@ def tool_figure_export_bundle(a):
                 if fmt == "svg" and dpi not in (None, ""):
                     raise ToolError("SVG 无位图 DPI；请删除 dpi 或请求位图格式")
                 out_path = _bundle_output_path(output_dir, request["filename"])
-                exported = tool_figure_export({"doc": doc, "format": fmt, "out_path": str(out_path),
-                                               **({"dpi": dpi} if dpi is not None else {})})
+                # Every artifact in this bundle must encode the same full-canvas render.
+                exported = _write_rendered_export(doc, svg, fmt, _export_dpi(doc, dpi),
+                                                  str(out_path), size_mm, annotations,
+                                                  bundle_pdf=bundle_pdf)
                 actual_path = Path(exported.get("path")).resolve()
                 if actual_path != out_path:
                     raise ToolError("导出器返回了与批准目标不同的路径，已拒绝列入交付包")
@@ -3959,7 +4813,11 @@ def tool_figure_export_bundle(a):
                 safe_error = re.sub(
                     r"(?i)(api[_-]?key|authorization|access[_-]?token|secret)[=: ]+\S+",
                     r"\1=[REDACTED]", str(exc))
-                result["errors"].append({"format": fmt, "error": safe_error})
+                failure = {"format": fmt, "error": safe_error}
+                if isinstance(exc, FigureInputError):
+                    for field in ("error_code", "field", "next_action", "retry_unchanged"):
+                        failure[field] = exc.response[field]
+                result["errors"].append(failure)
                 add_uncertainty("格式 %s 未完成：%s" % (fmt, safe_error))
             persist()
     except Exception as exc:
@@ -3973,14 +4831,42 @@ def tool_figure_export_bundle(a):
         "name": "canonical_render_and_export_decoder",
         "status": "failed" if fatal or result["errors"] else "decoded_not_human_review"})
     result["status"] = "partial" if fatal or result["errors"] or source_warnings \
-        or lineage_incomplete else "ready_for_review"
-    if DOCIO is None:
-        result["checks"].append({"name": "atomic_result_write", "status": "unavailable_direct_file_write"})
-    persist()
-    return {"ok": True, **result, "result_path": str(result_path), "manifest_path": str(manifest_path)}
+        or lineage_incomplete or a.get("layout_draft") or layout["status"] != "pass" else "ready_for_review"
+    try:
+        files = persist(final=True)
+    except ToolError as exc:
+        result["status"] = "partial"
+        result["artifacts"] = _surviving_artifacts(result["artifacts"])
+        result["errors"].append({"fatal": str(exc)})
+        result["checks"].append({"name": "delivery_files", "status": "failed"})
+        add_uncertainty(str(exc))
+        persist(repair=True)
+        files = None
+    response = {**result, "ok": True, "result_path": str(result_path), "manifest_path": str(manifest_path)}
+    if files and result["status"] == "ready_for_review":
+        response["delivery_files"] = files
+    return response
+
+
+def tool_figure_data_pair(a):
+    # Every pair includes a PDF. Overlap the Windows platform lookup with
+    # importing the recipe, without moving validation or PDFium off-thread.
+    probe = _start_pdf_platform_probe() if "pair_data" not in sys.modules else None
+    try:
+        from pair_data import build_pair
+    finally:
+        if probe is not None:
+            probe.join()
+    try:
+        return build_pair(sys.modules[__name__], a)
+    except FigureInputError as exc:
+        return exc.response
+    except (OSError, ValueError) as exc:
+        raise ToolError(str(exc)) from exc
 
 
 HANDLERS = {
+    "figure_data_pair": tool_figure_data_pair,
     "figure_xrd_analyze": tool_figure_xrd_analyze,
     "figure_battery_analyze": tool_figure_battery_analyze,
     "figure_ms_analyze": tool_figure_ms_analyze,
@@ -4060,23 +4946,45 @@ def _start_viewer_server(port):
     threading.Thread(target=worker, daemon=True).start()
 
 
-def _probe_viewer(port):
+def _probe_viewer(port, *, verify_build=False):
+    import urllib.request
     try:
         with urllib.request.urlopen("http://127.0.0.1:%d/api/health" % port, timeout=0.6) as resp:
-            return resp.status == 200
-    except Exception:
+            if not verify_build or resp.status != 200:
+                return resp.status == 200
+            try:
+                info = json.loads(resp.read(8192))
+            except (ValueError, TypeError):
+                info = None
+    except OSError:
         return False
+    if not isinstance(info, dict):
+        info = {}
+    if (info.get("viewer") is not True or info.get("ok") is not True
+            or info.get("version") != VERSION or not _matches_build(info)):
+        raise ToolError("工作台构建无法确认一致，未推送文档。插件 %s / %s / 协议 %s，"
+                        "运行中 %s / %s / 协议 %s。请先备份工程，再重启工作台或另选端口。" %
+                        (VERSION, BUILD["build_id"] or "未知", BUILD["build_protocol"],
+                         info.get("version") or "未知", info.get("build_id") or "未知",
+                         info.get("build_protocol") or "未知"))
+    return True
 
 
 def _push_doc_to_viewer(port, doc):
-    """把 doc 推给查看器；失败仅记录 stderr，不影响返回值。"""
+    """Also check the recipient at write time in case it changed after probing."""
+    import urllib.request
     try:
-        body = json.dumps({"doc": doc}, ensure_ascii=False).encode("utf-8")
+        body = json.dumps({"doc": doc, "expected_build": BUILD}, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request("http://127.0.0.1:%d/api/doc" % port, data=body,
                                      headers={"Content-Type": "application/json"}, method="POST")
-        urllib.request.urlopen(req, timeout=3)
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            if resp.status != 200:
+                raise ValueError("HTTP %s" % resp.status)
     except Exception as e:
-        _log("推送文档到查看器失败（不影响调用结果）：%s" % e)
+        raise FigureInputError(
+            "VIEWER_WRITE_UNCONFIRMED",
+            "未确认工作台是否保存了文档，请核对当前版本和工程后再决定是否重试。",
+            "doc", "verify_viewer") from e
 
 
 # ---------------------------------------------------------------------------
@@ -4092,7 +5000,8 @@ class JsonRpcError(Exception):
 
 def _write_line(obj):
     data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
-    sys.stdout.buffer.write(data + b"\n")
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.write(b"\n")
     sys.stdout.buffer.flush()
 
 
@@ -4112,7 +5021,11 @@ def _run_tool(name, arguments):
             payload = {"ok": True, "result": payload}
         payload.setdefault("ok", True)
         return payload
+    except FigureInputError as e:
+        return e.response
     except ToolError as e:
+        if isinstance(e.__cause__, FigureInputError):
+            return e.__cause__.response
         return {"ok": False, "error": str(e)}
     except BridgeCallError as e:
         return {"ok": False, "error": "桥调用失败：%s" % e}
@@ -4128,14 +5041,14 @@ def _handle_tools_call(params):
     name = params.get("name")
     if not isinstance(name, str) or not name:
         raise JsonRpcError(-32602, "tools/call 缺少工具名 name")
-    if tools_spec.get_tool(name) is None:
+    if name not in MCP_INPUTS:
         raise JsonRpcError(-32602, "未知工具：%s（可用工具见 tools/list）" % name)
     arguments = params.get("arguments")
     if arguments is None:
         arguments = {}
     if not isinstance(arguments, dict):
         raise JsonRpcError(-32602, "tools/call 的 arguments 必须是对象")
-    required = tools_spec.get_tool(name)["input_schema"].get("required") or []
+    required = MCP_INPUTS[name].get("required") or []
     missing = [k for k in required if k not in arguments]
     if missing:
         raise JsonRpcError(-32602, "工具 %s 缺少必填参数：%s" % (name, "、".join(missing)))
@@ -4150,7 +5063,7 @@ def _handle_tools_call(params):
                    format=arguments.get("format"), duration_ms=duration_ms,
                    error=None if ok else payload.get("error"))
     return {
-        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}],
+        "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, separators=(",", ":"))}],
         "isError": payload.get("ok") is False,
     }
 
@@ -4180,7 +5093,7 @@ def _handle(req):
                        client=(p.get("clientInfo") or {}).get("name")
                        if isinstance(p.get("clientInfo"), dict) else None)
         elif method == "tools/list":
-            result = {"tools": tools_spec.mcp_tools()}
+            result = {"tools": MCP_TOOLS}
         elif method == "tools/call":
             result = _handle_tools_call(params)
         elif method == "ping":
@@ -4211,50 +5124,60 @@ def _load_key_file(path):
         _log("读取 --key-file 失败：%s" % e)
 
 
-def main(argv=None):
+def _startup_options(argv):
+    if not argv:
+        return False, _VIEWER_PORT_DEFAULT, None
+    # The headless host supplies just a decimal port. Avoid argparse and
+    # its compression dependencies for this exact invocation only.
+    if (len(argv) == 2 and argv[0] == "--port" and re.fullmatch(r"[0-9]{1,5}", argv[1])):
+        return False, int(argv[1]), None
+    import argparse
     parser = argparse.ArgumentParser(description="科研绘图 MCP 插件（v3）— stdio JSON-RPC 2.0")
     parser.add_argument("--viewer", action="store_true", help="同进程启动人工复核查看器 HTTP 服务")
     parser.add_argument("--port", type=int, default=_VIEWER_PORT_DEFAULT, help="查看器端口（默认 8770）")
     parser.add_argument("--key-file", dest="key_file", default=None,
                         help="DeepSeek API key 文件路径（优先于环境变量 DEEPSEEK_API_KEY）")
     args = parser.parse_args(argv)
+    return args.viewer, args.port, args.key_file
+
+
+def main(argv=None):
+    viewer, port, key_file = _startup_options(sys.argv[1:] if argv is None else list(argv))
 
     try:
         sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
 
-    _VIEWER_PORT["value"] = args.port
-    if args.key_file:
-        _load_key_file(args.key_file)
+    _VIEWER_PORT["value"] = port
+    if key_file:
+        _load_key_file(key_file)
 
     applog.cleanup()
-    applog.log("server.start", proc="server", port=args.port, viewer=args.viewer)
+    applog.log("server.start", proc="server", port=port, viewer=viewer)
 
-    if DOCIO is None:
-        _log("提示：py/docio.py 尚未就绪，工程文件读写将使用内置兜底实现")
-    if FIGRASTER is None:
-        _log("提示：py/figraster.py 尚未就绪，位图/PDF 导出将返回中文错误")
-
-    if args.viewer:
-        _start_viewer_server(args.port)
-        _log("查看器已随服务启动：http://127.0.0.1:%d/" % args.port)
+    if viewer:
+        _start_viewer_server(port)
+        _log("查看器已随服务启动：http://127.0.0.1:%d/" % port)
 
     _log("MCP stdio 服务就绪（protocolVersion=%s，工具 %d 个）"
-         % (PROTOCOL_VERSION_DEFAULT, len(tools_spec.TOOLS)))
+         % (PROTOCOL_VERSION_DEFAULT, len(MCP_TOOLS)))
 
     for raw in sys.stdin.buffer:
-        line = raw.strip()
-        if not line:
+        if raw.isspace():
             continue
         try:
-            req = json.loads(line.decode("utf-8"))
+            req = json.loads(raw.decode("utf-8"))
         except Exception as e:
             _write_line(_error(None, -32700, "请求不是合法 JSON：%s" % e))
             continue
+        # Avoid holding two full projects across the next iteration.
+        del raw
         resp = _handle(req)
+        del req
         if resp is not None:
             _write_line(resp)
+        del resp
     _log("stdin 已关闭，服务退出")
 
 

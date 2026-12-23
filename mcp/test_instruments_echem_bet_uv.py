@@ -37,7 +37,14 @@ class AutolabNovaTests(unittest.TestCase):
     def test_cv_semicolon_decimal_comma(self):
         top, ds = load("autolab_nova_ascii_julschleinitz_cv.txt")
         self.assertEqual((top["format_id"], top["supported"]), ("autolab_nova_ascii", True))
-        self.assertEqual(ds["technique"], "cv")
+        # The public fixture provenance says CV, but the file itself declares only
+        # the channel names, scan index and measured values, not a technique title.
+        self.assertEqual((top["technique"], ds["technique"]), ("voltammetry", "voltammetry"))
+        self.assertEqual(ds["acquisition"]["technique_basis"], "potential_current_columns")
+        self.assertTrue(ds["acquisition"]["potential_reversal"])
+        self.assertIn("无法仅凭往返判断 CV", ds["warnings"][-1])
+        self.assertEqual(instruments.summarize(ds)["line_order"], "input")
+        self.assertEqual(instruments.to_table(ds)["source_info"]["line_order"], "input")
         block = ds["blocks"][0]
         self.assertEqual(len(block["rows"]), 102)
         xcol, x = column(block, "x")

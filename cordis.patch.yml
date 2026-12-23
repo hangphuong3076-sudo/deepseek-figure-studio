@@ -11,8 +11,12 @@
         python: ''
         # 可视化工作台端口（figure_open_viewer / start-viewer 使用）
         viewerPort: 8770
-        # 插件加载时是否随之一同启动可视化双栏工作台（默认 true）
-        startViewer: true
+        # 无头与非交互环境默认静默。需要随插件打开窗口时启用下行。
+        # startViewer: true
+        # DSH 默认用会话引用传递大文档。旧客户端需要原始全文时改为 false。
+        # compactReplies: false
+        # 工具范围默认 all。仅需常规图表可选 charts，双图出图和复核可选 pairs。
+        # toolProfile: pairs
         # 窗口 AI 面板复用 DSH DeepSeek 的本机 llm 桥端口（默认 8771）
         llmBridgePort: 8771
         # 留空就复用 DSH 当前选中的模型；两者须同时填写才能覆盖

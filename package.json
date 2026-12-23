@@ -1,14 +1,28 @@
 {
   "name": "dsh-figure-studio",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "科研绘图工作台（DeepSeek Harness 插件 bundle）：AI 建图/改图/审阅 + 左画布右对话可视化工作台 + 期刊规范 + 可追溯历史 + PNG/JPG/TIFF/PDF/SVG 导出。",
   "license": "MIT",
   "type": "module",
   "main": "index.js",
+  "exports": {".": "./index.js", "./client": "./client.js", "./package.json": "./package.json"},
+  "scripts": {
+    "demo": "node scripts/launch-python.mjs scripts/pair_samples.py",
+    "figure": "node scripts/launch-python.mjs scripts/render_pair.py",
+    "blind": "node scripts/launch-python.mjs scripts/blind_review.py",
+    "bench": "node scripts/launch-python.mjs scripts/compare_figures.py",
+    "test:pack": "node scripts/launch-python.mjs scripts/check_pack.py"
+  },
   "files": [
     "index.js",
+    "host-log.js",
     "llm-bridge.js",
     "client.js",
+    "plugin.json",
+    "INSTALL.md",
+    "docs/local-comparison.md",
+    "docs/figure-tools.md",
+    "docs/blind-review.md",
     "cordis.patch.yml",
     "mcp",
     "presets",
@@ -22,7 +36,13 @@
     "uv.lock",
     "install.bat",
     "start-viewer.bat",
-    "start-native-viewer.bat"
+    "start-native-viewer.bat",
+    "!**/__pycache__/**",
+    "!**/*.pyc",
+    "!**/*.pyo",
+    "!**/.pytest_cache/**",
+    "!mcp/projects/**",
+    "!**/*.log"
   ],
   "engines": {
     "dsh": ">=0.2.0-rc.2"
@@ -38,7 +58,7 @@
     },
     "client": {
       "platform": "web",
-      "inject": ["@deepseek-ai/dsh-client-ui-settings"]
+      "inject": ["@deepseek-ai/dsh-client-ui-plugin-manager"]
     }
   }
 }

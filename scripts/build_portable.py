@@ -56,7 +56,7 @@ def app_files():
         parts = rel.parts
         if not (ROOT / rel).is_file():
             continue
-        if parts[0] in (".git", ".archify", ".venv", ".tools", "dist", "runtime",
+        if parts[0] in ("AGENTS.md", ".gitignore", ".gitattributes", ".git", ".archify", ".venv", ".tools", "dist", "runtime",
                         "tests", "示例数据"):
             continue
         if name == "docs/changes-2026-11-12-to-v1.2.0.md":
@@ -150,10 +150,10 @@ def build():
         download(f"https://nodejs.org/dist/v{NODE_VERSION}/{NODE_ARCHIVE}", node_zip)
         verify_node_archive(node_zip)
         with zipfile.ZipFile(node_zip) as archive:
-            node_member = next(name for name in archive.namelist()
-                               if name.endswith("/node.exe") and name.count("/") == 1)
-            with archive.open(node_member) as source, (node_dir / "node.exe").open("wb") as target:
-                shutil.copyfileobj(source, target)
+            for member, target_name in (("node.exe", "node.exe"), ("LICENSE", "LICENSE.txt")):
+                path = f"node-v{NODE_VERSION}-win-x64/{member}"
+                with archive.open(path) as source, (node_dir / target_name).open("wb") as target:
+                    shutil.copyfileobj(source, target)
 
         zip_path = OUT / f"{name}.zip"
         with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED,

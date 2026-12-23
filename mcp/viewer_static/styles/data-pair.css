@@ -1,0 +1,136 @@
+/* Keep paired-data controls independent of the general import wizard. */
+#topbar #btn-pair-original[hidden], .pair-modal [hidden] { display: none; }
+#topbar #btn-pair-original { color: var(--accent-strong-text); background: var(--accent-soft); }
+
+.pair-start {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 14px;
+  background: #fff;
+  border: 1px solid #bed3ee;
+  border-radius: 8px;
+  color: var(--accent-strong-text);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.pair-start:hover { background: #f7fbff; border-color: var(--accent); }
+.pair-start span:nth-child(2) { color: var(--text-muted-dark); font-size: 12px; }
+.pair-start span:last-child { margin-left: auto; font-size: 16px; }
+
+.ui-modal.pair-modal { width: min(990px, 100%); max-width: 100%; }
+.pair-grid {
+  display: grid;
+  grid-template-columns: minmax(240px, 31%) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  line-height: 1.5;
+}
+.pair-controls, .pair-field { display: grid; gap: 12px; min-width: 0; }
+.pair-field { gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.pair-field strong { font-weight: 600; }
+.pair-field small { font-size: 12px; color: var(--text-muted-dark); }
+.pair-field input, .pair-field select, .pair-field input::file-selector-button {
+  font: inherit;
+  color: var(--text-on-dark);
+  background: white;
+  border: 1px solid var(--border-dark);
+  border-radius: 5px;
+  padding: 6px 8px;
+  min-width: 0;
+  width: 100%;
+}
+.pair-field input[type=file] { padding: 3px 5px; overflow: hidden; text-overflow: ellipsis; }
+.pair-field input::file-selector-button {
+  width: auto;
+  border: 0;
+  background: var(--bg-chrome);
+  color: var(--accent-strong-text);
+  cursor: pointer;
+  padding: 4px 7px;
+  margin-right: 6px;
+}
+.pair-field :disabled { background: var(--bg-panel); color: var(--text-muted-dark); }
+.pair-axis summary { color: var(--accent-strong-text); cursor: pointer; }
+.pair-axis .pair-field { margin-top: 10px; }
+.pair-preview {
+  background: var(--bg-panel);
+  border-radius: 8px;
+  border: 1px solid var(--border-light);
+  align-self: stretch;
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.pair-message { color: var(--text-muted-dark); white-space: pre-line; }
+.pair-message.pair-error { color: #a32d21; }
+.pair-outline { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.pair-outline > div { padding: 16px; background: white; border: 1px solid var(--border-light); border-radius: 6px; }
+.pair-outline strong { color: var(--accent-strong-text); }
+.pair-outline p { margin-bottom: 0; }
+.pair-result p, .pair-samples { color: var(--text-muted-dark); }
+.pair-samples { margin: 8px 0; }
+.pair-caption { margin-top: 8px; }
+.pair-caption summary { color: var(--accent-strong-text); cursor: pointer; }
+.pair-caption div { white-space: pre-line; margin-top: 6px; }
+.pair-result img { display: block; background: white; width: 100%; max-height: 37vh; object-fit: contain; margin: 10px 0; }
+.pair-metrics { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pair-metrics :is(th, td) { border-bottom: 1px solid var(--border-light); padding: 3px 7px; text-align: right; }
+.pair-metrics th:first-child { text-align: left; }
+.pair-metrics tbody th { font-weight: 400; }
+.pair-updated { font-weight: 600; color: var(--accent-strong-text); background: var(--accent-soft); }
+.pair-preserved { color: #1e6a53; margin: 10px 0 0; }
+.pair-warnings { margin: 10px 0 0; padding: 7px 10px 7px 25px; color: #724711; background: #fff4dd; border-radius: 4px; }
+
+#btn-pair-annotations {
+  flex: none;
+  padding: 1px 8px;
+  font: inherit;
+  color: var(--accent-strong-text);
+  border: 1px solid #bed3ee;
+  border-radius: 4px;
+  background: white;
+  cursor: pointer;
+}
+#btn-pair-annotations:hover { border-color: var(--accent); }
+[data-export-dialog] [data-pair-check] {
+  margin-left: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  color: var(--accent-strong-text);
+  background: white;
+  font: inherit;
+  cursor: pointer;
+}
+[data-export-dialog] [data-pair-check]:hover { background: var(--accent-soft); }
+.ui-modal.pair-review { width: min(560px, 100%); line-height: 1.5; overflow-wrap: anywhere; }
+.pair-issue { margin-top: 12px; padding: 12px; border: 1px solid var(--border-light); border-radius: 8px; }
+.pair-issue-title { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.pair-issue-title:has(input) { cursor: pointer; }
+.pair-issue-title input { margin: 0 4px 0 0; accent-color: var(--accent); }
+.pair-issue-title span { flex: none; margin-left: auto; padding: 2px 7px; font-size: 12px; border-radius: 4px; }
+.pair-blocking { color: #942a21; background: #ffebe9; }
+.pair-review-needed { color: #724711; background: #fff4dd; }
+.pair-values {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-panel);
+}
+.pair-values span:nth-child(odd), .pair-issue small { color: var(--text-muted-dark); }
+.pair-values strong { color: var(--accent-strong-text); }
+.pair-review .ui-modal-footer { flex-wrap: wrap; }
+@media (max-width: 730px) {
+  .pair-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .pair-modal .ui-modal-footer { flex-wrap: wrap; }
+  .pair-modal .ui-modal-footer .ui-btn { padding: 5px 8px; }
+}

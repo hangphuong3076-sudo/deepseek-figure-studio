@@ -8,7 +8,7 @@
  *   Store.save({label}) -> Promise<project>        manual save (checkpoint)
  *   Store.saveAs({label}) -> Promise<project>      save under a new doc id
  *       (switches the editor to the copy, like "save as")
- *   Store.open([id]) -> Promise<doc>               no id -> pick from a dialog
+ *   Store.open([id]) -> Promise<doc|null>          no id -> pick from a dialog
  *   Store.newProject() -> Promise<doc|null>        confirm-protected new doc
  *   Store.autosave() -> Promise<project|null>      "自动快照" snapshot; marks
  *       App._markAutosaved() on success
@@ -25,6 +25,7 @@
   var adapter = null;       // the registered FigStore adapter
   var openPromise = null;   // adapter.open() 的在途 Promise；open 完成前 mode 仍为 null
   var listEl = null;        // recent-projects list container
+  var refreshTask = null;   // pending UI work only, never a summary cache
 
   function errText(err) {
     return err && err.message ? err.message : String(err);
@@ -166,13 +167,14 @@
         var openTabs = (Tabs.state && Tabs.state.tabs) || [];
         for (var ti = 0; ti < openTabs.length; ti++) {
           if (openTabs[ti].id === id) {
+            if (global.App.doc && global.App.doc.id === id) return global.App.doc;
             var sw = await Tabs.switchTab(id);
             if (sw) {
               global.App.status("已切换到画布标签页");
               Store.refreshList();
               return global.App.doc;
             }
-            break; // 切换失败（409/网络）：不再重复尝试，走新标签路径
+            return null; // Never fall back to a stale project copy after a failed switch.
           }
         }
       }
@@ -190,6 +192,7 @@
           Store.refreshList();
           return global.App.doc;
         }
+        return null; // Keep the active draft when the tab could not be created.
       }
       return Store.loadIntoEditor(project);
     },
@@ -471,69 +474,89 @@
       return panelEl;
     },
 
-    refreshList: async function () {
-      if (!listEl) return;
+    refreshList: function () {
+      if (!listEl) return Promise.resolve();
       if (!adapter) {
         listEl.textContent = "存储未初始化";
-        return;
+        return Promise.resolve();
       }
-      try {
-        await ready(); // 等 adapter.open() 落定；失败走「本机存储不可用」
-      } catch (err) {
-        listEl.textContent = "本机存储不可用：" + errText(err) +
-          "。仍可用「导出工程文件」保存到磁盘。";
-        return;
+      // Mount and attach can both request a list before storage is ready.
+      // Once a read starts, another tab may write. Never join that old read.
+      if (refreshTask && refreshTask.adapter === adapter && !refreshTask.started) {
+        return refreshTask.promise;
       }
-      var summaries;
-      try {
-        summaries = await Store.list();
-      } catch (err) {
-        listEl.textContent = "读取工程列表失败：" + errText(err);
-        return;
-      }
-      listEl.innerHTML = "";
-      if (!summaries.length) {
-        listEl.appendChild(global.Ui.h("div", { class: "ui-project-empty", text: "暂无已保存的工程" }));
-        return;
-      }
-      summaries.forEach(function (s) {
-        var row = global.Ui.h("div", { class: "ui-project-row" }, [
-          global.Ui.h("div", { class: "ui-project-info" }, [
-            global.Ui.h("div", { class: "ui-project-title", text: s.title || s.id }),
-            global.Ui.h("div", {
-              class: "ui-project-meta",
-              text: "更新于 " + fmtTime(s.updated) + " · " + s.history_length + " 条历史"
-            })
-          ]),
-          global.Ui.h("div", { class: "ui-project-actions" }, [
-            global.Ui.button({
-              label: "打开",
-              onClick: function () {
-                Store.open(s.id).catch(function (err) {
-                  toast(errText(err), { type: "error" });
-                });
-              }
-            }),
-            global.Ui.button({
-              label: "删除",
-              variant: "danger",
-              onClick: async function () {
-                var ok = await global.Ui.confirm("确定删除工程 \"" + (s.title || s.id) + "\"？此操作不可撤销。");
-                if (!ok) return;
-                try {
-                  await Store.deleteProject(s.id);
-                  toast("已删除：" + (s.title || s.id), { type: "success" });
-                } catch (err) {
-                  toast(errText(err), { type: "error" });
-                }
-              }
-            })
-          ])
-        ]);
-        listEl.appendChild(row);
+      var task = { adapter: adapter, started: false };
+      refreshTask = task;
+      task.promise = renderList(task).finally(function () {
+        if (refreshTask === task) refreshTask = null;
       });
+      return task.promise;
     }
   };
+
+  async function renderList(task) {
+    function current() { return refreshTask === task && task.adapter === adapter; }
+    try {
+      await ready(); // 等 adapter.open() 落定；失败走「本机存储不可用」
+    } catch (err) {
+      if (!current()) return;
+      listEl.textContent = "本机存储不可用：" + errText(err) +
+        "。仍可用「导出工程文件」保存到磁盘。";
+      return;
+    }
+    if (!current()) return;
+    task.started = true;
+    var summaries;
+    try {
+      summaries = await Store.list();
+    } catch (err) {
+      if (!current()) return;
+      listEl.textContent = "读取工程列表失败：" + errText(err);
+      return;
+    }
+    if (!current()) return;
+    listEl.innerHTML = "";
+    if (!summaries.length) {
+      listEl.appendChild(global.Ui.h("div", { class: "ui-project-empty", text: "暂无已保存的工程" }));
+      return;
+    }
+    summaries.forEach(function (s) {
+      var row = global.Ui.h("div", { class: "ui-project-row" }, [
+        global.Ui.h("div", { class: "ui-project-info" }, [
+          global.Ui.h("div", { class: "ui-project-title", text: s.title || s.id }),
+          global.Ui.h("div", {
+            class: "ui-project-meta",
+            text: "更新于 " + fmtTime(s.updated) + " · " + s.history_length + " 条历史"
+          })
+        ]),
+        global.Ui.h("div", { class: "ui-project-actions" }, [
+          global.Ui.button({
+            label: "打开",
+            onClick: function () {
+              Store.open(s.id).catch(function (err) {
+                toast(errText(err), { type: "error" });
+              });
+            }
+          }),
+          global.Ui.button({
+            label: "删除",
+            variant: "danger",
+            onClick: async function () {
+              var ok = await global.Ui.confirm("确定删除工程 \"" + (s.title || s.id) + "\"？此操作不可撤销。");
+              if (!ok) return;
+              try {
+                await Store.deleteProject(s.id);
+                toast("已删除：" + (s.title || s.id), { type: "success" });
+              } catch (err) {
+                toast(errText(err), { type: "error" });
+              }
+            }
+          })
+        ])
+      ]);
+      listEl.appendChild(row);
+    });
+  }
 
   global.Store = Store;
 })(typeof globalThis !== "undefined" ? globalThis : this);

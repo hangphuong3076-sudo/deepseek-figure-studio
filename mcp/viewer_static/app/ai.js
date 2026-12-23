@@ -1465,7 +1465,8 @@
   // ------------------------------------------------------------------
   // conversation（自然语言问答与编辑预览共用记录，但请求路径严格分开）
   // ------------------------------------------------------------------
-  var CHAT_HISTORY_MESSAGES = 10;
+  var CHAT_HISTORY_TURNS = 5;
+  var CHAT_HISTORY_BYTES = 12 * 1024;
   var MAX_MESSAGES = 60;
 
   function appendMessage(message) {
@@ -1504,6 +1505,8 @@
       var children = [
         h("div", { style: "font-size:10px;color:#64748b;margin-bottom:3px;display:flex;align-items:center;gap:6px;", }, [
           h("span", { text: label + (m.kind === "edit" ? " · 编辑预览" : "") }),
+          m.historyOmitted && mi === state.messages.length - 1 && !isError
+            ? h("span", { text: "本次已省略较早对话", title: "仅随请求发送最近的完整问答，本地记录仍可查看。" }) : null,
           (!isUser && m.status === "done" && typeof m.text === "string" && m.text)
             ? h("button", {
                 type: "button", text: "复制", "data-action": "copy-message",
@@ -1686,12 +1689,36 @@
   }
 
   function chatHistory() {
-    return state.messages.filter(function (m) {
+    var history = state.messages.filter(function (m) {
       return m.kind === "chat" && m.status === "done" &&
         ((m.role === "user" && m.text.trim()) || (m.role === "assistant" && m.text.trim()));
-    }).slice(-CHAT_HISTORY_MESSAGES).map(function (m) {
+    }).map(function (m) {
       return { role: m.role, content: m.modelContent || m.text };
     });
+    // Budget only complete prior turns. A failed request may leave a trailing
+    // user message; retries append the current instruction separately, once.
+    var messages = [], omitted = false, used = 2; // outer JSON array brackets
+    var encoder = typeof TextEncoder === "function" ? new TextEncoder() : null;
+    for (var i = history.length - 1; i > 0; i--) {
+      if (history[i].role !== "assistant" || history[i - 1].role !== "user") continue;
+      var user = history[i - 1], answer = history[i];
+      if (messages.length >= CHAT_HISTORY_TURNS * 2 ||
+          user.content.length + answer.content.length > CHAT_HISTORY_BYTES) {
+        omitted = true;
+        break;
+      }
+      var json = JSON.stringify([user, answer]);
+      var size = encoder ? encoder.encode(json).length
+        : encodeURIComponent(json).replace(/%[\dA-F]{2}/g, "x").length;
+      used += size - 2 + (messages.length ? 1 : 0); // unwrap this pair and count its separator
+      if (used > CHAT_HISTORY_BYTES) {
+        omitted = true;
+        break;
+      }
+      messages.unshift(user, answer);
+      i--;
+    }
+    return { messages: messages, omitted: omitted };
   }
 
   function routedChatText(text) {
@@ -1708,14 +1735,15 @@
     state.lastChatText = text;
     state.lastChatError = null;
     var routed = routedChatText(text);
+    var history = chatHistory();
     if (!isRetry) {
       appendMessage({ role: "user", kind: "chat", status: "done",
         text: text, modelContent: routed });
       if (els.input) els.input.value = "";
     }
-    var history = chatHistory();
     var active = {
       role: "assistant", kind: "chat", status: "waiting",
+      historyOmitted: history.omitted,
       text: "正在等待模型回复…（尚未生成评价，也未修改文档）"
     };
     state.activeChatMessage = active;
@@ -1738,7 +1766,9 @@
         "此问答与整图科学问题/多面板证据作用的论证工作不同，也不是逐条修复的 AI 审阅；不要宣称通过论文审美、投稿或科学正确性验收。",
         "当前结构化上下文：" + JSON.stringify(buildChatContext())
       ].join("\n");
-      var messages = [{ role: "system", content: system }].concat(history);
+      if (history.omitted) system += "\n部分早期对话已省略。若本次问题缺少必要的上下文，请向用户核实。";
+      var messages = [{ role: "system", content: system }].concat(history.messages,
+        [{ role: "user", content: routed }]);
       setProgressPhase(configKind() === "off" ? "offline" : "model_pending",
         configKind() === "off" ? "当前没有可用模型，不能生成 AI 评价" : "正在等待 AI 回复",
         { rid: rid });
@@ -2214,6 +2244,7 @@
     }
     var active = {
       role: "assistant", kind: "chat", status: "waiting",
+      historyOmitted: history.omitted,
       text: "正在等待 AI 回复…（图还没有任何改动）"
     };
     state.activeChatMessage = active;
@@ -2296,7 +2327,7 @@
       return g.FigAI.requestAssist({
         doc: doc, instruction: routed,
         anchors: (doc && doc.anchors) || [],
-        selection: selection, history: history,
+        selection: selection, history: history.messages, historyOmitted: history.omitted,
         chartPart: (g.App.ui && g.App.ui.chartPart) || null,
         checks: cp.checks, journalProfile: cp.journalProfile
       });

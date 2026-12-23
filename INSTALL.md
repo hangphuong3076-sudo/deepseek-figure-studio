@@ -4,22 +4,22 @@
 同时保留**完全自包含**的可视化工作台与 MCP 后端。两条安装路线任选其一：
 
 > **依赖的单一事实来源（2026-11-12 起）**：`pyproject.toml` + `uv.lock`。Python 依赖 =
-> svg2pdf-py/pypdfium2/Pillow/openpyxl/xlrd（desktop 可选组=pywebview）。安装方式二选一：
+> svg2pdf-py/pypdfium2/Pillow/openpyxl/xlrd/scipy/vamas/renishawWiRE（desktop 可选组=pywebview）。安装方式二选一：
 > - 有 uv：`uv sync --locked --extra desktop`（在插件根目录执行；创建 `.venv` 后启动器自动使用它。
 >   锁文件过期时该命令失败，适合固定安装验证；`--frozen` 不检查过期，不能替代一致性检查）
 > - 无 uv：先 `python -m venv .venv` 创建虚拟环境，再执行
->   `.venv\Scripts\python -m pip install "svg2pdf-py>=1.1,<2" "pypdfium2>=5.15,<6" "Pillow>=10,<12" "openpyxl>=3.1,<4" "xlrd>=2,<3"`
+>   `.venv\Scripts\python -m pip install "svg2pdf-py>=1.1,<2" "pypdfium2>=5.15,<6" "Pillow>=10,<12" "openpyxl>=3.1,<4" "xlrd>=2,<3" "scipy>=1.11,<2" "vamas>=0.2,<0.3" "renishawwire==0.1.16"`
 >   （注意：这是按版本范围的普通安装，不是锁定安装；pywebview 桌面可选组另装）。
->   此后 `start-viewer.bat` / `start-native-viewer.bat` 与 `index.js` 会按
->   「`FIGURE_PYTHON` 环境变量 → 项目 `.venv` → PATH 上的 python」顺序自动选解释器；
->   也可用 `FIGURE_PYTHON` 显式指定任意解释器。`plugin.json` 的 `mcpServers.figure.command`
+>   此后 `start-viewer.bat` / `start-native-viewer.bat` 会按
+>   「`FIGURE_PYTHON` 环境变量 → 项目 `.venv` → 便携解释器 → PATH 上的 python」顺序自动选解释器。
+>   DSH 入口优先采用配置 `python`，在 PATH 上先找 `python3`，再找 `python`。`plugin.json` 的 `mcpServers.figure.command`
 >   仍是裸 `python`——走 MCP 注册路线的用户应把它改成 `.venv` 解释器的路径。
 > Node 22 系列由系统安装（Python 锁文件不管理 Node），`scripts/doctor.py` 会单独检查。
 > **本地诊断**：`python scripts/doctor.py`（人读）或 `--json`（机器可读）；解释器/Node/依赖/桥/预设/窗口容器/数据目录/模型凭据状态逐项给出具体下一步，不调用模型、不输出密钥。
 > **用户数据目录（R08）**：工程与配置存于 `%LOCALAPPDATA%\DeepSeekFigureStudio`（Windows）/ `~/.local/share/DeepSeekFigureStudio`（其他），可用环境变量 `FIGURE_DATA_DIR` 显式指定；旧 `mcp/projects` 原样保留，首次启动日志与 `GET /api/data-dirs` 提示待迁移清单，经 UI「工程」面板或 `POST /api/projects/migrate`（`{"overwrite":false}`，loopback 限定）显式复制迁移——冲突不覆盖、覆盖前自动备份、原文件始终保留。
 
 
-- **路线 A（推荐，官方）**：作为 DSH bundle 用 `dsh plugin add` 安装 —— 26 个
+- **路线 A（推荐，官方）**：作为 DSH bundle 用 `dsh plugin add` 安装 —— 36 个
   `figure_*` 工具直接注册进 DSH 的 tool registry，agent 原生可调用；可视化双栏工作台
   通过 `figure_open_viewer` 工具（或 `start-native-viewer.bat`）打开。
 - **路线 B（通用）**：不装 DSH bundle，把 `mcp/server.py` 作为普通 MCP 服务器注册进
@@ -35,8 +35,8 @@
 deepseek-figure-bundle/
 ├── package.json          # dsh.bundle.patch + dsh.client + engines.dsh + peerDeps
 ├── cordis.patch.yml      # 插入 figure-studio 插件行（含 viewerPort 等配置）
-├── index.js              # Host 插件：注册 26 个 figure_* 工具 → 转发到 Python 后端
-├── client.js             # Client 浏览器半（脚手架：设置卡 + 插件页 section）
+├── index.js              # Host 插件：注册 36 个 figure_* 工具 → 转发到 Python 后端
+├── client.js             # DSH Web 插件详情页的科研绘图面板
 └── mcp/ tools.json …     # 后端：server.py（stdio JSON-RPC）+ viewer + 内核 + 预设
 ```
 
@@ -63,14 +63,21 @@ dsh --profile demo                       # 启动后，对 agent 说：
 #   "用 figure_journals 列出期刊预设，再用 figure_create 建一张空图"
 ```
 
-Host 插件启动时会打印 `[dsh-figure-studio] 已注册 26 个 figure_* 工具`。
+默认配置下，Host 插件启动时会打印 `[dsh-figure-studio] 已注册 36 个 figure_* 工具`。
+在 DSH Web 的插件管理页打开 `dsh-figure-studio`，确认详情里出现「科研绘图」。
+切换「打开工作台」「HER 与拉曼光谱」「动力学与 DSF」可预览不同的会话指令。
+点击「复制指令」后自行粘贴至会话。浏览器禁用剪贴板时，可直接选中指令手动复制。
+查看面板与复制均不会发送消息、读取原表或启动后端。没有 Web 插件管理页的环境仍可用
+`figure_open_viewer` 打开工作台。
+
 **本机直装 / 修改 bundle 后请完全退出并重启 DSH，再关闭旧工作台窗口重开**，使 Host 的
 模型桥和工作台前端都加载新版本；已运行的 Host 进程不会因文件变化自动更换模型适配代码。
 
 > **AI 零 key（工具 + 窗口都复用 DSH DeepSeek）**：作为 DSH bundle 使用时，两条 AI 路径都
 > 不再需要给插件单独配 key：
-> - `figure_review` 工具复用 DSH 的 `ctx.llm.prepareCall()` / `stream()` 流式接口，
->   失败则回退到插件自持 key（`DEEPSEEK_API_KEY`）或离线规则；
+> - `figure_review` 在 DSH 中只通过 `ctx.llm.prepareCall()` / `stream()` 审阅文本，不发送附图。
+>   流中断、回答截断或解析失败时只返回离线规则结果（`via=offline`），
+>   可查 `review_failure.stage`。不会读取插件的直连密钥或自动改用其他模型。
 > - **工作台窗口右栏 AI 面板同样零 key**：Host 插件加载时在本机起一个 `llm 桥`（默认端口
 >   `llmBridgePort: 8771`），通过环境变量 `FIGURE_LLM_BRIDGE` 注入给工作台后端 `viewer.py`；
 >   窗口把 AI 请求转发给桥，并以一次真实请求验证连接，成功后 badge 才显示绿色的
@@ -85,10 +92,11 @@ Host 插件启动时会打印 `[dsh-figure-studio] 已注册 26 个 figure_* 工
 > `image_url` 结构、图片签名及失败边界，未发真实模型请求，不构成视觉 proof 或账号能力证明。
 > 连接测试与 badge 只反映当次路径状态，不扩大为视觉能力证明。
 
-### 3. 打开可视化双栏工作台（插件加载即自动起，原生窗口）
+### 3. 打开可视化双栏工作台
 
-`startViewer` 默认 `true`：**`dsh --profile demo` 一启动，可视化双栏工作台就随插件一起
-以「原生窗口」弹出**（左编辑 SVG 画布 + 右 AI 对话面板，不再需要自己开浏览器访问 localhost）。
+交互式桌面终端默认启动工作台。无 TTY、CI、Linux 无显示服务或设置 FIGURE_HEADLESS=1 时默认静默。可在 cordis.patch.yml 显式设置 startViewer 为 true 或 false 覆盖默认值。Python 选择顺序为配置 python、环境变量 FIGURE_PYTHON、插件虚拟环境、便携解释器、python3、python。请用已安装 pyproject.toml 依赖的解释器。
+本地对比需要额外安装 Matplotlib 和 NumPy，见[本地对比指南](docs/local-comparison.md)。
+
 拖动两栏中间的分隔手柄即可调整宽度，宽度会保存在本机；「导入 SVG」默认将图形、文字、
 路径和分组转换为可分别选中/编辑的元素，也可选择整张静态置入。
 「导入数据」支持 .xlsx/.xlsm/.xls（不支持 .xlsb）：先选择工作表和 1 起始表头行，刷新查看实际列统计、
@@ -97,10 +105,7 @@ Host 插件启动时会打印 `[dsh-figure-studio] 已注册 26 个 figure_* 工
 选中数据图表后点「拆为图元」，每根柱子、坐标轴、图例文本都可单独编辑；原始 spec/data
 会保留在新分组的 `source_chart` 中，撤销可完整恢复。连续框选锚点会自动向 AI 输入框加入
 `[1]`、`[2]`，然后可以输入“把1的字号改成8pt、把2移到右上”。
-模板页提供结构示意图与真实色板色块；当前内置 60 个模板、43 套配色。**60 不是可真实渲染图型数**：
-27 个 `full` 模板可经真实数据或明确实体关系合同本地生成 SVG，12 个 `layout` 只创建空复合版式且不自动填图，
-21 个 `unsupported` 仅有示意、默认不推荐/隐藏、预览时明确标注且禁止应用。AI 与 EditOp 直接应用同样校验能力；
-其中仅 `tpl-diagram-flow`、`tpl-diagram-arch`、`tpl-diagram-pipeline`、`tpl-graphical-abstract` 支持声明式原生实体关系，且 `auto_generate=false`，不猜科学内容。ROC/PCA 等未实现统计计算，不得把概念模板当作已完成。
+当前内置 97 个模板，其中 83 个 full、14 个 layout。后者只创建版式，不自动填图。
 「表征」筛选内提供 XPS、拉曼、XRD、FTIR、NMR、EIS、CV、应力应变与粒径分布等 `full` 模板。
 XPS 高分辨拟合采用用户自己的拟合/基线/组分曲线列，不会在插件内擅自做峰分解；
 EIS Nyquist 按用户提供的 Z′、−Z″ 原始数值绘制，横纵坐标保持相同 px/Ω，不非等比拉伸，不自动做等效电路拟合；
@@ -140,7 +145,7 @@ start-viewer.bat                # 旧方式：开浏览器网页
 ### 4. 依赖（本 bundle 的运行期依赖，与路线 B 相同）
 
 Python 3.13 + Node 22（`mcp/bridge.js` 内核桥）+ **svg2pdf-py + pypdfium2 + Pillow + openpyxl + xlrd**，无 npm 构建、无 CDN。
-openpyxl 3.1.x 负责 .xlsx/.xlsm 只读导入，xlrd 2.x 负责旧 .xls 存储值读取；本机实测 3.1.5 / 2.0.2。
+简单单表 .xlsx 可直接只读解析 OOXML。其余 .xlsx 和 .xlsm 使用 openpyxl 3.1.x，旧 .xls 使用 xlrd 2.x 读取存储值。请保留这两项依赖，实际解析方式见 source_info.parser。
 不需要 pandas、xlwt 或 Excel 桌面程序，不执行宏/公式，也不加载外部工作簿链接。
 所有导出格式先生成同一内核 SVG；svg2pdf-py 生成矢量 PDF，pypdfium2 负责 PDF 栅格化与验证，
 Pillow 负责 PNG/JPEG/TIFF 编码及尺寸/DPI 校验，不承担科学映射。不能只装 Pillow。
@@ -287,6 +292,16 @@ node --version
 ```bash
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}' | python mcp/server.py
 ```
+
+## 升级前后核对工程
+
+保留当前工程的独立副本和保存回执。同一个版本号可以对应不同的本地构建。工作台、宿主和后端使用 `build_id`、`build_protocol` 核对运行代码，整包的 `result.json` 和 `manifest.json` 也会记录这两项。构建标识只覆盖 `mcp/build-files.json` 列出的核心文件。校验整个压缩包请使用随包提供的 SHA-256。
+
+如果看到构建不匹配，先将当前修改导出到新文件，再关闭旧工作台或切换端口。确认新实例的构建后再打开副本。不会自动关闭其他工作台或把工程推送给身份不明的实例。
+
+DSH 插件的后端初始化等待 30 秒，单次工具请求最多等待 240 秒。超时、卸载或管道断开会结束该进程的等待请求，不会自动重发。若收到 `FIGURE_WRITE_UNCONFIRMED`，请先核对目标文件、整包的 `result.json` 或工作台中已保存的版本。已经写入时直接沿用该结果。确需重做时优先选择新路径。只有核对后明确要再次写入原处，才将错误中的操作编号传入 `retry_after_check`。整包仍需使用空目录。
+
+防重复记录仅在同一宿主运行环境内保留 45 分钟，只保存目标摘要和操作编号，按会话与工具区分。完整重启或切换会话后仍要人工核实，不能凭回执丢失认定写入失败。
 
 ## 常见问题排查
 

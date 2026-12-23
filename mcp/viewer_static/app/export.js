@@ -146,6 +146,64 @@
     return filename;
   }
 
+  // Read just the existing chart frames and axis titles. The editor may compact
+  // marks, so never derive the chart's size from the bounding box of its points.
+  function clippingNotice(doc, scope) {
+    var svg = G.App.stage && G.App.stage.svgEl;
+    if (!svg || !svg.isConnected || G.App.doc !== doc || !G.FigDoc) return "";
+    try {
+      var layers = Array.from(svg.querySelectorAll("g[data-fig-id]"));
+      var root = scope ? layers.find(function (g) { return g.dataset.figId === scope.id; }) : svg;
+      if (!root) return "";
+      var area = scope ? G.FigRender.panelBBox(doc, scope.id) :
+        { x: 0, y: 0, w: doc.canvas.width_mm, h: doc.canvas.height_mm };
+      // Scoped SVG exports omit the selected layer's ancestors. Cancel their
+      // transforms along with zoom and scrolling, but retain title rotation.
+      var toPage = (scope ? root.parentElement : svg).getScreenCTM().inverse();
+      var notes = [];
+      var hasFrame = false, hasTitle = false;
+      function inspect(chart, part, node, x, y, w, h) {
+        if (!(w > 0 && h > 0)) return;
+        var matrix = toPage.multiply(node.getScreenCTM());
+        var corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(function (p) {
+          return new DOMPoint(p[0], p[1]).matrixTransform(matrix);
+        });
+        var sides = [];
+        // Allow for rounding of millimetres and rendered SVG coordinates.
+        if (corners.some(p => p.x < area.x - 0.01)) sides.push("左");
+        if (corners.some(p => p.x > area.x + area.w + 0.01)) sides.push("右");
+        if (corners.some(p => p.y < area.y - 0.01)) sides.push("上");
+        if (corners.some(p => p.y > area.y + area.h + 0.01)) sides.push("下");
+        if (!sides.length) return;
+        if (part === "图框") hasFrame = true;
+        else hasTitle = true;
+        var name = String(chart.name || chart.id);
+        if (name.length > 28) name = name.slice(0, 27) + "…";
+        notes.push("「" + name + "」的" + part + "超出" + sides.join("、") + "边界");
+      }
+      var elements = new Map(doc.elements.map(el => [el.id, el]));
+      layers.forEach(function (group) {
+        if (!group.hasAttribute("data-chart-type") || !root.contains(group)) return;
+        var chart = elements.get(group.dataset.figId);
+        if (!chart || chart.visible === false || chart.type !== "chart") return;
+        var box = G.FigDoc.bbox(doc, chart.id, { recursive: false });
+        inspect(chart, "图框", group.parentElement, box.x, box.y, box.w, box.h);
+        group.querySelectorAll('text[data-chart-part^="axis-title-"]').forEach(function (title) {
+          var axis = title.dataset.chartPart.slice("axis-title-".length);
+          var part = ({ x: "横轴", y: "纵轴", y2: "右轴" })[axis] || "坐标轴";
+          var b = title.getBBox();
+          inspect(chart, part + "标题", title, b.x, b.y, b.width, b.height);
+        });
+      });
+      if (!notes.length) return "";
+      var advice = [];
+      if (hasFrame) advice.push("将图表移入导出范围");
+      if (hasTitle) advice.push("缩短轴标题或减小字号，保留单位");
+      return notes.slice(0, 2).join("，") + (notes.length > 2 ? "等 " + notes.length + " 处" : "") +
+        "，导出时可能被裁切。请" + advice.join("，并") + "。";
+    } catch (e) { return ""; } // A missing stage or SVG measurement must not block export.
+  }
+
   function resolveDpi(canvas, dpiOverride) {
     if (typeof dpiOverride === "number" && dpiOverride > 0) return dpiOverride;
     if (canvas && typeof canvas.dpi === "number" && canvas.dpi > 0) return canvas.dpi;
@@ -221,12 +279,39 @@
     return (value && typeof value.then === "function") ? value : Promise.resolve(value);
   }
 
+  function boundPair(doc) {
+    return !!(doc && doc.meta && (doc.meta.pair_bindings || Object.hasOwn(doc.meta, "pair_measurements_v1")));
+  }
+
+  // Use the same checked page for browser downloads, quick exports and saves.
+  // Never retry a refused export using the standalone browser renderer.
+  async function checkedDownload(doc, format, opts) {
+    var response = await G.fetch("/api/export", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ doc: doc, format: format, dpi: opts.dpi, quality: opts.quality,
+        panel_id: opts.panel_id || null, transparent: opts.transparent === true, filename: opts.filename })
+    }).catch(function () {
+      throw new Error("无法连接本机导出服务，请确认工作台已启动。");
+    });
+    var type = format === "pdf" ? "application/pdf" : "image/" + (format === "svg" ? "svg+xml" : format);
+    if (!response.ok || (response.headers.get("Content-Type") || "").split(";")[0] !== type) {
+      var data = await response.json().catch(function () { return {}; });
+      throw new Error(data.error || "本机服务未能导出，请检查工作台连接。");
+    }
+    var blob = await response.blob();
+    if (!blob.size) throw new Error("本机服务返回的导出文件为空。");
+    return { blob: blob, review_count: Number(response.headers.get("X-Figure-Review-Count")) };
+  }
+
   function exportOne(doc, format, opts) {
     var o = opts || {};
     if (typeof G.FigExport === "undefined" || !G.FigExport) {
       return Promise.reject(new Error("导出功能未加载（缺少渲染内核），请刷新页面重试"));
     }
     try {
+      if (boundPair(doc) || (G.location && /^https?:$/.test(G.location.protocol))) {
+        return checkedDownload(doc, format, o);
+      }
       if (format === "png" || format === "jpeg") {
         return asPromise(G.FigExport.toRasterBlob(doc, {
           format: format, dpi: o.dpi, quality: o.quality,
@@ -266,13 +351,16 @@
       stage("正在准备导出…");
       // Small delay so the progress UI paints before heavy synchronous work
       setTimeout(function () {
-        exportOne(doc, format, o).then(function (blob) {
+        exportOne(doc, format, o).then(function (result) {
+          var blob = result instanceof Blob ? result : result && result.blob;
           if (!(blob instanceof Blob)) {
             throw new Error("导出模块未返回 Blob 文件");
           }
           stage("正在触发浏览器下载…");
           G.FigExport.download(blob, o.filename);
-          resolve({ format: format, filename: o.filename, blob: blob, bytes: blob.size });
+          var exported = { format: format, filename: o.filename, blob: blob, bytes: blob.size };
+          if (result.review_count) exported.review_count = result.review_count;
+          resolve(exported);
         }).catch(reject);
       }, 50);
     });
@@ -282,6 +370,10 @@
   function diagnose(format, err) {
     var meta = FORMAT_META[format] || { label: String(format) };
     var msg = (err && err.message) ? err.message : String(err);
+    if (msg.indexOf("版面核验未通过") !== -1) return msg;
+    if (boundPair(G.App && G.App.doc)) {
+      return "双图导出失败：" + msg + (pairConflict(msg) ? " 可在左下角「核对标注」。" : "");
+    }
     var tips = [];
     try {
       var doc = G.App && G.App.doc;
@@ -338,10 +430,12 @@
       return Promise.reject(e);
     }
     state.busy = true;
-    notify("正在导出 " + meta.label + "（" + dpi + " DPI）…", { type: "info" });
+    var notice = clippingNotice(doc, null);
+    notify("正在导出 " + meta.label + "（" + dpi + " DPI）…" + notice,
+      { type: "info", ms: notice ? 9000 : 3000 });
     return doExport(doc, format, { dpi: dpi, quality: 0.92, filename: filename }).then(function (res) {
       state.busy = false;
-      notify("已导出 " + res.filename + "（" + formatBytes(res.bytes) + "）", { type: "success" });
+      showExportSuccess(doc, res);
       return res;
     }, function (err) {
       state.busy = false;
@@ -421,6 +515,13 @@
     panel.appendChild(scopeSelect);
     var scopeHint = el("div", { margin: "5px 0 0", color: "#555", lineHeight: "1.5" });
     panel.appendChild(scopeHint);
+    var clippingHint = el("div", {
+      margin: "6px 0 0", padding: "7px 10px", borderLeft: "3px solid #B45309",
+      background: "#FEF6E7", color: "#85420A", lineHeight: "1.5", overflowWrap: "anywhere"
+    });
+    clippingHint.setAttribute("data-export-clipping", "");
+    clippingHint.setAttribute("role", "status");
+    panel.appendChild(clippingHint);
 
     // --- format list ---
     panel.appendChild(el("div", { fontWeight: "bold", margin: "6px 0 4px" }, "格式"));
@@ -696,6 +797,9 @@
       var wantsPanel = scopeSelect.value === "panel";
       var selectedScope = singleSelectedScope(doc);
       var scopeOpts = { panel_id: wantsPanel && selectedScope ? selectedScope.id : null };
+      var notice = wantsPanel && !selectedScope ? "" : clippingNotice(doc, wantsPanel ? selectedScope : null);
+      clippingHint.textContent = notice;
+      clippingHint.hidden = !notice;
 
       if (ui.selectedFormat !== "png") transparentInput.checked = false;
       transparentInput.disabled = ui.selectedFormat !== "png";
@@ -849,6 +953,7 @@
 
     ui.setBusy = function (busy) {
       state.busy = busy;
+      barTrack.hidden = !busy;
       exportBtn.disabled = busy;
       exportBtn.textContent = busy ? "导出中…" : "导出 " + (selectedMeta() ? selectedMeta().label : ui.selectedFormat);
       progressArea.style.display = busy ? "block" : "none";
@@ -946,6 +1051,57 @@
     return promise;
   }
 
+  function pairConflict(message) {
+    return /^PAIR_(?:ANNOTATION|GUIDE)_CONFLICT\b/.test(message);
+  }
+
+  function appendPairCheck(ui) {
+    var check = G.Ui.button({ label: "核对标注", variant: "primary", onClick: function () {
+      closeDialog();
+      G.DataPair.checkAnnotations();
+    } });
+    check.setAttribute("data-pair-check", "1");
+    ui.progressText.appendChild(check);
+    check.focus();
+  }
+
+  function offerPairCheck(dlg, doc, err) {
+    if (state.dialog !== dlg || doc !== G.App.doc || !boundPair(doc) || !pairConflict(err && err.message) ||
+        !G.DataPair || !G.DataPair.checkAnnotations) return false;
+    var ui = dlg.ui;
+    ui.progressArea.style.display = "block";
+    ui.progressText.setAttribute("role", "alert");
+    ui.progressText.style.overflowWrap = "anywhere";
+    ui.progressText.textContent = err.message.startsWith("PAIR_GUIDE_CONFLICT")
+      ? "图例或辅助线与计算结果不符，未导出。" : "双图标注与计算结果不符，未导出。";
+    appendPairCheck(ui);
+    return true;
+  }
+
+  function showExportSuccess(doc, result, dlg) {
+    var count = boundPair(doc) && Number.isSafeInteger(result.review_count) && result.review_count > 0
+      ? result.review_count : 0;
+    var notice = count ? "有 " + count + " 项标注需复核" : "";
+    var issues = result.export_bounds && result.export_bounds.issues || [];
+    var file = result.filename + "（" + formatBytes(result.bytes) + "）";
+    if (dlg && state.dialog === dlg) {
+      var ui = dlg.ui;
+      ui.progressArea.style.display = "block";
+      ui.progressText.setAttribute("role", "status");
+      ui.progressText.style.whiteSpace = "pre-wrap";
+      ui.progressText.style.overflowWrap = "anywhere";
+      ui.progressText.textContent = (result.path ? "已保存到本机：\n" : "已下载 ") + file +
+        (notice ? "\n" + notice : "") +
+        issues.map(function (item) { return "\n" + item.message; }).join("") +
+        (result.export_bounds && result.export_bounds.truncated ? "\n另有图表待核对。" : "");
+      if (notice && doc === G.App.doc && G.DataPair && G.DataPair.checkAnnotations) appendPairCheck(ui);
+    }
+    var hint = notice ? "。" + notice + "，点「核对标注」查看。" : "";
+    if (issues.length) hint += "。请核对图表边界，详见导出窗口。";
+    notify((result.path ? "已导出到 " : "已导出 ") + file + hint,
+      { type: "success", ms: notice || result.path ? 9000 : 3000 });
+  }
+
   function runDialogExport() {
     var dlg = state.dialog;
     if (!dlg || state.busy) return;
@@ -985,6 +1141,7 @@
           doc: doc,
           format: opts.format,
           dpi: opts.dpi,
+          quality: opts.format === "jpeg" ? opts.quality : undefined,
           panel_id: opts.panel_id || null,
           transparent: opts.transparent === true,
           filename: opts.filename.trim()
@@ -993,19 +1150,15 @@
         ui.setBusy(false);
         if (!j || j.ok !== true) throw new Error((j && j.error) || "服务端导出失败");
         ui.lastExport = { format: opts.format, filename: j.path, bytes: j.bytes, path: j.path };
-        if (state.dialog) {
-          ui.progressArea.style.display = "block";
-          ui.progressText.style.whiteSpace = "pre-wrap";
-          ui.progressText.style.overflowWrap = "anywhere";
-          ui.progressText.textContent = "已保存到本机：\n" + j.path +
-            "（" + formatBytes(j.bytes) + "）";
-        }
-        notify("已导出到 " + j.path + "（" + formatBytes(j.bytes) + "）", { type: "success", ms: 9000 });
+        if (j.review_count) ui.lastExport.review_count = j.review_count;
+        if (j.export_bounds) ui.lastExport.export_bounds = j.export_bounds;
+        showExportSuccess(doc, ui.lastExport, dlg);
       }, function (err) {
         ui.setBusy(false);
         notifyError("服务端导出失败：" + (err && err.message ? err.message : String(err)));
       }).catch(function (err2) {
         ui.setBusy(false);
+        if (offerPairCheck(dlg, doc, err2)) return;
         notifyError("服务端导出失败：" + (err2 && err2.message ? err2.message : String(err2)));
       });
       return;
@@ -1018,16 +1171,12 @@
       filename: opts.filename.trim(),
       onStage: ui.stage
     }).then(function (res) {
-      var dlgNow = state.dialog;
       ui.setBusy(false);
       ui.lastExport = res;
-      if (dlgNow === state.dialog && state.dialog) {
-        ui.progressArea.style.display = "block";
-        ui.progressText.textContent = "已下载 " + res.filename + "（" + formatBytes(res.bytes) + "）";
-      }
-      notify("已导出 " + res.filename + "（" + formatBytes(res.bytes) + "）", { type: "success" });
+      showExportSuccess(doc, res, dlg);
     }, function (err) {
       ui.setBusy(false);
+      if (offerPairCheck(dlg, doc, err)) return;
       var reason = diagnose(opts.format, err);
       notifyError(reason);
       if (state.dialog === dlg) {

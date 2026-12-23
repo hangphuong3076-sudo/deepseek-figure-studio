@@ -333,7 +333,7 @@
   var OV_PRES_PEAK_KEYS = ["color", "fontSizePt"];
   var OV_PRES_PLOT_KEYS = ["frame", "tickDirection", "mirrorTicks", "minorTicks", "axisWidthPt", "tickLengthPt",
     "markerSizePt", "lineWidthPt", "markerFill", "markerCycle", "dashCycle",
-    "background", "gridColor", "seriesColors", "componentFill", "errorStyle"];
+    "background", "gridColor", "seriesColors", "componentFill", "errorStyle", "lineOrder"];
   var OV_PRES_ERROR_STYLE = ["bars", "band"];
   var OV_PRES_PLOT_FRAME = ["open", "box"];
   var OV_PRES_TICKDIR = ["out", "in"];
@@ -467,6 +467,13 @@
       if (pl.minorTicks !== undefined && typeof pl.minorTicks !== "boolean") _ovFail(tpl, "minorTicks 必须是 true/false");
       if (pl.markerFill !== undefined && OV_PRES_MARKER_FILL.indexOf(pl.markerFill) < 0) _ovFail(tpl, "markerFill 非法");
       if (pl.dashCycle !== undefined && OV_PRES_DASH_CYCLE.indexOf(pl.dashCycle) < 0) _ovFail(tpl, "dashCycle 非法");
+      if (pl.lineOrder !== undefined) {
+        if (pl.lineOrder !== "input" && pl.lineOrder !== "x") _ovFail(tpl, "lineOrder 仅允许 input 或 x");
+        if ((tpl.chart_type !== "line" && tpl.chart_type !== "line_multi") ||
+            tpl.characterization || (tpl.chart_overrides && tpl.chart_overrides.characterization)) {
+          _ovFail(tpl, "lineOrder 仅适用于普通 line 和 line_multi 折线");
+        }
+      }
       if (pl.errorStyle !== undefined && OV_PRES_ERROR_STYLE.indexOf(pl.errorStyle) < 0) _ovFail(tpl, "errorStyle 非法");
       if (pl.componentFill !== undefined && typeof pl.componentFill !== "boolean") _ovFail(tpl, "componentFill 必须是 true/false");
       if (pl.seriesColors !== undefined) {

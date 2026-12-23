@@ -46,6 +46,7 @@
   var dirty = false;
   var saveConflict = null;
   var beaconHeld = false;         // 无响应 beacon 后保持 dirty，不盲目重发同一版本
+  var beaconReceipt = null;       // 仅供服务端在条件保存锁内核对此前的补发
   var backendDown = false;        // /api/health 连续不可达 → 常驻横幅
   var healthTimer = null;
   var healthInFlight = false;
@@ -53,6 +54,26 @@
   var healthRecheckTimer = null;
   var backendBanner = null;
   var backendVersionBanner = null;
+  var buildMismatch = "";
+  var pageBuild = null;
+  var expectedHost = null;
+  try {
+    var meta = global.document && document.querySelector('meta[name="figure-build"]');
+    if (meta) pageBuild = {
+      build_id: meta.getAttribute("content"), build_protocol: Number(meta.getAttribute("data-protocol"))
+    };
+  } catch (e) {}
+  try {
+    var query = new URLSearchParams(global.location.search);
+    if (query.has("expect") || query.has("expect_build") || query.has("expect_protocol")) {
+      expectedHost = {
+        version: query.get("expect"), build_id: query.get("expect_build"),
+        build_protocol: Number(query.get("expect_protocol"))
+      };
+    }
+  } catch (e) {}
+  // Do not let the first edit or pagehide race a delayed health response.
+  if (pageBuild || expectedHost) buildMismatch = "正在核验工作台构建，请稍后再保存。";
 
   function has(name) {
     return typeof global[name] !== "undefined" && global[name] !== null;
@@ -75,7 +96,7 @@
 
   function resultState(extra) {
     return {
-      ok: !saveConflict && !dirty,
+      ok: !saveConflict && !dirty && !buildMismatch,
       dirty: dirty,
       save_conflict: !!saveConflict,
       version: acknowledgedVersion,
@@ -89,6 +110,7 @@
 
   async function loadInitialDoc() {
     baseToken = null;
+    beaconReceipt = null;
     if (typeof fetch !== "function") return null;
     try {
       var res = await fetch(CURRENT_URL, { cache: "no-store" });
@@ -196,8 +218,12 @@
     var forced = new Set();
     return (async function () {
       for (var attempt = 0; attempt < 2; attempt++) {
-        var packed = await packDoc(payload.doc, forced);
-        var requestBody = Object.assign({}, payload, { doc: packed.doc });
+        // A tab switch, close or restore is conditional too, but has no doc.
+        var packed = payload.doc ? await packDoc(payload.doc, forced) : { uploaded: [] };
+        if (buildMismatch) throw new Error(buildMismatch);
+        var requestBody = Object.assign({}, payload);
+        if (payload.doc) requestBody.doc = packed.doc;
+        if (pageBuild) requestBody.expected_build = pageBuild;
         if (packed.uploaded.length) requestBody.blobs = packed.blobs;
         var body = JSON.stringify(requestBody);
         var opts = {
@@ -237,6 +263,9 @@
           (code && code.code === "save_conflict"));
         if (res.status === 409 && (namedConflict || !missing.length)) throw conflictError(j);
         if (!res.ok) {
+          if (res.status === 412 && j && j.error_code === "BUILD_MISMATCH") {
+            setBackendVersion(j);
+          }
           var error = new Error("HTTP " + res.status + (code ? "：" + code : ""));
           error.status = res.status;
           throw error;
@@ -257,6 +286,7 @@
       doc: doc,
       reason: reason || "auto",
       base_token: token === undefined ? null : token,
+      after_beacon: beaconReceipt || undefined,
       client_saved_at: new Date().toISOString()
     }, extra, true);
   }
@@ -270,6 +300,10 @@
     if (saveTimer) clearTimeout(saveTimer);
     if (saveConflict) {
       status("修改仅保留在本页：save_conflict 未解决，自动保存已停止");
+      return;
+    }
+    if (buildMismatch) {
+      status("修改仅保留在本页，核对工作台构建后请手动保存。");
       return;
     }
     saveTimer = setTimeout(function () {
@@ -312,6 +346,7 @@
     if (opts.force) beaconHeld = false;
     if (saveConflict) return Promise.resolve(resultState());
     if (beaconHeld && !opts.force) return Promise.resolve(resultState("beacon-unconfirmed"));
+    if (buildMismatch) return Promise.resolve(resultState("build-mismatch"));
     if (drainPromise) return drainPromise;
     if (!pending) return Promise.resolve(resultState());
 
@@ -325,6 +360,7 @@
           // baseToken 在进入本批次时固定；B 必须等待 A 的新令牌后再发送。
           var j = await postDoc(batch.doc, batch.reason || "auto", baseToken, opts);
           baseToken = j.save_token;
+          beaconReceipt = null;
           acknowledgedVersion = Math.max(acknowledgedVersion, batch.version);
           active = null;
           if (failureToast) { failureToast.remove(); failureToast = null; }
@@ -363,7 +399,7 @@
   // 页面关闭/隐藏前的尽力补发。任何分支都不会清除 pending 或确认版本。
   function flushBeacon() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-    if (saveConflict || !pending) return false;
+    if (saveConflict || buildMismatch || !pending) return false;
     if (active || drainPromise) {
       // 在途 A 尚未取得新令牌，不能再发 B，更不能用重复 beacon 让 A 晚于 B。
       status("仍有保存请求在途，最新未确认文档继续保留为本页未保存状态");
@@ -371,18 +407,28 @@
     }
     if (beaconHeld) return false;
 
-    var batch = pending;
-    var body = JSON.stringify({
-      doc: batch.doc,
-      reason: "pagehide",
-      base_token: baseToken,
-      client_saved_at: new Date().toISOString()
-    });
-    if (typeof navigator !== "undefined" &&
+    // Keep at most one unconfirmed beacon. Further edits use the normal
+    // response-bearing conditional save, even on another pagehide.
+    if (!beaconReceipt && typeof navigator !== "undefined" &&
         typeof navigator.sendBeacon === "function") {
       try {
+        var key = null;
+        if (pageBuild && global.crypto && typeof global.crypto.getRandomValues === "function") {
+          key = Array.from(global.crypto.getRandomValues(new Uint8Array(32)), function (b) {
+            return b.toString(16).padStart(2, "0");
+          }).join("");
+        }
+        var body = JSON.stringify({
+          doc: pending.doc,
+          reason: "pagehide",
+          expected_build: pageBuild || undefined,
+          base_token: baseToken,
+          beacon_id: key || undefined,
+          client_saved_at: new Date().toISOString()
+        });
         var blob = new Blob([body], { type: "application/json" });
         if (navigator.sendBeacon(CURRENT_URL, blob)) {
+          beaconReceipt = key;
           beaconHeld = true;
           dirty = true;
           status("关闭前补发已被浏览器接收，但 sendBeacon=true 不代表已落盘；仍保留未保存标记");
@@ -421,15 +467,29 @@
     if (!down) status("后台服务已恢复连接");
   }
 
-  function setBackendVersion(version) {
-    var expected = "";
-    try {
-      expected = new URLSearchParams(global.location.search).get("expect") || "";
-    } catch (e) {}
-    if (!expected || expected === version || typeof document === "undefined" || !document.body) {
+  function setBackendVersion(health) {
+    health = health || {};
+    function matches(peer) {
+      return peer && peer.build_id && peer.build_protocol &&
+        peer.build_id === health.build_id && peer.build_protocol === health.build_protocol &&
+        (!peer.version || peer.version === health.version);
+    }
+    function describe(peer) {
+      return (peer && peer.version ? peer.version + " / " : "") +
+        (peer && peer.build_id || "缺少标识") + " / 协议 " + (peer && peer.build_protocol || "未知");
+    }
+    // Leave standalone legacy pages without either marker on their original path.
+    if ((!pageBuild && !expectedHost && !health.build_id) ||
+        (matches(pageBuild) && (!expectedHost || matches(expectedHost)))) {
+      buildMismatch = "";
       if (backendVersionBanner) backendVersionBanner.style.display = "none";
       return;
     }
+    buildMismatch = "工作台构建无法确认一致，已暂停回写。页面 " + describe(pageBuild) +
+      "，服务 " + describe(health) + (expectedHost ? "，插件 " + describe(expectedHost) : "") +
+      "。请先通过“历史 → 导出工程”备份本页修改，再重启工作台并核对版本。";
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    if (typeof document === "undefined" || !document.body) return;
     if (!backendVersionBanner) {
       backendVersionBanner = document.createElement("div");
       backendVersionBanner.setAttribute("role", "alert");
@@ -439,8 +499,8 @@
         "font-size:13px;line-height:1.5;box-shadow:0 2px 10px rgba(0,0,0,.3);";
       document.body.appendChild(backendVersionBanner);
     }
-    backendVersionBanner.textContent = "旧版绘图服务 " + (version || "未知版本") +
-      " 正在运行；请关闭此窗口并重启 DSH。";
+    backendVersionBanner.textContent = buildMismatch;
+    backendVersionBanner.style.overflowWrap = "anywhere";
     backendVersionBanner.style.display = "block";
   }
 
@@ -463,8 +523,8 @@
         if (healthRecheckTimer) { clearTimeout(healthRecheckTimer); healthRecheckTimer = null; }
         setBackendDown(false);
         return res.json().then(function (health) {
-          setBackendVersion(health && health.version);
-        }).catch(function () {});
+          setBackendVersion(health);
+        }).catch(function () { setBackendVersion(null); });
       } else {
         noteHealthFail();
       }
@@ -513,7 +573,8 @@
     if (typeof App.on === "function") {
       App.on("doc:changed", function (evt) {
         var reason = evt && evt.reason;
-        if (!evt || !evt.doc || reason === "boot") return;
+        if (!evt || !evt.doc || reason === "boot" ||
+            /^tab-(new|switch|close|restore)$/.test(reason)) return;
         // doc:changed 是唯一保存入口，并在事务发布时同步接收实际发布的
         // document。不能再等 App.commit 外层 Promise：自动快照或后续 undo
         // 可能先完成，旧 result.doc 回调会覆盖已经排队的新文档。
@@ -533,19 +594,16 @@
     startHealthWatch();
   }
 
-  // 多画布标签页：切换后服务端已把新文档写为 current，前端需要
-  // 1) 不触发保存地发布该文档；2) 采用返回的 save_token 作为下一次
-  //    条件保存基准。flush() 负责先把待发修改全部落盘。
+  // Adopt before publishing the already-persisted tab. The queue must be
+  // empty after flush; never discard an unexpected local change or rebase it.
   function adoptServerDoc(doc, token) {
     if (doc && typeof doc === "object") {
+      if (dirty || active || pending || saveConflict) {
+        var conflict = conflictError();
+        blockOnConflict(conflict);
+        throw conflict;
+      }
       baseToken = typeof token === "string" && token ? token : null;
-      // 服务端文档即当前真相：清掉本地待发队列与脏标记，避免把
-      // 切换前的旧文档版本回写覆盖新标签。
-      pending = null;
-      active = null;
-      dirty = false;
-      beaconHeld = false;
-      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
     }
   }
 

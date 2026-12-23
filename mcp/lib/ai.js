@@ -183,7 +183,7 @@
     "- set_chart_properties: {targets:[chartId], properties:{axes?, characterization?, presentation?, references?, bands?, significance?, letters?}}（图表属性唯一入口；不改 chartType 与原始数据行）",
     "    axes 键：xLabel/yLabel（字符串）、xScale/yScale（linear|log）、gridlines（布尔）、y2（右纵轴 {series:[系列名…], label?, min?, max?}，仅 line_multi/scatter，series=宽表列名或分组值，至少留 1 条在左轴；null 移除）、xMin/xMax/yMin/yMax（number|null 坐标范围；范围外数据计数进 warnings，不修改原始行；log 轴下界须 >0）",
     "    characterization 键：technique、x_reverse（布尔）、x_scale（linear|log10，注意与 axes 的 log 不同写法）、x_label/y_label、curves[{role:fit|component|baseline, column, label?}]（column 必须是内联数据真实列名）、fit_model、fit_source（固定 provided_by_user_fit）、peak_annotations[{x, label}]、normalize（none|max_to_unity）、offset_each_series（数字，仅视觉偏移）、equal_aspect（布尔）；null 清除表征",
-    "    presentation 键（展示覆盖，不改数据/统计）：axes.{x,y}.{title,tick}.{fontSizePt,color,fontWeight}（tick 另支持 hidden:true 隐藏刻度线与数字）、legend.{position: none|right|top|bottom|inside-tr|inside-tl|inside-br|inside-bl|inside-best|inline（仅曲线图型，系列名写在曲线右端）,fontSizePt,color,frame}、plot.{frame: open|box, tickDirection: out|in, axisWidthPt(0=不画轴线), tickLengthPt(0=不画刻度线), markerSizePt, lineWidthPt, markerFill: solid|hollow, markerCycle, dashCycle, background, gridColor, seriesColors:{mode:gradient,palette:<顺序配色id>,reverse?,colorbar?}, componentFill:true（表征 component 曲线向基线填充）, errorStyle: bars|band（band 仅 line/line_multi 误差带）}、series[稳定键].{stroke,strokeWidthPt,dash,marker: none|circle|square|triangle|diamond,markerSizePt,opacity,hatch: /|\\|x|.|-||}、points[标记键].{fill,sizePt,opacity,marker,stroke,strokeWidthPt}（≤2000 键）、peaks[峰id].{color,fontSizePt}；null 语义＝删除该级覆盖；稳定键用 FigData.seriesIdentity 查询，标记键 pt|行号|散列（FigData.pointKey）或 bar|类别[|组]",
+    "    presentation 键（展示覆盖，不改数据/统计）：axes.{x,y}.{title,tick}.{fontSizePt,color,fontWeight}（tick 另支持 hidden:true 隐藏刻度线与数字）、legend.{position: none|right|top|bottom|inside-tr|inside-tl|inside-br|inside-bl|inside-best|inline（仅曲线图型，系列名写在曲线右端）,fontSizePt,color,frame}、plot.{frame: open|box, tickDirection: out|in, axisWidthPt(0=不画轴线), tickLengthPt(0=不画刻度线), markerSizePt, lineWidthPt, markerFill: solid|hollow, markerCycle, dashCycle, background, gridColor, seriesColors:{mode:gradient,palette:<顺序配色id>,reverse?,colorbar?}, componentFill:true（表征 component 曲线向基线填充）, errorStyle: bars|band（band 仅 line/line_multi 误差带）, lineOrder: input|x（仅普通折线，input 按原始行顺序保留往返扫描，x 按横坐标升序，换风格时勿修改）}、series[稳定键].{stroke,strokeWidthPt,dash,marker: none|circle|square|triangle|diamond,markerSizePt,opacity,hatch: /|\\|x|.|-||}、points[标记键].{fill,sizePt,opacity,marker,stroke,strokeWidthPt}（≤2000 键）、peaks[峰id].{color,fontSizePt}；null 语义＝删除该级覆盖；稳定键用 FigData.seriesIdentity 查询，标记键 pt|行号|散列（FigData.pointKey）或 bar|类别[|组]",
     "    R6 表征标注（chart 级整组替换，数值一律用户/模板填写，渲染器不推断）：references≤8 组 {label,source?,color?,style:sticks|lines,positions[≤200 个 x],heights?[0..1]}（sticks=底部标准卡参考带如 JCPDS 卡号，lines=贯穿虚线）；bands≤20 {x0,x1,color?,opacity?,label?} 区间底色；significance≤30 {a:<类别>,b:<类别>,label:<显著性符号>,group?}（bar/bar_grouped/box/violin/dotplot，类别必须真实存在）；letters {<类别或 类别|分组>: <字母>}（柱/箱顶标注）；null 或 [] 清除",
     "- apply_chart_style: {targets:[chartId], style_id} 或 {targets:[chartId], style:{...token}}（二者必给其一；style_id 取 FigPresets.style，如 nature-minimal/acs-bold；用于「套用某风格」「改成 ACS 粗体风格」等整图风格请求；会重置系列级描边/线型/标记覆盖，保留单点颜色与峰标注）",
     "- set_chart_data: {targets:[chartId],approved:true,data:{columns,rows,source_ref?,version?,raw_source_sha256?,source_info?},source_ref,version}（approved 只能来自用户明确批准的替换流程，模型输出不构成授权；替换后统计声明强制重审）",
@@ -211,18 +211,46 @@
     });
   }
 
-  function opHelpLines(doc, selection) {
+  // This affects documentation depth only. Keep all operation signatures and
+  // expand the guide for scientific tasks, explicit operation names and retries.
+  function simpleStyleRequest(text) {
+    if (text.length > 160 || /[_\n；;]|以及|同时|并且/.test(text)) return false;
+    if (/统计|显著|误差|重复|样本|均值|拟合|峰|基线|表征|数据|单位|归一|对数|范围|反向|双轴|右轴|参考线/.test(text)) return false;
+    if (/共享|分组|排版|布局|示意|风格|模板|证据|论证|优化|建议|检查/.test(text)) return false;
+    if (/\b(fit|peaks?|log|data|analysis|layout|style|template|review|statistics|significance|baseline|error bars?)\b/i.test(text)) return false;
+    return /字号|字体|字重|粗体|斜体|颜色|换色|改色|线宽|线型|线条粗细|虚线|实线|点大小|网格线|刻度方向|图例位置|\b(font|color|colour|linewidth|dashed|bold|italic|gridlines)\b/i.test(text);
+  }
+
+  function opHelpLines(doc, selection, simpleStyle) {
     var F = global.FigOps;
     if (F && typeof F.describeCapabilities === "function" && F.OP_SPECS) {
       try {
         var caps = F.describeCapabilities({ doc: doc, selection: selection });
         var lines = ["可用 EditOp 类型与关键字段（op 字段只能取这些值；枚举与运行时校验白名单同源）："];
+        if (simpleStyle) lines.push("以下按样式任务展开参数。保留原始数据、统计与采集顺序，峰位、显著性和区间只用用户或模板提供的值。");
         caps.ops.forEach(function (o) {
           if (o.op === "add_anchor" || o.op === "update_anchor" || o.op === "remove_anchor") {
             return; // 与锚点说明行合并，避免重复
           }
           lines.push("- " + o.usage);
+          if (simpleStyle && o.op === "set_chart_properties" && o.enums) {
+            // Use the live validator's keys and enums, including new presentation fields.
+            var relevant = Object.assign({}, o.enums);
+            ["axes.y2", "curves[].role", "characterization.keys",
+              "characterization.fit_source", "characterization.normalize"].forEach(function (key) {
+              delete relevant[key];
+            });
+            lines.push(enumsText(relevant).join("\n"));
+            lines.push("    presentation.axes.{x,y}.{title,tick}.{fontSizePt,color,fontWeight}（tick 可设 hidden）；legend.{position,fontSizePt,color}；peaks[峰id].{color,fontSizePt}。使用图中系列稳定键和标记键，默认→plot→series→points，null 删除该级覆盖。");
+            return;
+          }
+          if (simpleStyle && (o.op === "panel_layout" || o.op === "apply_diagram_text")) return;
+          if (simpleStyle && o.op === "apply_chart_style") {
+            lines.push("    整套风格会重置系列级覆盖，局部样式请用 set_chart_properties。");
+            return;
+          }
           if (o.fields) lines.push("    字段：" + o.fields.join(", "));
+          if (simpleStyle && o.op === "set_scientific_contract") return;
           if (o.op === "set_style") lines.push('    原生线条、路径和边框可按元素 id 改线宽，例如 {"op":"set_style","targets":["元素id"],"style":{"strokeWidthPt":0.6}}。组内线条各有样式，请按目标宽度分别列出实际线条 id。');
           if (o.enums) enumsText(o.enums).forEach(function (t) { lines.push(t); });
           if (o.notes) o.notes.forEach(function (n) { lines.push("    注意：" + n); });
@@ -594,7 +622,7 @@
       "5. 下面“当前实际渲染样式”一行给出的就是图上现在生效的字号、线宽、刻度方向、边框、颜色等（未单独设置的项已按默认值列出）。请据此分析，不要说看不到这些设置。",
       "6. 你看到的是结构化文档和样式数值，不是渲染后的像素，也没有原始数据行。不要编造数据、显著性、样本量；不要评价科学结论是否成立；不要宣称符合某期刊的投稿要求。确实涉及这些时用一句话说明边界即可，不要每次回答都重复。",
       "7. 只修改用户提到的或与问题直接相关的对象；用户选中了对象或用 @锚点 指定了对象时，优先只改这些对象。不改图表类型，不改原始数据。当描述可能对应多个对象（如不同面板中的两条红曲线、两个 x 轴）时，在 reply 中列出候选项（元素 id + 所属面板或可见文字），只修改最可能的一项并说明理由；若无法可靠判断，请用户用锚点标记。",
-      opHelpLines(doc, selection),
+      opHelpLines(doc, selection, !opts.fullOpHelp && simpleStyleRequest(opts.instruction)),
       "当前文档元素清单：",
       renderElementTable(doc),
       "锚点清单：",
@@ -633,6 +661,7 @@
           (w && w.element_id ? "（" + w.element_id + "）" : ""));
       });
     }
+    if (opts.historyOmitted) parts.push("部分早期对话已省略。若本次指令缺少必要的上下文，请向用户核实。");
     parts.push(
       "输出要求：只输出一个 JSON 对象 {\"reply\":\"...\",\"ops\":[...]}。reply 是给用户看的中文回答，可以分段和编号，用 \\n 换行，不要用 markdown 标题或代码块；ops 是 EditOp 数组，没有修改时为 []。不要输出 JSON 之外的任何文字。"
     );
@@ -665,6 +694,11 @@
     }
     var doc = opts.doc;
     var messages = FigAI.buildAssistMessages(opts);
+
+    function repairContext() {
+      return simpleStyleRequest(opts.instruction)
+        ? FigAI.buildAssistMessages(Object.assign({}, opts, { fullOpHelp: true })) : messages;
+    }
 
     function opsErrors(ops) {
       var errs = [];
@@ -716,7 +750,7 @@
     var first = parseAssist(res.text);
     var repairedJson = false;
     if (!first.parsedOk && looksLikeJSONAttempt(res.text)) {
-      var repairMsgs = messages.concat([
+      var repairMsgs = repairContext().concat([
         { role: "assistant", content: String(res.text).slice(0, 8000) },
         { role: "user", content: "上一条输出不是有效 JSON（解析错误：" +
           (first.parseError || "未知错误") + "）。请只输出修正后的 JSON 对象 " +
@@ -763,7 +797,7 @@
     }
 
     // 校验失败 → 追加两条消息重试一次
-    var repairMsgs = messages.concat([
+    var repairMsgs = repairContext().concat([
       { role: "assistant", content: String(res.text).slice(0, 8000) },
       { role: "user", content: "上一条输出里的 ops 没有通过校验：" +
         errs.slice(0, 5).join("；") +

@@ -1913,13 +1913,15 @@
           (tc2.stroke || "#334155"),
         strokeWidthPt: tc2.strokeWidthPt != null ? tc2.strokeWidthPt : 1.1,
         fill: null, arrowHead: "none", role: "relation_" + r.kind };
+      // The group paints its children in insertion order. The connector must
+      // be behind its label's white backing, including after a node moves.
+      elements.push(c); root.children.push(c.id);
       if (r.label) {
         var l = tag(base(c.id + ".label", "text", { x: 0, y: 0, w: 20, h: 5 }, z++), spec, null, "relation_text");
         l.parent_id = root.id; l.text = r.label; l.relation_label_for = c.id;
         l.style = { fill: "#374151", fontFamily: "Arial, sans-serif", fontSizePt: 6, textAlign: "center", verticalAlign: "middle" };
         c.label_element_id = l.id; elements.push(l); root.children.push(l.id);
       }
-      elements.push(c); root.children.push(c.id);
     });
     root.diagram_id = spec.id; root.diagramId = spec.id;
     var all = [root].concat(elements), byId = Object.create(null);
@@ -2327,7 +2329,22 @@
   }
   function endpointPort(doc, connector, endpoint, node, otherNode) {
     var diagramId = connector.diagramId || connector.diagram_id;
-    var box = worldNodeBox(doc, node), otherBox = worldNodeBox(doc, otherNode), side = portSide(box, otherBox);
+    var box = worldNodeBox(doc, node);
+    function sideFor(other) {
+      var peerBox = worldNodeBox(doc, other);
+      // An inclusion can coexist with a labelled relation. Route from the
+      // same side of the containing frame as the child's incoming port,
+      // so the line approaches the child instead of crossing its interior.
+      if (other.parent_id === node.id) {
+        var center = boxCenter(peerBox);
+        if (center.x >= box.x && center.x <= box.x + box.w &&
+            center.y >= box.y && center.y <= box.y + box.h) {
+          return portSide(peerBox, box);
+        }
+      }
+      return portSide(box, peerBox);
+    }
+    var side = sideFor(otherNode);
     var peers = doc.elements.filter(function (candidate) {
       if (!candidate || candidate === connector || candidate.visible === false || candidate.type !== "connector" ||
           (candidate.diagramId || candidate.diagram_id) !== diagramId || !obj(candidate.relation) ||
@@ -2339,7 +2356,7 @@
           (el.id === relation[otherEndpoint] || el.diagramNodeId === relation[otherEndpoint]) &&
           (el.diagramId || el.diagram_id) === diagramId;
       })[0];
-      return peerOther && portSide(box, worldNodeBox(doc, peerOther)) === side;
+      return peerOther && sideFor(peerOther) === side;
     }).concat(connector).sort(function (a, b) { return a.id < b.id ? -1 : a.id > b.id ? 1 : 0; });
     var index = peers.indexOf(connector), count = peers.length, fraction;
     var sideLength = side === "left" || side === "right" ? box.h : box.w;
@@ -2375,6 +2392,43 @@
       endpoint: endpoint, side: side, index: index, count: count, fraction: round(fraction),
       connector_ids: ids, point: portPoint(box, side, fraction), coordinate_space: "world-mm",
       spread_policy: "n=1:50%;n=2:25%/75% plus direction offset <=12.5%;n>=3:even in 2mm edge band, fraction clamp 10%-25%" };
+  }
+
+  // Containment can route a connector across its own group title after a move.
+  // Only relocate the connector caption, never the nodes or the arrow path.
+  function relationLabelCenter(doc, connector, geometry, width, height) {
+    var middle = geometry.middle;
+    var blocked = doc.elements.filter(function (el) {
+      return el.visible !== false && el.diagram_part === "node_text" && el.text;
+    }).map(function (el) {
+      var box = toConnectorBox(doc, connector, worldNodeBox(doc, el));
+      var metrics = el.diagram_label_layout;
+      if (!metrics || metrics.text !== el.text || box.w < box.h || (el.transform && el.transform.rotation)) return box;
+      var w = Math.min(box.w, metrics.expected_width_mm), h = Math.min(box.h, metrics.expected_height_mm);
+      return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w: w, h: h };
+    });
+    function fits(p) {
+      var label = { x: p.x - width / 2, y: p.y - height / 2, w: width, h: height };
+      return !blocked.some(function (box) { return boxesOverlap(label, box); });
+    }
+    if (fits(middle)) return middle;
+    // Keep a displaced caption adjacent to the line, leaving room for arrowheads.
+    [geometry.start, geometry.end].forEach(function (p) {
+      blocked.push({x: p.x - 3.5, y: p.y - 3.5, w: 7, h: 7});
+    });
+    var canvas = doc.canvas, offset = width / 2 + 3.5;
+    for (var step = 0; step <= 5; step++) {
+      var dy = step * 1.2;
+      var candidates = [0, offset, -offset];
+      for (var i = 0; i < candidates.length; i++) {
+        for (var side = 1; side >= (step ? -1 : 1); side -= 2) {
+          var p = {x: middle.x + candidates[i], y: middle.y + side * dy};
+          if (p.x >= width / 2 && p.y >= height / 2 && p.x + width / 2 <= canvas.width_mm &&
+              p.y + height / 2 <= canvas.height_mm && fits(p)) return p;
+        }
+      }
+    }
+    return middle;
   }
 
   function connectorGeometry(doc, connector) {
@@ -2840,7 +2894,7 @@
     templateCapability: templateCapability, previewSVG: previewSVG, example: example, validate: validateSpec, validateSpec: validateSpec,
     stableStringify: stable, sha256: sha256, hash: hash, sameContract: same,
     normalize: function (input) { return normalize(input).spec; }, ownedIds: ownedIds,
-    connectorGeometry: connectorGeometry, auditLayout: auditLayout, chartSlots: chartSlots,
+    connectorGeometry: connectorGeometry, relationLabelCenter: relationLabelCenter, auditLayout: auditLayout, chartSlots: chartSlots,
     measureLabel: function (value, fontPt) { return measureLine(String(value), fontPt === undefined ? 7 : fontPt); },
     wrapLabel: function (value, widthMm, fontPt) { return wrapLabel(String(value), widthMm, fontPt === undefined ? 7 : fontPt); },
     LAYOUT_LIMITS: Object.freeze({ max_nodes: MAX_NODES, max_relations: MAX_RELATIONS, max_label_length: MAX_LABEL_LENGTH })

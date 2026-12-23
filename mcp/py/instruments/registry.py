@@ -258,7 +258,7 @@ def detect(name, head_bytes, size):
     if chi_text_cv is not None and suffix in (".txt", ".csv"):
         text = head_bytes[:DETECTION_BYTES].decode("latin-1", "replace")
         title = chi_text_cv.title_of(text)
-        if title in chi_text_cv.TECHNIQUES and "instrument model:  chi" in text.lower():
+        if title in chi_text_cv.TECHNIQUES and chi_text_cv.has_model(text):
             candidates.append(_candidate(
                 "chi_text_cv", chi_text_cv.TECHNIQUES[title][0], 0.98,
                 ["CHI 文本导出标题 %s 与 Instrument Model 标识" % text.splitlines()[1].strip(),

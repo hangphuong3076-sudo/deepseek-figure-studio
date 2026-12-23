@@ -449,7 +449,7 @@
     return null;
   }
 
-  function reparseDelimitedText(rawText, options) {
+  function reparseDelimitedText(rawText, options, header) {
     var detected = null;
     try {
       if (global.FigData && typeof global.FigData.detectDelimiter === 'function') {
@@ -459,7 +459,7 @@
     var opts = {
       delimiter: options && options.delimiter && options.delimiter !== 'auto'
         ? options.delimiter : (detected || 'auto'),
-      header: true
+      header: header !== false
     };
     if (options && options.numberFormat && options.numberFormat !== 'plain') {
       opts.numberFormat = options.numberFormat;
@@ -514,18 +514,27 @@
     } catch (e) { return []; }
   }
 
-  function recommendList(stats, opts) {
+  function recommendList(stats, opts, provenance) {
     // Templates.recommend is the APP-API reuse point; fall back to the kernel.
     // R7：向导第 2 步需要全量可用模板（推荐/可用/不适合徽标按分数区分），
     // 因此向导路径传 n:WIZARD_RECOMMEND_N；旧推荐对话框仍用默认 n=5。
-    var n = (opts && opts.n) || 5;
+    var spectrum = provenance && provenance.reader === 'spectrum_text';
+    var n = spectrum ? WIZARD_RECOMMEND_N : ((opts && opts.n) || 5);
+    function rank(list) {
+      var ranked = chartCategoryFirst(onlyApplicable(list));
+      if (spectrum) {
+        var line = ranked.findIndex(function (rec) { return rec.template_id === 'tpl-line'; });
+        if (line > 0) ranked.unshift(ranked.splice(line, 1)[0]);
+      }
+      return ranked;
+    }
     try {
       if (global.Templates && typeof global.Templates.recommend === 'function') {
         var list = global.Templates.recommend(stats, { n: n });
-        if (Array.isArray(list) && list.length) return chartCategoryFirst(onlyApplicable(list));
+        if (Array.isArray(list) && list.length) return rank(list);
       }
     } catch (e) { /* fall through to kernel */ }
-    return chartCategoryFirst(onlyApplicable(global.FigPresets.recommend(stats, { n: n })));
+    return rank(global.FigPresets.recommend(stats, { n: n }));
   }
   // 向导模板列表上限：覆盖当前全部模板并留增长余量（recommend 返回
   // 全部模板按分数排序后截断，n 只是截断长度）。
@@ -653,6 +662,10 @@
       if (!element || element.type !== 'chart' || !isObj(element.chart) || !isObj(element.chart.data)) return;
       var stored = JSON.parse(JSON.stringify(provenance));
       element.chart.data.source_info = stored;
+      if (stored.line_order === 'input' && ['line', 'line_multi'].indexOf(element.chart.chartType) >= 0) {
+        var presentation = element.chart.presentation || (element.chart.presentation = {});
+        presentation.plot = Object.assign({}, presentation.plot || {}, { lineOrder: 'input' });
+      }
       if (stored.locator) {
         element.chart.data.source_ref = stored.locator;
         element.chart.data.ref = stored.locator;
@@ -833,7 +846,7 @@
       }
       var xLabel = axisLabel(mapping && mapping.x, info.default_x, labels[0]);
       var yLabel = axisLabel(mapping && mapping.y, info.default_y, labels[1]);
-      if (flow.dataset.technique === 'cv') {
+      if (['cv', 'lsv', 'voltammetry'].indexOf(flow.dataset.technique) >= 0) {
         var params = flow.dataset.acquisition || {};
         var ref = Object.keys(params).filter(function (key) {
           return /reference.*electrode|参比电极/i.test(key);
@@ -841,12 +854,16 @@
         if (ref) {
           var refValue = params[ref] && params[ref].value !== undefined
             ? params[ref].value : params[ref];
-          xLabel = 'Potential vs ' + refValue + ' (V)';
+          var potential = firstBlock.columns.find(function (c) { return mapping && c.name === mapping.x; });
+          if (potential && /^potential/.test(potential.quantity)) {
+            xLabel = 'Potential vs ' + refValue + (potential.unit ? ' (' + potential.unit + ')' : '');
+          }
         }
       }
       var techniqueNames = {
         xps: 'XPS', raman: 'Raman', xrd: 'XRD', ftir: 'FTIR',
         bet: 'BET', uvvis: 'UV-Vis', eds: 'EDS', cv: 'Cyclic voltammetry',
+        lsv: 'Linear sweep voltammetry', voltammetry: 'Voltammetry',
         eis: 'EIS Nyquist', gcd: 'Galvanostatic cycling',
         battery_cycle: 'Battery cycling', amperometric: 'Amperometric i-t',
         tga: 'TGA', dsc: 'DSC',
@@ -859,6 +876,15 @@
           xLabel: xLabel,
           yLabel: yLabel
         });
+        if (flow.dataset.line_order === 'input') {
+          ['x', 'y'].forEach(function (axis) {
+            var column = firstBlock.columns.find(function (c) { return mapping && mapping[axis] === c.name; });
+            if (column && column.unit) {
+              chart.statistics = chart.statistics || {};
+              chart.statistics['unit_' + axis] = column.unit;
+            }
+          });
+        }
         chart.characterization = Object.assign({}, chart.characterization || {}, {
           technique: techniqueNames[flow.dataset.technique] || flow.dataset.technique,
           x_reverse: info.x_reversed === true,
@@ -979,6 +1005,22 @@
       var built = global.FigPresets.templateFromStats(templateId, buildData, opts);
       if (opts.canvas_fill == null) fitBuiltIntoCanvas(built, canvasRes.canvas);
       instrumentCharacterization(built, mapping);
+      if (provenance && provenance.reader === 'spectrum_text') {
+        // Match the committed chart even if the acquired x values reverse direction.
+        attachSourceInfo(built.elements, provenance);
+      }
+      var flow = wizardOpts.instrumentFlow;
+      if (flow && flow.dataset.line_order === 'input' && ctx && ctx.instrumentMode === 'overlay' &&
+          ctx.instrumentSelection && ctx.instrumentSelection.length > 1) {
+        // Check the preview as well as the commit, before any new tab is opened.
+        (built.elements || []).forEach(function (el) {
+          var spec = el.chart;
+          if (!spec || (spec.chartType !== 'line' && spec.chartType !== 'line_multi')) return;
+          global.FigData.linePathOrder(Object.assign({}, spec, {
+            data: { source_info: { line_order: 'input', scan_mapping: { group: 'Block' } } }
+          }));
+        });
+      }
       built.effectiveCanvas = canvasRes.canvas;
       built._canvasOps = canvasRes.ops;
       return built;
@@ -989,7 +1031,7 @@
         parseCfg = {
           options: { delimiter: 'auto', numberFormat: 'plain' },
           reparse: function (options) {
-            return reparseDelimitedText(parseInfo.rawText, options);
+            return reparseDelimitedText(parseInfo.rawText, options, parseInfo.header);
           },
           detectedDelimiter: parseInfo.detectedDelimiter || null,
           hint: parseInfo.sniff || null
@@ -1004,7 +1046,7 @@
           ? wizardOpts.instrumentFlow.recommendations : (function () {
           try {
             var st = global.FigData.columnStats(data);
-            var big = recommendList(st, { n: WIZARD_RECOMMEND_N });
+            var big = recommendList(st, { n: WIZARD_RECOMMEND_N }, provenance);
             if (big.length) return big;
           } catch (e) { /* 回退 recs */ }
           return recs;
@@ -1020,7 +1062,7 @@
           }
           try {
             var st = global.FigData.columnStats(d);
-            return recommendList(st, { n: WIZARD_RECOMMEND_N });
+            return recommendList(st, { n: WIZARD_RECOMMEND_N }, provenance);
           } catch (e) { return recs; }
         },
         allowCellEdit: wizardOpts.allowCellEdit !== false,
@@ -1096,6 +1138,10 @@
               } else {
                 buildResult = buildDraftShared(templateId, mapping, canvasChoice, title, ctx);
                 commitProv = provenanceForCommit(flow.sourceInfo, ctx);
+                if (commitProv.scan_mapping) {
+                  commitProv.blocks = selectedBlocks.map(function (b) { return { id: b.id, label: b.label }; });
+                  if (selectedBlocks.length > 1) commitProv.scan_mapping.group = 'Block';
+                }
                 var confirmedElements = xpsElementsForCommit(flow, ctx.confirmedElements);
                 if (confirmedElements) commitProv.elements = confirmedElements;
                 attachSourceInfo(buildResult.elements, commitProv);
@@ -1265,7 +1311,7 @@
     var stats, recs;
     try {
       stats = global.FigData.columnStats(data);
-      recs = recommendList(stats);
+      recs = recommendList(stats, null, provenance);
     } catch (err) {
       toastError('解析数据失败：' + err.message);
       if (cb) cb(err);
@@ -1279,14 +1325,46 @@
     openDataWizard(app, data, filename, recs, provenance, cb, parseInfo, wizardOpts);
   }
 
-  function applyDataTable(text, filename, cb, rawBytes) {
+  // The workbench, MCP and two-panel reader share the same byte-level parser.
+  // Only explicitly identified tables can use the generic delimiter controls.
+  function applyTxt(bytes, filename, cb) {
+    setReadingStatus(filename, true);
+    return global.fetch('/api/import-txt', {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes
+    }).then(function (res) {
+      return res.json().then(function (result) {
+        if (!res.ok || !result.ok) throw new Error(result.error || 'TXT 解析失败');
+        if (result.kind === 'table') {
+          var text = new global.TextDecoder('utf-8', { fatal: true }).decode(bytes);
+          if (result.skip_lines) text = text.split(/\r\n?|\n/).slice(result.skip_lines).join('\n');
+          return applyDataTable(text, filename, cb, bytes, result);
+        }
+        if (result.kind !== 'spectrum' || !result.data) throw new Error('TXT 解析结果不完整');
+        var source = sourceInfoForTable(result.data, filename, bytes);
+        source.headers = result.headers;
+        source.reader = 'spectrum_text';
+        source.line_order = 'input';
+        return applyParsedDataTable(result.data, filename, cb, source, null, {
+          skipMemory: true,
+          reuseNote: '已读取 ' + result.data.rows.length + ' 个双列数据点，保留 ' +
+            result.headers.length + ' 行注释或表头。请核对横纵轴含义和单位。'
+        });
+      });
+    }).finally(function () { setReadingStatus(filename, false); });
+  }
+
+  function applyDataTable(text, filename, cb, rawBytes, txtTable) {
+    if (extOf(filename) === 'txt' && !txtTable) {
+      return applyTxt(rawBytes || utf8Bytes(text), filename, cb);
+    }
     var data, provenance, parseInfo = null;
     try {
       if (isDelimitedTextFile(filename)) {
-        var parsedText = reparseDelimitedText(text, null);
+        var parsedText = reparseDelimitedText(text, null, txtTable && txtTable.header);
         data = parsedText.data;
         parseInfo = {
           rawText: text,
+          header: txtTable && txtTable.header,
           sniff: parsedText.hint,
           detectedDelimiter: parsedText.detectedDelimiter ||
             (parsedText.hint && parsedText.hint.delimiter) || null
@@ -1295,6 +1373,10 @@
         data = parseTable(text, filename);
       }
       provenance = sourceInfoForTable(data, filename, rawBytes || null, null, text);
+      if (txtTable) {
+        provenance.headers = txtTable.headers;
+        provenance.has_header = txtTable.header;
+      }
     } catch (err) {
       toastError('解析数据失败：' + err.message);
       if (cb) cb(err);
@@ -1368,6 +1450,17 @@
         return { id: block.id, label: block.label };
       })
     };
+    if (dataset.line_order === 'input') {
+      out.line_order = 'input';
+      var axes = {};
+      out.warnings = dataset.warnings || [];
+      out.column_units = {};
+      blocks[0].columns.forEach(function (column) {
+        if (column.unit) out.column_units[column.name] = column.unit;
+        if (column.role === 'x' || column.role === 'y') axes[column.role] = column.name;
+      });
+      if (axes.x && axes.y) out.scan_mapping = axes;
+    }
     if (blocks.length === 1) {
       out.block_id = blocks[0].id;
       out.block_label = blocks[0].label;
@@ -1440,8 +1533,10 @@
       blocks.some(function (block) { return betBranches(block).length > 1; });
     var defaultMode = blocks.length > 12 ? 'overlay' :
       (dataset.technique === 'xps' ? 'each' :
-      (betBranchBlocks || ['cv', 'eis', 'battery_cycle'].indexOf(dataset.technique) >= 0
+      (betBranchBlocks || ['cv', 'lsv', 'voltammetry', 'eis', 'battery_cycle'].indexOf(dataset.technique) >= 0
         ? 'overlay' : 'each'));
+    var plainScan = dataset.line_order === 'input' && dataset.technique !== 'cv';
+    if (plainScan) defaultMode = blocks.length > 1 ? 'overlay' : 'each';
     function columnFor(block, quantity, role) {
       var match = block.columns.filter(function (column) {
         return (quantity && column.quantity === quantity) || column.role === role;
@@ -1566,6 +1661,7 @@
       return { columns: columns, rows: rows };
     }
     var templateIds = (info.templates || []).slice();
+    if (plainScan) templateIds = [defaultMode === 'overlay' ? 'tpl-line-multi' : 'tpl-line'];
     if (dataset.technique === 'bet' && !betBranchBlocks && !betWideBranches) {
       var lineTemplate = templateIds.indexOf('tpl-line');
       if (lineTemplate > 0) {
@@ -1657,9 +1753,10 @@
 
   function routeInstrumentOrTable(file, cb) {
     var type = String(file && file.type || '').toLowerCase();
-    if (['tsv', 'json'].indexOf(extOf(file && file.name)) >= 0 ||
+    var ext = extOf(file && file.name);
+    if (ext !== 'txt' && (['tsv', 'json'].indexOf(ext) >= 0 ||
         type === 'application/json' ||
-        type === 'text/tab-separated-values') {
+        type === 'text/tab-separated-values')) {
       return applyDataFile(file, cb);
     }
     return postInstrumentDetect(file).then(function (result) {
@@ -1682,9 +1779,8 @@
       if (cb) cb(error);
       return null;
     }).catch(function (err) {
-      if (isSpreadsheetFile(file) || extOf(file && file.name) === 'txt' ||
-          extOf(file && file.name) === 'csv' || type === 'text/csv' ||
-          String(file && file.type || '').toLowerCase() === 'text/plain') {
+      if (ext !== 'txt' && (isSpreadsheetFile(file) ||
+          ext === 'csv' || type === 'text/csv' || type === 'text/plain')) {
         return legacyTableImport(file, cb);
       }
       toastError(err.message);
@@ -1728,6 +1824,7 @@
     requireApp();
     return readArrayBuffer(file).then(function (buffer) {
       var bytes = new Uint8Array(buffer);
+      if (extOf(file.name) === 'txt') return applyTxt(bytes, file.name, cb);
       if (typeof global.TextDecoder !== 'function') throw new Error('当前环境缺少 UTF-8 TextDecoder');
       var text = new global.TextDecoder('utf-8').decode(bytes);
       if (text.length > LARGE_TABLE_TEXT) {
@@ -2655,7 +2752,7 @@
     var stats, recs;
     try {
       stats = global.FigData.columnStats(data);
-      recs = recommendList(stats);
+      recs = recommendList(stats, null, provenance);
     } catch (err) {
       toastError('解析数据失败：' + err.message);
       if (cb) cb(err);

@@ -202,6 +202,13 @@
   // Handlers receive args (plain JSON object) and return JSON-safe data.
   // ------------------------------------------------------------------
 
+  // Match the renderer's canonical value representation byte for byte.
+  // Load Node's SHA-256 implementation only when hashing a table.
+  function tableFingerprint(data) {
+    var text = global.FigDiagram.stableStringify({columns: data.columns, rows: data.rows});
+    return require('node:crypto').createHash('sha256').update(text, 'utf8').digest('hex');
+  }
+
   function reqObj(args, field) {
     var v = args ? args[field] : undefined;
     if (v === undefined || v === null) {
@@ -270,7 +277,20 @@
     },
     'ops.apply_all': function (args) {
       var opts = args && isPlainObject(args.opts) ? args.opts : optObj(args, 'ctx');
-      return global.FigOps.applyAll(reqObj(args, 'doc'), reqObj(args, 'ops'), opts);
+      var result = global.FigOps.applyAll(reqObj(args, 'doc'), reqObj(args, 'ops'), opts);
+      if (opts.returnHistoryDigest === true && result.changed && result.applied > 0) {
+        // Hash before filling the new row, exactly as the separate doc.sha256
+        // call did. A missing digest must not invalidate a completed edit.
+        try {
+          // Identical canonical bytes, without a second full UTF-8 buffer
+          // or a WebCrypto worker pool for this synchronous bridge call.
+          result.history_digest = require('node:crypto').createHash('sha256')
+            .update(global.FigDoc.serialize(result.doc), 'utf8').digest('hex');
+        } catch (err) {
+          result.history_digest = null;
+        }
+      }
+      return result;
     },
     'ops.validate_all': function (args) {
       return global.FigOps.validateAll(reqObj(args, 'ops'), reqObj(args, 'doc'));
@@ -319,12 +339,23 @@
     },
 
     // --- FigData ---
+    'data.table_fingerprint': function (args) {
+      // Use the same number spelling, key ordering and value-only digest as set_chart_data.
+      return tableFingerprint({ columns: reqObj(args, 'columns'), rows: reqObj(args, 'rows') });
+    },
     'data.parse_csv': function (args) {
       return global.FigData.parseCSV(reqObj(args, 'text'),
-        { delimiter: args ? args.delimiter : undefined, header: args ? args.header : undefined });
+        { delimiter: args ? args.delimiter : undefined, header: args ? args.header : undefined,
+          strictTable: args && args.strictTable === true });
     },
     'data.parse_json': function (args) { return global.FigData.parseJSON(reqObj(args, 'text')); },
     'data.column_stats': function (args) { return global.FigData.columnStats(reqObj(args, 'data')); },
+    'data.workbook_preview': function (args) {
+      // The table is already crossing the bridge for stats. Hash that same
+      // snapshot here so a later inline edit cannot redefine the import.
+      var data = reqObj(args, 'data');
+      return {stats: global.FigData.columnStats(data), sha256: tableFingerprint(data)};
+    },
     'data.infer_chart_type': function (args) {
       return global.FigData.inferChartType(reqObj(args, 'column_stats'));
     },
@@ -403,7 +434,12 @@
       return global.FigScience.audit(reqObj(args, 'doc'));
     },
 
-    'lineage.audit': function (args) { return global.FigLineage.audit(reqObj(args, 'doc')); },
+    'lineage.audit': function (args) {
+      var doc = reqObj(args, 'doc');
+      return args.reply_mode === 'compact'
+        ? global.FigLineage.auditSummary(doc, args.query, jsonSafe)
+        : global.FigLineage.audit(doc, args.query);
+    },
     'lineage.lookup': function (args) { return global.FigLineage.lookup(reqObj(args, 'doc'), args && args.query || {}); }
   };
 

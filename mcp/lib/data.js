@@ -344,6 +344,32 @@
     return out;
   }
 
+  // 行序属于连线语义。只有显式选择或来源明确声明时，普通折线才按采集顺序连线；
+  // 旧工程、面积图、专用表征图的既有排序规则不变。
+  function linePathOrder(spec) {
+    if (!spec || (spec.chartType !== "line" && spec.chartType !== "line_multi")) return null;
+    var source = spec.data && spec.data.source_info;
+    var fromInput = source && source.line_order === "input";
+    var scan = fromInput && source.scan_mapping;
+    if (spec.characterization && !scan) return null;
+    var plot = (presOf(spec) || {}).plot;
+    var order = plot && plot.lineOrder;
+    if (order != null && order !== "x" && order !== "input") throw new Error("lineOrder 仅允许 x 或 input");
+    // 只有仪器明确绑定扫描列时，采集顺序和分段才是强约束。通用表仍可覆盖默认行序。
+    if (scan && typeof scan === "object" && !Array.isArray(scan)) {
+      if (order === "x") throw new Error("伏安扫描必须保留采集顺序，请将 lineOrder 设为 input 或清除该设置");
+      var mapping = spec.mapping || {};
+      if (scan.group && (spec.chartType !== "line_multi" || mapping.group !== scan.group ||
+          (Array.isArray(mapping.ys) && mapping.ys.length > 1))) {
+        throw new Error("多段扫描必须使用 line_multi 并按「" + scan.group + "」列分组，不能将不同采集段连成一条线");
+      }
+      if (Array.isArray(scan.ys) && scan.ys.length > 1 && spec.chartType === "line") {
+        throw new Error("多列扫描必须使用 line_multi，或只选择一个扫描块");
+      }
+    }
+    return order || (fromInput ? "input" : null);
+  }
+
   // R4-HB：宽表多纵轴序列（mapping.ys）。每列一条系列，g=列名（同时作点键盐）。
   // mode/cats 由「x 有效且至少一列 y 为数值」的行决定，与单 y 口径一致。
   function prepareWideSeries(ctx, xIdx, yColNames) {
@@ -396,7 +422,7 @@
         if (xp === null) continue;
         pts.push({ x: xp, y: yv, g: yColNames[c], source_row: i, raw_x: xv, raw_y: row[yIdxs[c]] });
       }
-      pts.sort(function (a, b) { return a.x - b.x; });
+      if (linePathOrder(ctx.chartSpec) !== "input") pts.sort(function (a, b) { return a.x - b.x; });
       series.push({ key: yColNames[c], axisName: yColNames[c], points: pts });
     }
     var allPts = [];
@@ -1303,7 +1329,7 @@
   }
 
   // RFC4180-style state machine; returns array of rows (arrays of raw strings)
-  function splitCSV(text, delim) {
+  function splitCSV(text, delim, strict) {
     var rows = [], row = [], field = "", inQ = false;
     var i = 0, n = text.length;
     if (text.charCodeAt(0) === 0xFEFF) i = 1; // strip BOM
@@ -1314,10 +1340,17 @@
       if (inQ) {
         if (ch === '"') {
           if (text.charAt(i + 1) === '"') { field += '"'; i += 2; }
-          else { inQ = false; i += 1; }
+          else {
+            inQ = false; i += 1;
+            if (strict && i < n && text[i] !== delim && text[i] !== "\r" && text[i] !== "\n") {
+              throw new Error("表格第 " + (rows.length + 1) + " 行的结束引号后应为分隔符或换行");
+            }
+          }
         } else { field += ch; i += 1; }
       } else if (ch === '"' && field === "") {
         inQ = true; i += 1;
+      } else if (strict && ch === '"') {
+        throw new Error("表格第 " + (rows.length + 1) + " 行有未转义的引号");
       } else if (ch === delim) {
         endField(); i += 1;
       } else if (ch === "\n") {
@@ -1330,6 +1363,7 @@
         field += ch; i += 1;
       }
     }
+    if (strict && inQ) throw new Error("表格第 " + (rows.length + 1) + " 行缺少结束引号");
     if (field !== "" || row.length > 0 || inQ) endRow();
     return rows;
   }
@@ -1352,7 +1386,7 @@
       throw new Error("parseCSV：delimiter 仅支持 ','、';'、'\\t' 或 \"auto\"");
     }
 
-    var rowsRaw = splitCSV(text, delimiter);
+    var rowsRaw = splitCSV(text, delimiter, opts.strictTable === true);
     rowsRaw = rowsRaw.filter(function (r) {
       return !(r.length === 1 && r[0] === ""); // drop blank lines
     });
@@ -1386,6 +1420,11 @@
         out.push(readCell(j < src.length ? src[j] : "", numberFormat));
       }
       rows.push(out);
+    }
+    // A recipe must be able to check the source identities before generic
+    // auto-naming / deduplication. Leave the normal table API unchanged.
+    if (header && opts.strictTable === true) {
+      return { columns: columns, rows: rows, rawHeader: rowsRaw[0] };
     }
     return { columns: columns, rows: rows };
   }
@@ -2038,7 +2077,7 @@
   // pts 元素需含数值 x/y（x 与 axisRangeOf("x") 同单位）。
   // 返回 null=未限定 x 范围；返回数组（可为空）=限定后可见 y 值集合，
   // 空数组表示窗口内无可见数据（调用方不应回退全量域）。
-  function visibleYValues(pts, xr, interp) {
+  function visibleYValues(pts, xr, interp, keepVertical) {
     if (!xr) return null;
     if (!pts || !pts.length) return [];
     var out = [];
@@ -2065,7 +2104,8 @@
       var xa = Math.min(q.x, p.x), xb = Math.max(q.x, p.x);
       var a = Math.max(xa, lo), b = Math.min(xb, hi);
       if (!(a <= b)) continue;
-      out.push(yAt(q, p, a), yAt(q, p, b));
+      if (keepVertical && p.x === q.x) out.push(q.y, p.y);
+      else out.push(yAt(q, p, a), yAt(q, p, b));
     }
     return out;
   }
@@ -2092,7 +2132,8 @@
 
   function clipOpenTag(ctx) {
     if (!clipWanted(ctx)) return "";
-    if (!ctx.__clipId) ctx.__clipId = uid("figclip");
+    if (!ctx.__clipId) ctx.__clipId = Number.isSafeInteger(ctx.chartClipIndex)
+      ? "figclip-" + ctx.chartClipIndex : uid("figclip");
     return '<g clip-path="url(#' + ctx.__clipId + ')">';
   }
 
@@ -2695,6 +2736,16 @@
     var parts = [];
     for (var si = 0; si < seriesBands.length; si++) {
       var sb2 = seriesBands[si];
+      // 按 x 聚合会把往返扫的两支混成均值。仅逐点误差棒具有独立的来源行。
+      if (linePathOrder(ctx.chartSpec) === "input" && sb2.pts.length > 1) {
+        var increasing = sb2.pts[1].px > sb2.pts[0].px;
+        for (var bi0 = 1; bi0 < sb2.pts.length; bi0++) {
+          var dx = sb2.pts[bi0].px - sb2.pts[bi0 - 1].px;
+          if (!dx || (dx > 0) !== increasing) {
+            throw new Error("按采集顺序连线且横坐标重复或折返时，请使用长表逐点误差棒或分支绘制，不能按 x 合并误差带");
+          }
+        }
+      }
       // 按 x 类别归并（同 x 多点取均值，与折线同 x 语义一致）
       var byX = {}, order = [];
       for (var j = 0; j < sb2.pts.length; j++) {
@@ -2877,6 +2928,15 @@
 
     var yMaxW = 0;
     var yLabels = noCP ? [] : (o.yTickLabels || []);
+    if (o.topYTick && yLabels.length) {
+      // A spectrum may end exactly on a labelled tick. In a cropped chart the
+      // panel's outer margin is gone. Leave one em above the tick's baseline
+      // (drawFrameAxes positions that baseline 0.35 f below the tick).
+      var yTickStyle = presAxisStyle(ctx, "y").tick || {};
+      var yTickSize = typeof yTickStyle.fontSizePt === "number"
+        ? fontPx(yTickStyle.fontSizePt, ctx.dpi) : f;
+      if (!yTickStyle.hidden) padTop = Math.max(padTop, yTickSize - 0.35 * f);
+    }
     for (var i = 0; i < yLabels.length; i++) {
       var lw = textW(yLabels[i], f);
       if (lw > yMaxW) yMaxW = lw;
@@ -2955,7 +3015,20 @@
       padRight += cbStripW;
     }
     if (o.extraRight) padRight += o.extraRight;
+    // Fixed physical margins apply only to paired figures with an inset or no key.
+    var pair = (presOf(ctx.chartSpec) || {}).pair;
+    if (pair && Array.isArray(pair.padding) && pair.padding.length === 4 &&
+        pair.padding.every(function (v) { return Number.isFinite(v) && v >= 0; }) &&
+        /^(inside-|none)/.test(legendPos(ctx))) {
+      var mm = ctx.dpi / 25.4;
+      padLeft = pair.padding[0] * mm;
+      padTop = pair.padding[1] * mm;
+      padRight = pair.padding[2] * mm;
+      padBottom = pair.padding[3] * mm;
+    }
 
+    // A crowded pair uses a measured strip above the frame without changing its width.
+    if (ctx.pairStrip) padTop += ctx.pairStrip.height;
     var pw = ctx.W - padLeft - padRight;
     var ph = ctx.H - padTop - padBottom;
     if (pw < 30 || ph < 30) {
@@ -3047,6 +3120,7 @@
     // R5：axisWidthPt=0 → 不画轴线/框线（刻度线宽度独立回退，刻度仍可见）
     var tickW = axW > 0 ? axW : STYLE_DEFAULTS.tickWidthPt * u;
     if (axW > 0) {
+      axExtra += ' data-chart-part="axis-frame"';
       parts.push(lineEl(x0, y0, x0, yb, STYLE_DEFAULTS.axisColor, axExtra));
       parts.push(lineEl(x0, yb, x0 + pw, yb, STYLE_DEFAULTS.axisColor, axExtra));
       if (plot.frame === "box") {
@@ -3197,7 +3271,7 @@
     }
 
     if (ctx.axes.xLabel) {
-      parts.push(text(x0 + pw / 2, yb + f * 1.25 + fr.titleF, ctx.axes.xLabel, {
+      parts.push(text(x0 + pw / 2, yb + f * ((presOf(ctx.chartSpec) || {}).pair ? 1.8 : 1.25) + fr.titleF, ctx.axes.xLabel, {
         anchor: "middle",
         size: (typeof titleStyleX.fontSizePt === "number") ? fontPx(titleStyleX.fontSizePt, ctx.dpi) : fr.titleF,
         fill: titleStyleX.color || undefined,
@@ -3244,8 +3318,16 @@
       if (style.dash && style.dash !== "solid" && style.dash !== "none") {
         extra += ' stroke-dasharray="' + dashPt(style.dash, u) + '"';
       }
-      return lineEl(x, y, x + D.legendLineLenPt * u, y, it.color,
-        extra);
+      if (it.pairDash) extra += ' stroke-dasharray="' + esc(it.pairDash) + '"';
+      var sample = lineEl(x, y, x + D.legendLineLenPt * u, y, it.color, extra);
+      if ((presOf(ctx.chartSpec) || {}).pair && it.key) {
+        var sym = effSeriesStyle(ctx, it.key, 0).marker;
+        if (sym && sym !== "none") {
+          sample += markerShapeEl(x + D.legendLineLenPt * u / 2, y,
+            effPlot(ctx).markerSizePt * u / 2, it.color, "", sym);
+        }
+      }
+      return sample;
     }
     if (it.kind === "marker") {
       // H1：散点图例标记直径＝该系列点实际直径，但不超过图例字号
@@ -3273,17 +3355,18 @@
     if (!ctx) return;
     var arr = ctx.__geom || (ctx.__geom = []);
     if (arr.length < GEOM_MAX) arr.push(g);
+    else if (ctx.pairProbe) ctx.geomOverflow = true;
   }
 
   // 图例内角度量：条目宽度/字号/行高与 drawLegend 实际排版同一来源。
-  function legendInsideMetrics(ctx, fr) {
+  function legendInsideMetrics(ctx, fr, maxColumns) {
     var items = fr.legend || [];
     var u = ctx.dpi / 72;
     var lp = presLegendStyle(ctx);
     var size = (typeof lp.fontSizePt === "number") ? fontPx(lp.fontSizePt, ctx.dpi) : fr.tickF;
     var gap = STYLE_DEFAULTS.legendGapPt * u;
     var rowH = size * STYLE_DEFAULTS.legendRowRatio;
-    var columns = Math.max(1, lp.columns || 1);
+    var columns = Math.max(1, maxColumns || lp.columns || 1);
     var rows = Math.ceil(items.length / columns);
     var infos = [];
     var colWidths = new Array(columns).fill(0);
@@ -3292,6 +3375,12 @@
       var swW = legendSwatchW(ctx, it);
       var lb = legendLabel(it);
       var w = swW + gap + textW(lb, size);
+      // Include wide glyphs (e.g. repeated W) and exponent signs in pair keys.
+      if (ctx.pairKey) {
+        var extra = (lb.match(/[WM@%]/g) || []).length * 0.4 +
+          (lb.match(/[A-LN-VX-Z+°−]/g) || []).length * 0.12;
+        w += size * extra;
+      }
       infos.push({ it: it, swW: swW, lb: lb, w: w });
       var col = i % columns;
       if (w > colWidths[col]) colWidths[col] = w;
@@ -3415,6 +3504,47 @@
     return best;
   }
 
+  // Paired line charts have a stricter policy than the general "inside-best"
+  // scorer. A single cap, point or crossing rejects the entire legend box.
+  function choosePairLegend(ctx, pair) {
+    var fr = ctx.__plotFrame;
+    var m = legendInsideMetrics(ctx, fr);
+    if (!m.rows) return {position: "inside-tl"};
+    var corners = INSIDE_LEGEND_CORNERS.slice();
+    var first = corners.indexOf(pair.preferredLegend);
+    if (first > 0) corners.unshift(corners.splice(first, 1)[0]);
+    for (var i = 0; i < corners.length && !ctx.geomOverflow; i++) {
+      var b = insideCornerBox(m, fr, corners[i]);
+      if (b.x0 < fr.x0 || b.x1 > fr.x0 + fr.pw ||
+          b.y0 < fr.y0 || b.y1 > plotDataBottom(fr)) continue;
+      var blocked = (ctx.__geom || []).some(function (g) {
+        var pad = m.u * (m.frame ? 3 : 1.5) + (g.radius || 0);
+        var box = {x0: b.x0 - pad, y0: b.y0 - pad, x1: b.x1 + pad, y1: b.y1 + pad};
+        if (g.t === "rect") return rectOverlapArea(g, box) > 0;
+        if (g.t === "pt") return ptOverlap(box, g.x, g.y, g.r) > 0;
+        if (g.t === "seg") return !!clipSegRect(g.x1, g.y1, g.x2, g.y2, box);
+        if (g.t === "line") {
+          for (var j = 1; j < g.pts.length; j++) {
+            var a = g.pts[j - 1], z = g.pts[j];
+            if (clipSegRect(a.x, a.y, z.x, z.y, box)) return true;
+          }
+        }
+        return false;
+      });
+      if (!blocked) return {position: corners[i]};
+    }
+    // Try a bounded number of column layouts. No font shrinking, relabelling
+    // or unbounded retries; keep at least 70% of the original plot height.
+    for (var n = Math.min(8, fr.legend.length); n > 0; n--) {
+      var strip = legendInsideMetrics(ctx, fr, n);
+      strip.height = strip.rows * strip.rowH + 2 * strip.pad;
+      if (strip.maxW + 2 * strip.pad <= fr.pw && strip.height <= 0.30 * fr.ph) {
+        return {position: "inside-tl", strip: strip};
+      }
+    }
+    throw new Error("PAIR_LEGEND_NO_SPACE：图例无法安全放入双图，请核对样品简称或增大图幅");
+  }
+
   function drawLegend(ctx, fr) {
     var items = fr.legend || [];
     if (ctx.legendCapture && typeof ctx.legendCapture === "object") {
@@ -3446,7 +3576,7 @@
       // R5：绘图区内角落图例，带内边距；可选白底细框。
       // 返工：四角统一由 legendInsideMetrics/insideCornerCy 排版，
       // 底部两角自下而上堆叠。
-      var lm = legendInsideMetrics(ctx, fr);
+      var lm = ctx.pairStrip || legendInsideMetrics(ctx, fr);
       var right = fr.x0 + fr.pw - lm.pad;
       var left = fr.x0 + lm.pad;
       var anchorRight = pos === "inside-tr" || pos === "inside-br";
@@ -3457,13 +3587,17 @@
         var lx = anchorRight ? right - lm.maxW + lm.colOffsets[col]
           : left + lm.colOffsets[col];
         var cy = insideCornerCy(lm, fr, pos, row);
+        if (ctx.pairStrip) {
+          lx = fr.x0 + (fr.pw - lm.maxW) / 2 + lm.colOffsets[col];
+          cy -= lm.height;
+        }
         var sw = legendSwatch(ctx, inf.it, lx, cy, lm.size);
         var tx = lx + inf.swW + lm.gap;
         var txEl = text(tx, cy + lm.size * 0.35, inf.lb,
-          { size: lm.size, fill: lm.fill, part: "legend", seriesKey: inf.it.key });
+          { size: lm.size, fill: lm.fill, part: inf.it.part || "legend", seriesKey: inf.it.key });
         entries.push({
           svg: sw + txEl,
-          x0: lx, y0: cy - lm.size * 0.9, x1: tx + textW(inf.lb, lm.size), y1: cy + lm.size * 0.45
+          x0: lx, y0: cy - lm.size * 0.9, x1: ctx.pairKey ? lx + inf.w : tx + textW(inf.lb, lm.size), y1: cy + lm.size * 0.45
         });
       }
     } else if (pos === "right") {
@@ -3476,7 +3610,7 @@
         entries.push({
           svg: legendSwatch(ctx, it, fr.legendX, y, size) +
             text(tx2, y + size * 0.35, lb2,
-              { size: size, fill: fill, part: "legend", seriesKey: it.key }),
+              { size: size, fill: fill, part: it.part || "legend", seriesKey: it.key }),
           x0: fr.legendX, y0: y - size * 0.9,
           x1: tx2 + textW(lb2, size), y1: y + size * 0.45
         });
@@ -3493,7 +3627,7 @@
         entries.push({
           svg: legendSwatch(ctx, it, x, yy, size) +
             text(tx3, yy + size * 0.35, lb3,
-              { size: size, fill: fill, part: "legend", seriesKey: it.key }),
+              { size: size, fill: fill, part: it.part || "legend", seriesKey: it.key }),
           x0: x, y0: yy - size * 0.9,
           x1: tx3 + textW(lb3, size), y1: yy + size * 0.45
         });
@@ -3517,7 +3651,7 @@
     }
     for (i = 0; i < entries.length; i++) parts.push(entries[i].svg);
     // data-legend-pos 供测试/诊断读取实际生效的图例位置（inside-best 已解析为具体角）
-    return '<g data-legend-pos="' + esc(pos) + '">' + parts.join("") + "</g>";
+    return '<g data-legend-pos="' + esc(ctx.pairStrip ? "top" : pos) + '">' + parts.join("") + "</g>";
   }
 
   function renderSharedLegendSVG(items, opts) {
@@ -4197,7 +4331,10 @@
           ((presOf(ctx.chartSpec) || {}).series || {})[series[s].key] || {})
       });
     }
-    var fr = cartesianFrame(ctx, { yTickLabels: fmtTicks(yTicks), legend: legendItems });
+    var fr = cartesianFrame(ctx, {
+      yTickLabels: fmtTicks(yTicks), legend: legendItems,
+      topYTick: yTicks.length > 0 && yTicks[yTicks.length - 1] >= dom.max - 1e-9
+    });
     // R7：等比展示（characterization.equal_aspect 或 EIS Nyquist technique）——
     // 与 scatter 共用 equalAspectDomains；x 在变换空间展开，用户显式范围
     // 在扩域后仍优先（与 scatter 同一语义，可能破坏等比但尊重用户范围）。
@@ -4654,12 +4791,12 @@
         points[j].x = seen[l];
       }
     }
-    points.sort(function (a, b) { return a.x - b.x; });
+    if (linePathOrder(ctx.chartSpec) !== "input") points.sort(function (a, b) { return a.x - b.x; });
     return { points: points, mode: mode, cats: cats };
   }
 
   function groupPoints(points, keyField) {
-    var series = [], seen = {};
+    var series = [], seen = Object.create(null);
     for (var i = 0; i < points.length; i++) {
       var key = points[i][keyField];
       if (!(key in seen)) { seen[key] = series.length; series.push({ key: key, points: [] }); }
@@ -4709,6 +4846,103 @@
   }
 
   // shared body for line / line_multi / area
+  // Explicit per-row uncertainties only. Replicate reduction belongs upstream:
+  // plotting one group mean at every raw observation would misrepresent the data.
+  function pointIntervals(ctx, points, pool, range) {
+    var stat = ctx.chartSpec.statistics || {};
+    var plot = (presOf(ctx.chartSpec) || {}).plot || {};
+    if (plot.errorStyle === "band" || stat.uncertainty_source !== "column" ||
+        ["line", "line_multi", "scatter"].indexOf(ctx.chartSpec.chartType) < 0) return;
+    if (SPREAD_TYPES.indexOf(stat.spread) < 0) throw new Error("请声明误差类型 SD/SEM/95CI/range");
+    if (Array.isArray(ctx.mapping.ys) && ctx.mapping.ys.length > 1)
+      throw new Error("逐点误差棒请使用长表 x,y,group,error，避免多系列共用错误的误差列");
+    var col = ctx.columns.indexOf(stat.uncertainty_column || ctx.mapping.error);
+    if (col < 0) throw new Error("缺少逐点误差列 uncertainty_column 或 mapping.error");
+    points.forEach(function (p) {
+      var v = toNum(ctx.rows[p.source_row][col]);
+      if (!isFinite(v) || v < 0) throw new Error("第 " + (p.source_row + 1) + " 行误差须为非负有限数");
+      p.interval = [p.y - v, p.y + v];
+      if (!range || ((range.min == null || p.x >= range.min) &&
+                     (range.max == null || p.x <= range.max))) pool.push(p.interval[0], p.interval[1]);
+    });
+  }
+
+  function pointBar(parts, p, x, sy, box, color, u, ctx) {
+    if (!p.interval || x < box.x0 || x > box.x1) return;
+    var top = sy(p.interval[1]), bottom = sy(p.interval[0]);
+    if (bottom < box.y0 || top > box.y1) return;
+    var a = Math.max(box.x0, x - 2 * u), b = Math.min(box.x1, x + 2 * u);
+    if (ctx && ctx.pairProbe) {
+      noteGeom(ctx, {t: "rect", x0: a, x1: b, y0: Math.max(top, box.y0) - 0.35 * u,
+        y1: Math.min(bottom, box.y1) + 0.35 * u});
+    }
+    function cap(y) { return " M " + px(a) + " " + px(y) + " H " + px(b); }
+    var d = "M " + px(x) + " " + px(Math.max(box.y0, top)) + " V " + px(Math.min(box.y1, bottom));
+    if (top >= box.y0) d += cap(top);
+    if (bottom <= box.y1 && bottom !== top) d += cap(bottom);
+    parts.push('<path data-chart-part="error-bar" data-row="' + p.source_row +
+      '" d="' + d + '" stroke="' + esc(color) + '" stroke-width="' + px(0.7 * u) + '" fill="none"/>');
+  }
+
+  // Measurement guides use the same scales and clipping as the original series.
+  function pairGuides(ctx, pair, fr, sx, sy, unit, font) {
+    var items = [], base = pair.baseline;
+    var box = {x0: fr.x0, x1: fr.x0 + fr.pw, y0: fr.y0, y1: plotDataBottom(fr)};
+    function guide(kind, x1, y1, x2, y2, color) {
+      var p = clipSegRect(x1, y1, x2, y2, box);
+      if (!p) return;
+      if (ctx.pairProbe) {
+        noteGeom(ctx, {t: "seg", x1: p[0], y1: p[1], x2: p[2], y2: p[3], radius: 2 * unit});
+      }
+      items.push(lineEl(p[0], p[1], p[2], p[3], color,
+        ' data-chart-part="' + kind + '" stroke-width="' + px(0.72 * unit) +
+        '" stroke-dasharray="' + px(3 * unit) + ' ' + px(2 * unit) + '"'));
+      if (kind !== "baseline" && inRectPx(x2, y2, box, -2 * unit)) {
+        items.push(circleEl(x2, y2, 2 * unit, color, ' data-chart-part="' + kind + '"'));
+      }
+    }
+    if (base) {
+      var a = pair.limits[0], b = pair.limits[1];
+      function fitted(x) { return sy(base.intercept + base.slope * x); }
+      base.windows.forEach(function (w) {
+        var l = Math.max(box.x0, sx(Math.max(w[0], a)));
+        var r = Math.min(box.x1, sx(Math.min(w[1], b)));
+        if (r > l) items.push(rectEl(l, box.y0, r - l, box.y1 - box.y0,
+          "#EFF3F6", ' data-chart-part="baseline-window"'));
+      });
+      if (pair.autoLegend !== true) {
+        var x = box.x0 + 5 * unit, y = box.y0 + 10 * unit;
+        var keyStyle = {size: 6.5 * unit, fontFamily: font, fill: "#19364B", part: "guide-label"};
+        items.push(lineEl(x, y, x + 11 * unit, y, "#143F5A", ' stroke-width="' + px(1.15 * unit) + '"'));
+        items.push(text(x + 14 * unit, y + 2 * unit, pair.rawLabel, keyStyle));
+        y += 10 * unit;
+        items.push(lineEl(x, y, x + 11 * unit, y, "#607889",
+          ' stroke-width="' + px(0.72 * unit) + '" stroke-dasharray="' + px(3 * unit) + ' ' + px(2 * unit) + '"'));
+        items.push(text(x + 14 * unit, y + 2 * unit, "Linear baseline", keyStyle));
+      }
+      guide("baseline", sx(a), fitted(a), sx(b), fitted(b), "#607889");
+      pair.peaks.forEach(function (p) {
+        if (ctx.pairProbe) {
+          // D/G are 16 x 4 mm labels located 5.4 mm above their respective peaks.
+          var mm = ctx.dpi / 25.4;
+          noteGeom(ctx, {t: "rect", x0: sx(p[0]) - 8 * mm, x1: sx(p[0]) + 8 * mm,
+            y0: sy(p[1]) - 5.4 * mm, y1: sy(p[1]) - 1.4 * mm});
+        }
+        guide("height-guide", sx(p[0]), fitted(p[0]), sx(p[0]), sy(p[1]), "#BC4C24");
+      });
+    }
+    (pair.transitions || []).forEach(function (p) {
+      var color = p[2];
+      if (pair.autoLegend === true && typeof p[3] === "string") {
+        var key = stableSeriesKey("group", ctx.mapping.group, p[3]);
+        var item = fr.legend.find(function (it) { return it.key === key; });
+        if (item) color = item.color;
+      }
+      guide("tm-guide", sx(p[0]), box.y1, sx(p[0]), sy(p[1]), esc(color));
+    });
+    return items;
+  }
+
   function drawSeriesChart(ctx, prep, o) {
     // R4-HB：双纵轴——按系列 axisName（宽表列名/长表分组值）分到左右两域；
     // 无 y2 或右域为空时全部走左域，行为与单轴完全一致。
@@ -4717,6 +4951,7 @@
     // R6-4：xMin/xMax 限定时 y 自动域只按可见 x 窗口内的数据计算
     // （线段与窗口边缘线性插值；Origin 式依数据缩放，inset 放大即靠此）。
     var xrDom = axisRangeOf(ctx, "x");
+    var inputOrder = linePathOrder(ctx.chartSpec) === "input";
     var yPadFrac = xrDom ? 0.05 : 0.04;
     for (var si = 0; si < o.series.length; si++) {
       var sName = o.series[si].axisName !== undefined ? o.series[si].axisName : o.series[si].key;
@@ -4724,7 +4959,8 @@
       o.series[si]._right = sRight;
       if (sRight) rightAny = true;
       var pool = sRight ? rightYs : leftYs;
-      var visY = visibleYValues(o.series[si].points, xrDom, true);
+      pointIntervals(ctx, o.series[si].points, pool, xrDom);
+      var visY = visibleYValues(o.series[si].points, xrDom, true, inputOrder);
       if (visY) {
         for (var pi = 0; pi < visY.length; pi++) pool.push(visY[pi]);
       } else {
@@ -4766,6 +5002,31 @@
       }));
     }
 
+    var pair = (presOf(ctx.chartSpec) || {}).pair;
+    if (pair && pair.autoLegend === true) {
+      // Use the same legend layout, line styles and colours for Raman as for
+      // multi-series plots; retain the guide-label tags for export auditing.
+      if (pair.baseline) {
+        var rawKey = stableSeriesKey("series", ctx.mapping.y, ctx.mapping.y);
+        o.legendItems = [
+          {label: pair.rawLabel, kind: "line", key: rawKey, part: "guide-label",
+            color: effSeriesStyle(ctx, rawKey, 0).stroke},
+          {label: "Linear baseline", kind: "line", part: "guide-label", color: "#607889",
+            style: {strokeWidthPt: 0.72, dash: "3 2"}}
+        ];
+      }
+      (o.legendItems || []).forEach(function (it, index) {
+        if (!it.key) return;
+        var style = effSeriesStyle(ctx, it.key, index);
+        it.style = {strokeWidthPt: numOr(style.strokeWidthPt, effPlot(ctx).lineWidthPt)};
+        it.pairDash = style.dash;
+      });
+    }
+    if (pair && pair.legendSuffix) {
+      (o.legendItems || []).forEach(function (it) {
+        if (typeof pair.legendSuffix[it.label] === "string") it.label += pair.legendSuffix[it.label];
+      });
+    }
     var fr = cartesianFrame(ctx, {
       yTickLabels: fmtTicks(yTicks),
       y2TickLabels: y2Ticks ? fmtTicks(y2Ticks) : [],
@@ -4780,6 +5041,15 @@
     var sx = linScale(xd.min, xd.max, fr.x0, fr.x0 + fr.pw);
     noteXScale(ctx, sx);
     var xTicks = buildXTicks(prep, sx, xd);
+    if (pair && pair.potential && prep.mode === "num") {
+      xTicks.forEach(function (tick) {
+        var v = Number(String(tick.label).replace("−", "-"));
+        // Only pad an already formatted value. A small nonzero potential must not become 0.00.
+        if (Number.isFinite(v) && Number(v.toFixed(2)) === v) {
+          tick.label = v.toFixed(2).replace("-", "−");
+        }
+      });
+    }
     // 刻度不得越出绘图区（用户范围裁掉的类别/越界刻度不画标签）
     xTicks = xTicks.filter(function (t) {
       return t.px >= fr.x0 - 1 && t.px <= fr.x0 + fr.pw + 1;
@@ -4789,6 +5059,7 @@
     var i;
     var u = ctx.dpi / 72;
     var plot = effPlot(ctx);
+    if (pair) parts = parts.concat(pairGuides(ctx, pair, fr, sx, sy, u, ctx.fontFamily));
     var defMarkerDia = STYLE_DEFAULTS.lineMarkerDiaPt;
     var errBands = [];
     var wantErrBand = effPlot(ctx) && presOf(ctx.chartSpec) && presOf(ctx.chartSpec).plot &&
@@ -4838,7 +5109,8 @@
       }
       // inside-best：折线顶点即标记位置，记录折线段供图例避让打分
       if (pts.length) {
-        noteGeom(ctx, { t: "line", pts: pts.map(function (p) { return { x: p.px, y: p.py }; }) });
+        noteGeom(ctx, { t: "line", radius: strokeW / 2,
+          pts: pts.map(function (p) { return { x: p.px, y: p.py }; }) });
       }
       // R6-A：数学裁剪，几何必须在
       // 生成期就落在绘图区内。折线按段 Liang-Barsky 裁切、面积/误差带
@@ -4871,8 +5143,11 @@
         var curOpen = false;
         for (i = 0; i + 1 < pts.length; i++) {
           var a = pts[i], b = pts[i + 1];
-          var cs = clipActive ? clipSegRect(a.px, a.py, b.px, b.py, clipRL || clipR) : null;
-          if (!clipActive) cs = [a.px, a.py, b.px, b.py];
+          // 往返线的框内段直接沿用原点，避免逆向浮点插值误差把连续线断成多个 M。
+          var inside = inputOrder && inRectPx(a.px, a.py, clipRL || clipR) &&
+            inRectPx(b.px, b.py, clipRL || clipR);
+          var cs = (!clipActive || inside) ? [a.px, a.py, b.px, b.py] :
+            clipSegRect(a.px, a.py, b.px, b.py, clipRL || clipR);
           if (!cs) { curOpen = false; continue; }
           var fullyIn = !clipActive ||
             (cs[0] === a.px && cs[1] === a.py && cs[2] === b.px && cs[3] === b.py);
@@ -4883,12 +5158,17 @@
           if (!fullyIn) curOpen = false;
         }
         if (dSeg) {
+          var domainY = o.series[s]._right && domR ? domR : dom;
           parts.push('<path d="' + dSeg + '" fill="none" stroke="' + color +
             '" stroke-width="' + px(strokeW) +
             '" stroke-linejoin="round" stroke-linecap="round"' + dashAttr +
-            ' data-chart-part="series" data-series-key="' + esc(seKey) + '"/>');
+            (inputOrder ? ' data-line-order="input"' : "") +
+            ' data-chart-part="series" data-series-key="' + esc(seKey) +
+            '" data-x-scale="' + [xd.min, xd.max, px(sx(xd.min)), px(sx(xd.max))].join(" ") +
+            '" data-y-scale="' + [domainY.min, domainY.max, syS(domainY.min), syS(domainY.max)].join(" ") + '"/>');
         }
       }
+      for (i = 0; i < pts.length; i++) pointBar(parts, pts[i].src, pts[i].px, syS, clipR, color, u, ctx);
       // H1：折线标记逐点解析（series.markerSizePt/marker + points[pt键] 覆盖），
       // 输出 data-point-key/data-row/data-size-pt/data-marker 供点选编辑。
       var sMarker = sStyle.marker || "circle";
@@ -4918,6 +5198,10 @@
               px((ms.strokeWidthPt != null ? ms.strokeWidthPt : 0) * u) + '"';
           }
           if (typeof ms.opacity === "number") mExtra += ' fill-opacity="' + px(ms.opacity) + '"';
+          if (ctx.pairProbe) {
+            noteGeom(ctx, {t: "pt", x: pts[i].px, y: pts[i].py,
+              r: mr + (ms.strokeWidthPt || 0) * u / 2});
+          }
           parts.push(markerShapeEl(pts[i].px, pts[i].py, mr, ms.fill, mExtra, ms.marker));
         }
       }
@@ -5499,6 +5783,7 @@
     var xr0 = axisRangeOf(ctx, "x");
     for (i = 0; i < series.length; i++) {
       var pool2 = series[i]._right ? ysR : ysL;
+      pointIntervals(ctx, series[i].points, pool2, xr0);
       var visS = visibleYValues(series[i].points, xr0, false);
       if (visS) {
         for (j = 0; j < visS.length; j++) pool2.push(visS[j]);
@@ -5600,6 +5885,7 @@
         var sp = series[i].points[j];
         var mk = mkPointKey(sp.source_row, sp.raw_x, sp.raw_y, sp.g);
         var px0 = sx(sp.x), py0 = syS(sp.y);
+        pointBar(parts, sp, px0, syS, clipR, color, u);
         noteClip(ctx, sp.x, sp.y, !series[i]._right); // R6：范围外点计数
         // R6-A：点心须连同半径留在绘图区内，否则整点跳过（导出无 clip-path）
         var mrEst = ((compact ? sDef.sizePt : STYLE_DEFAULTS.scatterDiaPt) * u) / 2;
@@ -8537,6 +8823,7 @@
       throw new Error("renderChartSVG：图表类型「" + type +
         "」缺少 chart.data.inline 内联数据（ref 外部引用暂不支持）");
     }
+    linePathOrder(chartSpec); // 直接渲染外部工程时，在分组或选择宽表路径之前校验扫描绑定。
     assertTable(data.inline, "renderChartSVG");
     var columns = data.inline.columns;
     var rows = data.inline.rows;
@@ -8562,6 +8849,7 @@
       palette: resolvePalette(chartSpec.paletteId),
       chartSpec: chartSpec,
       compactMarks: opts.compactMarks === true,
+      chartClipIndex: opts.chartClipIndex,
       legendCapture: opts.legendCapture || null
     };
     var svg;
@@ -8575,14 +8863,27 @@
     var wantBest = presLegendStyle(ctx).position === "inside-best" ||
       (cbOn && legendPos(ctx) === "right");
     if (wantBest) {
-      var specProbe = specWithLegendPos(chartSpec, "inside-tl");
-      var ctxProbe = Object.assign({}, ctx, { chartSpec: specProbe });
-      RENDERS[type](ctxProbe);
-      var resolvedPos = pickInsideLegend(ctxProbe, ctxProbe.__plotFrame);
+      var pair = (presOf(chartSpec) || {}).pair;
+      var pairProbe = !!(pair && pair.autoLegend === true && !chartSpec.characterization &&
+        (type === "line" || type === "line_multi") && presLegendStyle(ctx).position === "inside-best");
+      var probePos = pairProbe && INSIDE_LEGEND_CORNERS.indexOf(pair.preferredLegend) >= 0
+        ? pair.preferredLegend : "inside-tl";
+      var specProbe = specWithLegendPos(chartSpec, probePos);
+      var ctxProbe = Object.assign({}, ctx, {chartSpec: specProbe, pairProbe: pairProbe, pairKey: pairProbe});
+      var probeSvg = RENDERS[type](ctxProbe);
+      var placement = pairProbe && choosePairLegend(ctxProbe, pair);
+      var resolvedPos = placement ? placement.position : pickInsideLegend(ctxProbe, ctxProbe.__plotFrame);
       if (cbOn && resolvedPos === "right") resolvedPos = "inside-tl";
-      var specEff = resolvedPos === "inside-tl" ? specProbe : specWithLegendPos(chartSpec, resolvedPos);
-      var ctxEff = Object.assign({}, ctx, { chartSpec: specEff });
-      svg = RENDERS[type](ctxEff);
+      // Keep the first render whenever the original corner is unobstructed.
+      var ctxEff = ctxProbe;
+      if (pairProbe && resolvedPos === probePos && !placement.strip) {
+        svg = probeSvg;
+      } else {
+        var specEff = resolvedPos === probePos ? specProbe : specWithLegendPos(chartSpec, resolvedPos);
+        ctxEff = Object.assign({}, ctx, {chartSpec: specEff,
+          pairKey: pairProbe, pairStrip: placement && placement.strip});
+        svg = RENDERS[type](ctxEff);
+      }
       if (ctxEff.__compactHits) ctx.__compactHits = ctxEff.__compactHits;
       if (ctxEff.diagAttrs) ctx.diagAttrs = ctxEff.diagAttrs;
     } else {
@@ -8697,12 +8998,13 @@
   }
 
   function lineageSeries(points) {
-    var out = [], seen = {};
+    var out = [], seen = Object.create(null), rowsBySeries = [];
     for (var i = 0; i < points.length; i++) {
       var p = points[i];
       var k = p.series_key;
       if (seen[k] === undefined) {
         seen[k] = out.length;
+        rowsBySeries.push(new Set());
         out.push({
           series_key: k,
           semantic_key: k,
@@ -8719,11 +9021,13 @@
       se.points.push(p);
       se.point_ids.push(p.point_id);
       for (var j = 0; j < p.source_rows.length; j++) {
-        if (se.source_row_indices.indexOf(p.source_rows[j]) < 0) se.source_row_indices.push(p.source_rows[j]);
+        rowsBySeries[seen[k]].add(p.source_rows[j]);
       }
     }
     for (i = 0; i < out.length; i++) {
       var s = out[i];
+      // Set preserves acquisition order, including repeated x values on distinct rows.
+      s.source_row_indices = Array.from(rowsBySeries[i]);
       if (s.points.length) {
         s.endpoints = [
           { position: "first", point_id: s.points[0].point_id, source_rows: s.points[0].source_rows.slice() },
@@ -8924,16 +9228,26 @@
     } else if (type === "line" || type === "line_multi" || type === "area") {
       var xyRoles = type === "line_multi" && ctx.mapping.group
         ? ["x", "y", "group"] : ["x", "y"];
-      var xi = requireCols(ctx, xyRoles), prep;
-      if (type === "line_multi") prep = prepareXY(ctx, xi.x, xi.y, xi.group);
+      var order = linePathOrder(chartSpec);
+      var traceWide = order && type === "line_multi" &&
+        Array.isArray(ctx.mapping.ys) && ctx.mapping.ys.length > 1;
+      var xi = requireCols(ctx, traceWide ? ["x"] : xyRoles), prep;
+      if (traceWide) prep = prepareWideSeries(ctx, xi.x, ctx.mapping.ys);
+      else if (type === "line_multi") prep = prepareXY(ctx, xi.x, xi.y, xi.group);
       else prep = prepareXY(ctx, xi.x, xi.y, null);
       for (i = 0; i < prep.points.length; i++) {
         var pp = prep.points[i], lp = lineageRawGlyph(ctx, pp.source_row, pp.x, pp.y, pp.g,
           "raw", type + "_point", "point:" + i);
-        lp.series_key = lineageSeriesKey(ctx.mapping.group ? "group" : null, pp.g);
+        if (traceWide) {
+          // 宽表必须回指本系列的实际纵列，不能把 mapping.y 复用于所有列。
+          lp.source_columns = { x: ctx.mapping.x, y: pp.g };
+          lp.raw_y = lp.raw_values[0] = pp.raw_y;
+          lp.raw_points[0].y = lp.raw_points[0].values.y = pp.raw_y;
+        }
+        lp.series_key = lineageSeriesKey(traceWide ? "column" : (ctx.mapping.group ? "group" : null), pp.g);
         lp.series_label = pp.g === null ? String(ctx.mapping.y) : String(pp.g);
         lp.semantic_key = lineageSemanticKey(pp.raw_x, pp.g);
-        lp.transforms = { sort: { applied: true, by: "x", mode: prep.mode },
+        lp.transforms = { sort: { applied: order !== "input", by: order || "x", mode: prep.mode },
           normalize: { mode: "none", scale: 1 }, offset: 0 };
         add(lp);
       }
@@ -9322,6 +9636,8 @@
       componentFill: pl0.componentFill === true,
       errorStyle: (pl0.errorStyle === "band") ? "band" : "bars"
     };
+    var declaredOrder = linePathOrder(chartSpec);
+    if (declaredOrder) features.lineOrder = declaredOrder;
 
     return {
       chartType: type,
@@ -9363,6 +9679,7 @@
     columnStats: columnStats,
     inferChartType: inferChartType,
     makeChartElement: makeChartElement,
+    linePathOrder: linePathOrder,
     renderChartSVG: renderChartSVG,
     renderSharedLegendSVG: renderSharedLegendSVG,
     chartHitIndex: chartHitIndex,

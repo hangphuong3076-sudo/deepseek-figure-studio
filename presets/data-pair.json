@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "canvas": {"width_mm": 183, "height_mm": 86, "dpi": 300},
+  "layout": {
+    "a": {"x": 0, "y": 8, "w": 90, "h": 78},
+    "b": {"x": 92, "y": 8, "w": 90, "h": 78},
+    "padding_mm": [14, 1, 3, 11],
+    "font": "DejaVu Sans", "tick_pt": 7, "title_pt": 9, "note_pt": 7, "panel_pt": 11,
+    "line_pt": 1.15, "marker_pt": 3.5,
+    "palette": ["#1565A0", "#CA501A", "#008369", "#685C81", "#A53667", "#8D6419"],
+    "markers": ["circle", "square", "triangle", "diamond"],
+    "legends": {"her_raman": ["inside-br", "none"], "kinetics_dsf": ["inside-tl", "inside-tl"]}
+  },
+  "her_raman": {
+    "peaks_cm_inv": {"D": [1250, 1450], "G": [1500, 1650]},
+    "baseline_cm_inv": [[1000, 1200], [1700, 1900]],
+    "peak_headroom": 0.16
+  }
+}

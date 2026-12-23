@@ -211,6 +211,13 @@ class SchematicMCPTests(unittest.TestCase):
         moved_svg = self.mcp.call("figure_render", {"doc": moved["doc"], "format": "svg"})["svg"]
         self.assertNotEqual(made["svg"], moved_svg)
         self.assert_native_svg(moved_svg)
+        # A moved connector can cross the containing node's title. Both labels
+        # must remain readable, including when a white caption backing is drawn.
+        labels = {el.get("data-fig-id"): el for el in ET.fromstring(moved_svg).iter()
+                  if el.tag.endswith("}text")}
+        caption = labels[connector["id"] + ".label"]
+        self.assertEqual("".join(caption.itertext()), "DEMO link")
+        self.assertGreater(abs(float(caption.get("y")) - float(labels["node-1.label"].get("y"))), 3)
         self.assertTrue(any(el.get("diagram_manual_layout") for el in moved["doc"]["elements"] if el["id"] == "node-2"))
         for fmt in ("svg", "png", "pdf"):
             path = Path(self.tmp.name) / ("flow." + fmt)

@@ -532,7 +532,7 @@
     }));
     var nPoints = valueInput(5, 1, 1);
     var templateSelect = node("select", { "data-testid": "peak-fit-template" });
-    var templateChosenManually = false;
+    var preserveManualModel = false;
     function addUserTemplates(records) {
       var matching = records.filter(function (item) { return normalizeRegion(item.region) === normalizeRegion(region); });
       if (!matching.length) return;
@@ -939,7 +939,13 @@
     redoModel.addEventListener("click", function () { travelModel(1); });
     controls.prepend(node("div", { className: "peak-fit-actions" }, [undoModel, redoModel]));
     ["input", "change", "click", "pointerup"].forEach(function (eventName) {
-      body.addEventListener(eventName, function () { lastKeyTime = 0; queueMicrotask(function () { recordModel(false); }); });
+      body.addEventListener(eventName, function () {
+        // An input may still have focus when an asynchronous C 1s comparison
+        // finishes. Its text is not necessarily in the model history yet.
+        if (eventName === "input" || eventName === "change") preserveManualModel = true;
+        lastKeyTime = 0;
+        queueMicrotask(function () { recordModel(false); });
+      });
     });
     function moveParameter(index, parameter, value) {
       var c = components[index], ids = components.map(function (item) { return item.id; });
@@ -3098,7 +3104,7 @@
     autoFit.addEventListener("click", function () { applyTemplate(); performFit(); });
     batchButton.addEventListener("click", openBatchDialog);
     templateSelect.addEventListener("change", function () {
-      templateChosenManually = true;
+      preserveManualModel = true;
       elementRuleOverrides = Object.create(null);
       applyTemplate();
     });
@@ -3356,7 +3362,11 @@
           return recommendTemplate(region, confirmedElements, Object.assign(rawSpectrum(chartEl), {
             correction: currentCorrection || undefined })).then(function (recommendation) {
             elementRecommendation.textContent = recommendation.reason;
-            if (!templateChosenManually && recommendation.templateId && templateSelect.value === (suggested && suggested.id)) {
+            if (preserveManualModel || history.length > 1) {
+              elementRecommendation.textContent += "。已保留当前编辑，未自动套用推荐模板。";
+              return;
+            }
+            if (recommendation.templateId && templateSelect.value === (suggested && suggested.id)) {
               templateSelect.value = recommendation.templateId;
               suggested = templates.find(function (item) { return item.id === recommendation.templateId; });
               applyTemplate();

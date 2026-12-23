@@ -267,7 +267,7 @@ FigPresets.inferColumns(columnStats) -> void            // 见 FigData.columnSta
 FigPresets.recommend(columnStats, {n=5}) -> [{template_id, score, reasons: string[], capability}]
 //   columnStats: FigData.columnStats(data) 的返回；同分按模板表顺序。
 //   任何 status=unsupported 的模板一律在返回列表前剔除、不参与排序，因此 ROC/volcano/PCA/示意图等
-//   未实现本地 renderer 的候选不会以高分进入默认推荐，也不承诺 60 个模板都可真实生成。
+//   未实现本地 renderer 的候选不会以高分进入默认推荐，布局模板只提供空白版式。
 FigPresets.templateFromStats(templateId, data, {journal_id, palette_id, mapping?}) -> {
 //   elements, chart, warnings, capability, data_bound, hints, preview
 // }

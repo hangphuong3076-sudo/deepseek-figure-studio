@@ -9,12 +9,13 @@ import io
 import math
 import os
 import re
-import tempfile
 import threading
-import urllib.parse
 import xml.etree.ElementTree as ET
 
-from PIL import Image, ImageColor
+try:
+    from figure_input import FigureInputError
+except ImportError:  # Standalone py.svg_export, without the MCP server on sys.path.
+    from .figure_input import FigureInputError
 
 MM_PER_INCH = 25.4
 SVG_NS = "http://www.w3.org/2000/svg"
@@ -269,6 +270,8 @@ def _validate_tree(root):
 
 
 def _decode_data_url(value):
+    import urllib.parse
+
     header, separator, payload = value.partition(",")
     if not separator or not header.lower().startswith("data:"):
         raise ValueError("内嵌 SVG/image 资源不是有效 data URL")
@@ -310,6 +313,9 @@ def _sniff_format(data, media_type):
 
 
 def _raster_to_png(data, budget):
+    # Vector-only exports and isolated title measurements don't need Pillow.
+    from PIL import Image
+
     try:
         with Image.open(io.BytesIO(data)) as source:
             if source.format not in _RASTER_FORMATS:
@@ -354,12 +360,55 @@ def _svg2pdf_input(svg_data, width_mm, height_mm):
     return ET.tostring(root, encoding="unicode")
 
 
+def _visible_label(node):
+    """Recognize plain exported text, skipping definitions and hidden layers."""
+    kind = _local_name(node.tag)
+    if kind not in ("svg", "g", "text", "tspan") or node.get("style"):
+        return False
+    if (node.get("display") == "none" or node.get("visibility") in ("hidden", "collapse")
+            or node.get("fill") == "none"
+            or any(_number_attr(node, key) == 0 for key in ("opacity", "fill-opacity", "font-size"))):
+        return False
+    if kind in ("text", "tspan") and any(c.isprintable() and not c.isspace()
+                                         for c in node.text or ""):
+        return True
+    return any(_visible_label(child) for child in node)
+
+
+def _check_font_coverage(data, svg):
+    """Recognize missing glyphs in the *fresh* svg2pdf output, before PDFium.
+
+    The writer emits uncompressed, CID-sorted ToUnicode maps. CID zero
+    (.notdef) may be mapped to the last missing character, so extracting
+    apparently valid Unicode does not prove that a glyph was rendered.
+    Match a real bfchar entry, never the normal <0000> <FFFF> code range.
+    """
+    if (b"/ToUnicode " not in data and re.search(r"<(?:\w+:)?text\b", svg)
+            and _visible_label(ET.fromstring(svg))):
+        raise FigureInputError(
+            "FONT_GLYPH_MISSING", "导出时没有生成文字。请核对字体是否可用，"
+            "换用覆盖图中文字的字体，或补齐字体后重启绘图服务。",
+            "fontFamily", "review_font_coverage",
+        )
+    for match in re.finditer(rb" beginbfchar\n<0000> <((?:[0-9A-Fa-f]{4}){1,32})>\n", data):
+        label = bytes.fromhex(match[1].decode("ascii")).decode("utf-16-be", "replace")
+        glyph = next((c for c in label if not c.isspace() and c.isprintable()), None)
+        if glyph:
+            raise FigureInputError(
+                "FONT_GLYPH_MISSING",
+                f"本机字体无法显示部分字符（含 U+{ord(glyph):04X}），请换用覆盖这些字符的字体，"
+                "或补齐所需字体后重启绘图服务。请保留原始样本名和单位。",
+                "fontFamily", "review_font_coverage",
+            )
+
+
 def _open_pdf(svg_data, width_mm, height_mm):
     expected_width = width_mm * 72.0 / MM_PER_INCH
     expected_height = height_mm * 72.0 / MM_PER_INCH
     svg2pdf_py, pdfium, font_database = _load_pdf_engine()
-    pdf_data = svg2pdf_py.svg_to_pdf(
-        _svg2pdf_input(svg_data, width_mm, height_mm), font_database)
+    svg = _svg2pdf_input(svg_data, width_mm, height_mm)
+    pdf_data = svg2pdf_py.svg_to_pdf(svg, font_database)
+    _check_font_coverage(pdf_data, svg)
     pdf = pdfium.PdfDocument(pdf_data)
     try:
         if len(pdf) != 1:
@@ -382,10 +431,16 @@ def _open_pdf(svg_data, width_mm, height_mm):
         raise
 
 
-def _pdf_page_rgba(page, scale):
+def _pdf_page_rgba(page, scale, *, alpha_only=False):
     bitmap = page.render(scale=scale, fill_color=(255, 255, 255, 0), rev_byteorder=True)
     try:
         with bitmap.to_pil() as source:
+            if alpha_only and source.mode == "RGBA":
+                # Copy the one required band while PDFium still owns the bitmap.
+                return source.getchannel("A")
+            if alpha_only:
+                with source.convert("RGBA") as rgba:
+                    return rgba.getchannel("A")
             return source.convert("RGBA")
     finally:
         bitmap.close()
@@ -397,13 +452,14 @@ def _exact_canvas(image, size):
     if abs(image.width - size[0]) > 1 or abs(image.height - size[1]) > 1:
         image.close()
         raise ValueError("PDFium 返回栅格尺寸异常：期望 %dx%d" % size)
-    canvas = Image.new("RGBA", size, (0, 0, 0, 0))
-    crop = image.crop((0, 0, min(image.width, size[0]), min(image.height, size[1])))
+    from PIL import Image
+    canvas = Image.new(image.mode, size, 0)
     try:
-        canvas.paste(crop, (0, 0))
+        # Pillow clips at the destination edge. Pad any missing row or column
+        # with transparent pixels, also for an isolated alpha band.
+        canvas.paste(image, (0, 0))
     finally:
-        crop.close()
-    image.close()
+        image.close()
     return canvas
 
 
@@ -417,6 +473,8 @@ _MIN_EMBEDDED_SAMPLES = 16
 
 
 def _embedded_svg_to_png(svg_data, width_mm, height_mm, dpi, budget):
+    from PIL import Image
+
     width, height = _pixel_size(width_mm, height_mm, dpi, budget)
     pdf_document, _ = _open_pdf(svg_data, width_mm, height_mm)
     try:
@@ -503,6 +561,8 @@ def _normalize_tree(root, doc, view_box, transparent, dpi, depth, budget):
 
 
 def _color_key(value):
+    from PIL import ImageColor
+
     try:
         rgba = ImageColor.getrgb(str(value).strip())
     except (ValueError, TypeError):
@@ -585,6 +645,8 @@ def _validate_panel(doc, panel_id):
 
 
 def _atomic_write(target, data):
+    import tempfile
+
     absolute = os.path.abspath(target)
     parent = os.path.dirname(absolute)
     if parent:
@@ -605,7 +667,175 @@ def _atomic_write(target, data):
     return absolute
 
 
-def export_svg(svg, doc, path, fmt, dpi=300, panel_id=None, transparent=False):
+def render_alpha(svg, doc, dpi):
+    """Audit layer at export resolution without a PNG encode, disk write and decode."""
+    root = _parse_svg(svg)
+    w, h, box = _root_geometry(root)
+    size = _pixel_size(w, h, dpi)
+    normalized = _normalize_tree(root, doc, box, True, dpi, 0, _Budget())
+    pdf, _ = _open_pdf(normalized, w, h)
+    try:
+        return _exact_canvas(_pdf_page_rgba(pdf[0], dpi / 72.0, alpha_only=True), size)
+    finally:
+        pdf.close()
+
+
+def _export_pdf_source(svg, doc, dpi, transparent, panel_id, raster, bundle):
+    """Return a per-format PDFium handle and already validated vector bytes."""
+    # Only opaque, full-canvas exports within this request share a conversion.
+    # A plain vector page is in physical units. Keep the requested DPI in the
+    # key for embedded resources, which can require resolution-specific sampling.
+    if panel_id is not None or transparent or not isinstance(svg, str):
+        bundle = None
+    if bundle is not None:
+        cached = bundle.get((svg, None)) or bundle.get((svg, dpi))
+        if cached is not None:
+            data, width, height = cached
+            if raster:
+                _pixel_size(width, height, dpi)
+                _, pdfium, _ = _load_pdf_engine()
+                return pdfium.PdfDocument(data), data, width, height
+            return None, data, width, height
+        bundle.clear()  # Keep at most one conversion, even with many DPI variants.
+    root = _parse_svg(svg)
+    width, height, view_box = _root_geometry(root)
+    budget = _Budget()
+    normalized = _normalize_tree(root, doc, view_box, transparent, dpi, 0, budget)
+    if raster:
+        _pixel_size(width, height, dpi)
+    pdf, data = _open_pdf(normalized, width, height)
+    if bundle is not None:
+        bundle[svg, dpi if budget.resources else None] = (data, width, height)
+    return pdf, data, width, height
+
+
+def _without_generated_id(data):
+    """Accept only PDFium's fresh, unencrypted, non-incremental trailer.
+
+    The input had no file identifier. PDFium adds two copies of a random ID
+    while saving. Omit that optional field *after* the xref table, leaving
+    every offset, stream, dictionary and reference in the body untouched.
+    """
+    marker = b"trailer\r\n"
+    start = data.rfind(marker, -256)
+    if start < 0:
+        return None
+    tail = data[start + len(marker):]
+    match = re.fullmatch(
+        rb"(<</Info \d+ 0 R /Root \d+ 0 R /Size \d+)"
+        rb"/ID\[<([A-F0-9]{32})><\2>\]"
+        rb"(>>\r\nstartxref\r\n(\d{1,10})\r\n%%EOF\r\n)", tail)
+    if not match or not data.startswith(b"xref\r\n", int(match[4])):
+        return None
+    return data[:start + len(marker)] + match[1] + match[3]
+
+
+def _stable_page_resources(data, root, xref):
+    """Sort direct svg2pdf page references without touching any stream or offset."""
+    # Use the writer's single-page tree and classic xref, never a search for
+    # dictionary-like bytes in an image, a text string or a compressed stream.
+    page = root + 2
+    tree = (b"\nendobj\n\n%d 0 obj\n<<\n  /Type /Pages\n  /Count 1\n"
+            b"  /Kids [%d 0 R]\n>>\nendobj\n" % (root + 1, page))
+    table = re.compile(rb"xref\n0 (\d{1,10})\n").match(data, xref)
+    if not table or page >= int(table[1]) or tree not in data[:256]:
+        return data
+    row = table.end() + page * 20
+    entry = re.fullmatch(rb"(\d{10}) 00000 n\r\n", data[row:row + 20])
+    prefix = b"%d 0 obj\n<<\n  /Type /Page\n  /Resources <<\n" % page
+    if not entry or not data.startswith(prefix, int(entry[1])):
+        return data
+    start = int(entry[1]) + len(prefix)
+    end = data.find(b"\n  >>\n  /MediaBox ", start, xref)
+    if end < 0 or b"endobj" in data[start:end]:
+        return data
+    keys = data[start:end]
+    for kind, name in ((b"XObject", b"xo"), (b"ExtGState", b"gs")):
+        marker = b"    /" + kind + b" <<\n"
+        if marker not in keys:
+            continue
+        before, _, rest = keys.partition(marker)
+        refs, sep, after = rest.partition(b"    >>")
+        lines = refs.splitlines(keepends=True)
+        pattern = re.compile(rb"      /" + name + rb"\d+ \d+ 0 R\n")
+        if (not sep or marker in after or not all(pattern.fullmatch(line) for line in lines)
+                or len({line.split()[0] for line in lines}) != len(lines)):
+            return data
+        keys = before + marker + b"".join(sorted(lines)) + sep + after
+    if data.startswith(keys, start):
+        return data
+    view = memoryview(data)
+    return b"".join((view[:start], keys, view[end:]))
+
+
+def _stable_font_pdf(data):
+    """Stabilize the resources of a fresh, single-page svg2pdf conversion.
+
+    svg2pdf assigns font objects in hash-map order. PDFium imports the object
+    graph in deterministic order, including nested resource dictionaries.
+    Reuse a copy of the document instead of creating a timestamped one.
+    Do not apply this to user PDFs or silently relax strict replay checks.
+    """
+    single = data.count(b"  /Subtype /Type0\n") < 2
+    if single and b"      /gs1 " not in data and b"      /xo1 " not in data:
+        return data
+    # Only the simple, one-page output with a bare catalog and producer.
+    # Leave unfamiliar writer versions, metadata and document features alone.
+    footer = data[-256:].rpartition(b"\ntrailer\n")[2]
+    meta = re.fullmatch(
+        rb"<<\n  /Size \d+\n  /Root (\d{1,10}) 0 R\n  /Info (\d+) 0 R\n>>\n"
+        rb"startxref\n(\d{1,10})\n%%EOF", footer)
+    if not meta or not data.startswith(
+            b"%PDF-1.7\n%\x80\x80\x80\x80\n\n" + meta[1] +
+            b" 0 obj\n<<\n  /Type /Catalog\n  /Pages " + str(int(meta[1]) + 1).encode() +
+            b" 0 R\n>>\nendobj\n") or (
+            b"\n" + meta[2] + b" 0 obj\n<<\n  /Producer (svg2pdf)\n>>\nendobj\n\nxref\n"
+            not in data):
+        return data
+    if single:
+        return _stable_page_resources(data, int(meta[1]), int(meta[3]))
+    _, pdfium, _ = _load_pdf_engine()
+    try:
+        with pdfium.PdfDocument(data) as source, pdfium.PdfDocument(data) as target:
+            if len(source) != 1 or source.get_identifier() or source.is_tagged() or (
+                    source.get_formtype() or source.count_attachments() or any(source.get_toc())):
+                return data
+            page = source[0]
+            try:
+                if pdfium.raw.FPDFPage_GetAnnotCount(page) != 0:
+                    return data
+                media = page.get_mediabox()
+            finally:
+                page.close()
+            target.import_pages(source)
+            target.del_page(0)
+            buffer = io.BytesIO()
+            target.save(buffer)
+        stable = _without_generated_id(buffer.getvalue())
+        if stable:
+            with pdfium.PdfDocument(stable) as check:
+                if len(check) == 1 and check[0].get_mediabox() == media:
+                    return stable
+    except pdfium.PdfiumError:
+        pass  # The original validated conversion is still available.
+    return data
+
+
+def _on_white(image):
+    from PIL import Image
+    # An opaque canvas already has its exact RGB values. Inspect the actual
+    # raster rather than assuming a background rect covered every edge.
+    with image.getchannel("A") as alpha:
+        opaque = alpha.getextrema() == (255, 255)
+    if opaque:
+        return image.convert("RGB")
+    with Image.new("RGBA", image.size, (255, 255, 255, 255)) as white:
+        with Image.alpha_composite(white, image) as result:
+            return result.convert("RGB")
+
+
+def export_svg(svg, doc, path, fmt, dpi=300, panel_id=None, transparent=False, quality=None,
+               *, _bundle_pdf=None):
     """Convert a sanitized canonical SVG without network or external file access."""
     try:
         fmt_l = str(fmt).strip().lower()
@@ -613,6 +843,12 @@ def export_svg(svg, doc, path, fmt, dpi=300, panel_id=None, transparent=False):
             fmt_l = "jpeg"
         if fmt_l not in ("png", "jpeg", "tiff", "pdf"):
             raise ValueError("不支持的导出格式（%s）" % fmt)
+        jpeg_quality = 92
+        if fmt_l == "jpeg" and quality is not None:
+            q = _finite_number(quality, "quality")
+            if not 0 <= q <= 1:
+                raise ValueError("JPEG quality 必须在 0 至 1 之间")
+            jpeg_quality = max(1, round(q * 100))
         dpi_value = _finite_number(dpi, "dpi")
         if dpi_value <= 0:
             raise ValueError("dpi 必须是正数")
@@ -621,48 +857,35 @@ def export_svg(svg, doc, path, fmt, dpi=300, panel_id=None, transparent=False):
         if transparent and fmt_l != "png":
             raise ValueError("transparent=true 仅支持 PNG；%s 不会静默改为 RGBA/RGB" % fmt_l.upper())
         _validate_panel(doc, panel_id)
-        root = _parse_svg(svg)
-        width_mm, height_mm, view_box = _root_geometry(root)
-        budget = _Budget()
-        normalized = _normalize_tree(
-            root, doc=doc, view_box=view_box, transparent=transparent,
-            dpi=dpi_value, depth=0, budget=budget)
-        if fmt_l != "pdf":
-            _pixel_size(width_mm, height_mm, dpi_value)
-        pdf_document, pdf_data = _open_pdf(normalized, width_mm, height_mm)
+        pdf_document, pdf_data, width_mm, height_mm = _export_pdf_source(
+            svg, doc, dpi_value, transparent, panel_id, fmt_l != "pdf", _bundle_pdf)
         try:
             if fmt_l == "pdf":
-                output = pdf_data
+                output = _stable_font_pdf(pdf_data)
                 image = None
             else:
                 image = _pdf_to_rgba(pdf_document, width_mm, height_mm, dpi_value)
         finally:
-            pdf_document.close()
+            if pdf_document is not None:
+                pdf_document.close()
         if image is not None:
             try:
                 buffer = io.BytesIO()
                 if fmt_l == "png" and transparent:
                     image.save(buffer, "PNG", dpi=(dpi_value, dpi_value))
                 else:
-                    white = Image.new("RGBA", image.size, (255, 255, 255, 255))
-                    try:
-                        opaque = Image.alpha_composite(white, image).convert("RGB")
-                    finally:
-                        white.close()
-                    try:
+                    with _on_white(image) as opaque:
                         if fmt_l == "png":
                             opaque.save(buffer, "PNG", dpi=(dpi_value, dpi_value))
                         elif fmt_l == "jpeg":
-                            opaque.save(buffer, "JPEG", quality=92, dpi=(dpi_value, dpi_value))
+                            opaque.save(buffer, "JPEG", quality=jpeg_quality, dpi=(dpi_value, dpi_value))
                         else:
                             opaque.save(buffer, "TIFF", dpi=(dpi_value, dpi_value))
-                    finally:
-                        opaque.close()
                 output = buffer.getvalue()
             finally:
                 image.close()
         return _atomic_write(os.fspath(path), output)
-    except TypeError:
+    except (TypeError, FigureInputError):
         raise
     except Exception as exc:
         message = str(exc)

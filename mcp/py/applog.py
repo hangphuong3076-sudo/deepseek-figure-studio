@@ -44,8 +44,12 @@ def cleanup():
         cutoff = datetime.now(timezone.utc).date() - timedelta(days=14)
         for path in directory.glob("events-????????.jsonl"):
             try:
-                old_day = datetime.strptime(
-                    path.stem.removeprefix("events-"), "%Y%m%d").date()
+                # Log names use fixed ASCII dates. Avoid loading the locale
+                # parser at every startup while still rejecting invalid dates.
+                stamp = path.stem.removeprefix("events-")
+                if not re.fullmatch(r"[0-9]{8}", stamp):
+                    continue
+                old_day = datetime(int(stamp[:4]), int(stamp[4:6]), int(stamp[6:])).date()
                 if old_day < cutoff:
                     path.unlink()
             except (OSError, ValueError):

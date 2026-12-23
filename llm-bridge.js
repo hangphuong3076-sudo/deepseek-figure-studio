@@ -46,12 +46,15 @@ const CHAT_BODY_MAX_BYTES = 16 * 1024 * 1024
 
 let llmBridgeServer = null
 let llmBridgeUrl = ''
+let owner = null
 
-export function getLlmBridgeUrl() {
-  return llmBridgeUrl
+export function getLlmBridgeUrl(instance) {
+  return !instance || instance === owner ? llmBridgeUrl : ''
 }
 
-export function closeLlmBridge() {
+export function closeLlmBridge(instance) {
+  if (instance && owner !== instance) return
+  owner = null
   if (llmBridgeServer) {
     try { llmBridgeServer.close() } catch { /* 忽略 */ }
     llmBridgeServer = null
@@ -69,6 +72,8 @@ export function startLlmBridge(ctx, config, deps) {
   const llm = ctx && ctx.llm
   const callLlm = deps && deps.callLlm
   if (!llm || typeof callLlm !== 'function') return null
+  closeLlmBridge()
+  owner = config
   const hasImage = deps.hasImage || (() => false)
   const imageErr = deps.imageErr || '图像消息不支持'
   const port = config.llmBridgePort || 8771
@@ -220,6 +225,7 @@ export function startLlmBridge(ctx, config, deps) {
     res.end(JSON.stringify({ error: 'not found' }))
   })
   // 立即把 URL 暴露给 spawnServer（在 listen 完成前也可，真实 /chat 请求发生在桥就绪之后）。
+  llmBridgeServer = server
   llmBridgeUrl = 'http://127.0.0.1:' + port
   return new Promise((resolve) => {
     let settled = false
@@ -231,12 +237,19 @@ export function startLlmBridge(ctx, config, deps) {
     server.on('error', (err) => {
       hostLog('bridge.listen.failed', { port, error: err && err.message })
       console.error('[dsh-figure-studio] llm 桥启动失败：', err && err.message)
-      if (llmBridgeServer === server) llmBridgeServer = null
-      llmBridgeUrl = ''
+      if (llmBridgeServer === server) {
+        llmBridgeServer = null
+        llmBridgeUrl = ''
+      }
       settle(false)
     })
+    server.once('close', () => settle(false))
     server.listen(port, '127.0.0.1', () => {
-      llmBridgeServer = server
+      if (llmBridgeServer !== server) {
+        server.close()
+        settle(false)
+        return
+      }
       hostLog('bridge.listen.ok', { port })
       ctx.logger?.info?.('[dsh-figure-studio] llm 桥已启动：%s（窗口 AI 面板零 key 复用 DSH DeepSeek）', llmBridgeUrl)
       settle(true)

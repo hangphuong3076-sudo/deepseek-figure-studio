@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
 
 MCP_DIR = Path(__file__).resolve().parent
 PY_DIR = MCP_DIR / "py"
@@ -43,12 +44,69 @@ def workbook_bytes(sheets):
     return output.getvalue()
 
 
+def styled_table(number_format="0.00", *, formula=False):
+    output = io.BytesIO()
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["x", "y"])
+    sheet.append([0, 123.456789])
+    sheet.append([])
+    sheet.append([1, "=B2*2" if formula else -0.00003125])
+    for cell in sheet[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="1565A0")
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+    for ref in ("B2", "B4"):
+        sheet[ref].number_format = number_format
+    book.save(output)
+    book.close()
+    return output.getvalue()
+
+
 def open_bytes(raw, name="sample.xlsx", **kwargs):
     return spreadsheet.open_spreadsheet(
         data_base64=base64.b64encode(raw).decode("ascii"),
         file_name=name,
         **kwargs,
     )
+
+
+def rewrite_sheet(raw, pattern, replacement, *, part="xl/worksheets/sheet1.xml"):
+    result = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw)) as original, zipfile.ZipFile(result, "w") as target:
+        for item in original.infolist():
+            data = original.read(item)
+            if item.filename == part:
+                data, count = re.subn(pattern, replacement, data)
+                if count != 1:
+                    raise AssertionError("expected one sheet XML match")
+            target.writestr(item, data)
+    return result.getvalue()
+
+
+def shared_headers(raw, label="位移"):
+    raw = rewrite_sheet(raw, b"</Types>", (
+        b'<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-'
+        b'officedocument.spreadsheetml.sharedStrings+xml"/></Types>'), part="[Content_Types].xml")
+    raw = rewrite_sheet(raw, b"</Relationships>", (
+        b'<Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+        b'sharedStrings" Target="sharedStrings.xml" Id="rId9"/></Relationships>'),
+        part="xl/_rels/workbook.xml.rels")
+    for index, name in enumerate(("x", "y")):
+        raw = rewrite_sheet(raw, f't="inlineStr"><is><t>{name}</t></is>'.encode(),
+                            f't="s"><v>{index}</v>'.encode())
+    result = io.BytesIO(raw)
+    with zipfile.ZipFile(result, "a") as archive:
+        archive.writestr("xl/sharedStrings.xml", (
+            '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            f'count="2" uniqueCount="2"><si><t>{label}</t></si><si><t>强度</t></si></sst>'))
+    return result.getvalue()
+
+
+def with_dimension(raw, bounds):
+    """Simulate an exporter with stale or omitted worksheet dimensions."""
+    replacement = f'<dimension ref="{bounds}"/>'.encode() if bounds is not None else b""
+    return rewrite_sheet(raw, rb"<dimension\b[^>]*/>", replacement)
 
 
 def patched_sheet(raw, reference, cached_text, cell_type=None):
@@ -167,6 +225,99 @@ class SpreadsheetTests(unittest.TestCase):
     def assert_notice(self, result, code):
         return next(item for item in result["notices"] if item["code"] == code)
 
+    def test_plain_tables_match_full_reader_including_numeric_types_and_row_gaps(self):
+        raw = workbook_bytes([("谱图", [["x", "y"], [0, 1.25e-9], [], [-2.5, 3], [4, None]])])
+        for blob in (raw, shared_headers(raw), rewrite_sheet(raw, b"<v>3</v>", b"<v>9007199254740993</v>")):
+            with self.subTest(sha=hashlib.sha256(blob).hexdigest()):
+                with mock.patch.object(spreadsheet, "_try_plain_xlsx", return_value=None):
+                    expected = open_bytes(blob)
+                with mock.patch.object(spreadsheet, "_parse_openpyxl", side_effect=AssertionError):
+                    result = open_bytes(blob)
+                self.assertEqual(result["source_info"]["parser"], "ooxml")
+                self.assertEqual(result["source_info"]["row_gaps"], [[1, 4]])
+                expected["source_info"]["parser"] = "ooxml"
+                self.assertEqual(json.dumps(result, sort_keys=True), json.dumps(expected, sort_keys=True))
+
+    def test_default_date_style_and_shared_text_escapes_require_full_reader(self):
+        raw = workbook_bytes([("Data", [["x", "y"], [1, 2]])])
+        date_style = rewrite_sheet(raw, b'(<cellXfs[^>]*><xf numFmtId=")0"', rb'\g<1>14"',
+                                   part="xl/styles.xml")
+        dated = open_bytes(date_style)
+        self.assertEqual(dated["source_info"]["parser"], "openpyxl")
+        self.assertEqual(dated["data"]["rows"], [["1900-01-01T00:00:00", "1900-01-02T00:00:00"]])
+        escaped = open_bytes(shared_headers(raw, "_x005F_name"))
+        self.assertEqual(escaped["source_info"]["parser"], "openpyxl")
+        self.assertEqual(escaped["data"]["columns"], ["_name", "强度"])
+
+    def test_styled_headers_and_fixed_decimals_match_full_reader_without_rounding(self):
+        for fmt in ("General", "0", "0.00", "#,##0", "#,##0.00"):
+            raw = styled_table(fmt)
+            for payload in (raw, shared_headers(raw)):
+                with self.subTest(fmt=fmt, shared=payload is not raw):
+                    with mock.patch.object(spreadsheet, "_try_plain_xlsx", return_value=None):
+                        expected = open_bytes(payload)
+                    actual = open_bytes(payload)
+                    self.assertEqual(actual["source_info"]["parser"], "ooxml")
+                    self.assertEqual(actual["data"]["rows"], [[0, 123.456789], [1, -0.00003125]])
+                    self.assertEqual(actual["source_info"]["row_gaps"], [[1, 4]])
+                    expected["source_info"]["parser"] = "ooxml"
+                    self.assertEqual(json.dumps(actual, sort_keys=True), json.dumps(expected, sort_keys=True))
+
+    def test_styled_tables_with_special_formats_and_formulas_require_full_reader(self):
+        for fmt in ("mm-dd-yy", "h:mm:ss", "[h]:mm:ss", "0%", "0.000", "yyyy-mm-dd"):
+            with self.subTest(fmt=fmt):
+                raw = styled_table(fmt)
+                with mock.patch.object(spreadsheet, "_try_plain_xlsx", return_value=None):
+                    expected = open_bytes(raw)
+                self.assertEqual(open_bytes(raw), expected)
+        formula = open_bytes(styled_table(formula=True))
+        self.assertEqual(formula["source_info"]["parser"], "openpyxl")
+        self.assertEqual(formula["source_info"]["formula_cache_missing"], 1)
+        self.assertEqual(self.assert_notice(formula, "formula_cache_missing")["details"]["cells"], ["Sheet!B4"])
+
+    def test_ambiguous_style_ids_and_custom_overrides_are_delegated(self):
+        raw = styled_table()
+        invalid = rewrite_sheet(raw, b'r="B4" s="2"', b'r="B4" s="500"')
+        override = rewrite_sheet(
+            raw, b'<numFmts count="0"/>',
+            b'<numFmts count="1"><numFmt numFmtId="2" formatCode="mm-dd-yy"/></numFmts>',
+            part="xl/styles.xml")
+        col_style = rewrite_sheet(raw, b'<sheetData>', b'<cols><col min="1" max="2" style="1"/></cols><sheetData>')
+        row_style = rewrite_sheet(raw, b'<row r="2"', b'<row r="2" customFormat="1" s="1"')
+        for blob in (invalid, override, col_style, row_style):
+            with mock.patch.object(spreadsheet, "_parse_openpyxl", side_effect=RuntimeError("full reader")):
+                with self.assertRaisesRegex(RuntimeError, "full reader"):
+                    open_bytes(blob)
+
+    def test_ineligible_sheets_restart_from_original_bytes_without_partial_rows(self):
+        simple = workbook_bytes([("Data", [["x", "y"], [1, 2], [2, 3]])])
+        formula = workbook_bytes([("Data", [["x", "y"], [1, 2], [2, "=A3*2"]])])
+        for raw in (with_dimension(simple, "A1:B2"), with_dimension(simple, None),
+                    formula, patched_sheet(formula, "B3", "4"),
+                    workbook_bytes([("a", [["x"], [1]]), ("b", [["z"], [2]])])):
+            with mock.patch.object(spreadsheet, "_try_plain_xlsx", return_value=None):
+                expected = open_bytes(raw)
+            self.assertEqual(open_bytes(raw), expected)
+
+    def test_late_formula_skips_plain_decode_and_keeps_formula_diagnostics(self):
+        raw = workbook_bytes([("Data", [["x", "y"], *[[i, 2*i] for i in range(150)], [150, "=A152*2"]])])
+        with mock.patch.object(spreadsheet, "_plain_rows", side_effect=AssertionError):
+            result = open_bytes(raw)
+        self.assertEqual(result["source_info"]["parser"], "openpyxl")
+        self.assertEqual(result["data"]["rows"][-1], [150, None])
+        self.assertEqual(self.assert_notice(result, "formula_cache_missing")["details"]["cells"], ["Data!B152"])
+
+    def test_formula_validation_reuses_only_the_selected_worksheet_bytes(self):
+        raw = workbook_bytes([("Data", [["x", "y"], [1, "=A2+1"]])])
+        path = "xl/worksheets/sheet1.xml"
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            parts = {path: archive.read(path)}
+        expected = ({(2, 2)}, set(), 2, 2)
+        with mock.patch.object(zipfile, "ZipFile", side_effect=AssertionError):
+            self.assertEqual(spreadsheet._formula_info(raw, "/" + path, parts), expected)
+        self.assertEqual(parts, {})
+        self.assertEqual(spreadsheet._formula_info(raw, path, {"xl/worksheets/sheet2.xml": b""}), expected)
+
     def test_two_sheets_default_note_header_and_reselect(self):
         raw = workbook_bytes([
             ("说明", [["单表标题"], [None], ["组别", "数值"], ["甲", 4]]),
@@ -242,6 +393,58 @@ class SpreadsheetTests(unittest.TestCase):
         self.assertEqual(result["source_info"]["cache_mode"], "only_cached")
         self.assertFalse(result["source_info"]["formulas_evaluated"])
         self.assertFalse(result["source_info"]["external_links_loaded"])
+
+    def test_sparse_row_anchors_follow_header_and_blank_rows(self):
+        raw = workbook_bytes([("Data", [
+            ["标题"], [], ["样品", "值"], [], ["A", 0], ["B", 1],
+            [" "], [None], ["C", -1], ["D", 3],
+        ])])
+        for options in ({}, {"header_row": 3}):
+            result = open_bytes(raw, **options)
+            self.assertEqual(result["source_info"]["header_row"], 3)
+            self.assertEqual(result["source_info"]["row_gaps"], [[0, 5], [2, 9]])
+            self.assertEqual(result["data"]["rows"], [["A", 0], ["B", 1], ["C", -1], ["D", 3]])
+        dense = workbook_bytes([("Data", [["x", "y"], *[[i, 1] for i in range(100)]])])
+        self.assertEqual(open_bytes(dense)["source_info"]["row_gaps"], [])
+
+    def test_understated_and_missing_dimensions_keep_cells_and_formula_caches(self):
+        raw = workbook_bytes([("Data", [
+            ["说明"], ["测量", "重复", "差值"], ["A", 2, 1], [], ["B", 3, "=B5-3"],
+        ])])
+        raw = patched_sheet(raw, "C5", "0")
+        for bounds in ("A1:B3", "A1", None):
+            with self.subTest(bounds=bounds):
+                data = with_dimension(raw, bounds)
+                result = open_bytes(data, header_row=2)
+                self.assertEqual(result["data"]["columns"], ["测量", "重复", "差值"])
+                self.assertEqual(result["data"]["rows"], [["A", 2, 1], ["B", 3, 0]])
+                self.assertEqual(result["source_info"]["row_gaps"], [[1, 5]])
+                self.assertEqual(result["source_info"]["formula_count"], 1)
+                self.assertEqual(result["source_info"]["sha256"], hashlib.sha256(data).hexdigest())
+                self.assert_notice(result, "worksheet_dimensions_recovered")
+
+    def test_range_recovery_respects_errors_missing_values_and_cell_budget(self):
+        raw = workbook_bytes([("Data", [["x", "y"], [1, 2], [2, "=1/0"]])])
+        bad = with_dimension(patched_sheet(raw, "B3", "#DIV/0!", cell_type="e"), "A1:B2")
+        with self.assertRaisesRegex(spreadsheet.SpreadsheetError, "公式缓存.*B3|B3.*公式缓存"):
+            open_bytes(bad)
+        missing = with_dimension(raw, "A1:B2")
+        notice = self.assert_notice(open_bytes(missing), "formula_cache_missing")
+        self.assertEqual(notice["details"]["cells"], ["Data!B3"])
+        with mock.patch.object(spreadsheet, "MAX_CELLS", 5):
+            with self.assertRaisesRegex(spreadsheet.SpreadsheetError, "单元格"):
+                open_bytes(missing)
+        with mock.patch.object(spreadsheet, "MAX_COLUMNS", 1):
+            with self.assertRaisesRegex(spreadsheet.SpreadsheetError, "上限"):
+                open_bytes(with_dimension(raw, "A1"))
+
+    def test_conflicting_physical_rows_are_not_silently_reassigned(self):
+        raw = workbook_bytes([("Data", [["x", "y"], [1, 2], [2, "=1/0"]])])
+        for replacement in (b'<row r="2"', b'<row r="4"'):
+            with self.subTest(replacement=replacement):
+                damaged = rewrite_sheet(raw, b'<row r="3"', replacement)
+                with self.assertRaisesRegex(spreadsheet.SpreadsheetError, "行号"):
+                    open_bytes(damaged)
 
     def test_cached_formula_zero_is_not_missing(self):
         raw = workbook_bytes([("公式", [["样本", "结果"], ["A", "=1+1"]])])
@@ -332,6 +535,8 @@ class SpreadsheetTests(unittest.TestCase):
         })
         self.assertEqual(result["source_info"]["sha256"], hashlib.sha256(raw).hexdigest())
         self.assertEqual(result["source_info"]["parser"], "xlrd")
+        self.assertEqual(result["source_info"]["header_row"], 1)
+        self.assertEqual(result["source_info"]["row_gaps"], [])
         self.assertIsNone(result["source_info"]["formula_count"])
         self.assertEqual(result["source_info"]["cache_mode"],
                          "stored_values_formula_boundaries_unavailable")
@@ -356,7 +561,7 @@ class SpreadsheetTests(unittest.TestCase):
     def test_result_feeds_real_column_stats_and_mcp_open_data(self):
         sys.path.insert(0, str(MCP_DIR)) if str(MCP_DIR) not in sys.path else None
         import server
-        raw = workbook_bytes([("Data", [["样本", "数值"], ["A", 0], ["B", -4.5]])])
+        raw = workbook_bytes([("Data", [["样本", "数值"], ["A", 0], [], ["B", -4.5]])])
         encoded = base64.b64encode(raw).decode("ascii")
         result = open_bytes(raw)
         try:
@@ -372,6 +577,8 @@ class SpreadsheetTests(unittest.TestCase):
             self.assertTrue(mcp["ok"])
             self.assertEqual(mcp["data"], result["data"])
             self.assertEqual(mcp["header_row"], 1)
+            self.assertEqual(mcp["source_info"]["header_row"], 1)
+            self.assertEqual(mcp["source_info"]["row_gaps"], [[1, 4]])
             self.assertEqual(mcp["sheets"], ["Data"])
         finally:
             if server._BRIDGE is not None:

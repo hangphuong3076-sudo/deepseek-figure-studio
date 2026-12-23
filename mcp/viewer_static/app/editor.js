@@ -703,7 +703,12 @@
       el.style.left = Math.round(Math.max(4, Math.min(x, maxX))) + 'px';
       el.style.top = Math.round(Math.min(y, maxY)) + 'px';
     };
-    pin(S.badgeSize, ox + 8, false);
+    // Paired figures have live headings flush with the top edge. Keep both
+    // badges in the bottom margin instead of covering a panel or its title.
+    var doc = global.App && global.App.doc;
+    var pair = doc && doc.meta && doc.meta.pair_bindings;
+    var space = pair && S.badgeZoom ? S.badgeZoom.offsetWidth + 6 : 0;
+    pin(S.badgeSize, ox + 8 + space, !!pair);
     pin(S.badgeZoom, ox + 8, true);
     var zl = document.getElementById('zoom-level');
     if (zl) zl.textContent = Math.round(zoomOf() * 100) + '%';

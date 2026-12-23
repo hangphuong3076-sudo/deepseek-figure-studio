@@ -106,7 +106,8 @@ def validate_doc(doc):
     return errors
 
 
-def export_svg(svg, doc, path, fmt, dpi=300, panel_id=None, transparent=False):
+def export_svg(svg, doc, path, fmt, dpi=300, panel_id=None, transparent=False, quality=None,
+               *, _bundle_pdf=None):
     """Export a canonical SVG with optional pre-cropped panel and PNG alpha."""
     errors = validate_doc(doc)
     if errors:
@@ -116,7 +117,8 @@ def export_svg(svg, doc, path, fmt, dpi=300, panel_id=None, transparent=False):
     except ImportError:
         from svg_export import export_svg as convert
     return convert(svg, doc, path, fmt, dpi=dpi,
-                   panel_id=panel_id, transparent=transparent)
+                   panel_id=panel_id, transparent=transparent, quality=quality,
+                   _bundle_pdf=_bundle_pdf)
 
 
 __all__ = ["export_svg", "validate_doc"]

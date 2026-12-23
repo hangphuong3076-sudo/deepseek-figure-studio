@@ -1,8 +1,29 @@
 # DeepSeek Figure Studio：让科研图可修改、可追溯
 
-**把数据、图形和修改记录放进同一个工作台，减少数据更新后重新排版的负担。** 项目面向需要反复修改论文图的研究生、科研人员和科研 Agent 开发者。以下描述对应 v1.10.0（新增 XRD 衍射换算、标准卡多相对照与 SVG 图稿无损自查修复，并完成质谱工作台第七轮打磨与扫描缓存压缩优化）。
+**把数据、图形和修改记录放进同一个工作台，减少数据更新后重新排版的负担。** 项目面向需要反复修改论文图的研究生、科研人员和科研 Agent 开发者。v1.11.0 支持从原始表格和 TXT 光谱生成双图，保留逐点误差棒与数据出处。
+
+## 下载与安装
+
+从 [v1.11.0 发布页](https://github.com/hangphuong3076-sudo/deepseek-figure-studio/releases/tag/v1.11.0) 选择与你的工作环境匹配的附件。
+
+| 使用环境 | 下载文件 | 开始使用 |
+|---|---|---|
+| DeepSeek Harness | `dsh-figure-studio-1.11.0.tgz` | 准备 Python 依赖，使用宿主插件管理器安装。[安装指南](INSTALL.md) |
+| Windows x64 免安装工作台 | `DeepSeekFigureStudio-1.11.0-win64-portable.zip` | 完整解压后双击「启动工作台.bat」，内含 Python 和 Node.js。 |
 
 [图文操作手册](docs/user-guide.md)
+
+## 双栏数据图与本地对比
+
+点工作台的「数据双图」即可从两份原表预览 HER + Raman 或酶动力学 + DSF。已有双图可用「双图换表」核对指标变化，在新画布打开，保留原稿。无需模型。初次使用可执行 npm run demo 生成两批模拟数据和一份刻意标错温标的反例。
+
+Agent 入口为 figure_data_pair。命令行可用 npm run figure 新建、换表或严格复现，用 npm run bench 执行独立 Matplotlib 对照与插件各三轮，用 npm run blind 生成离线盲评页。安装包验收命令为 npm run test:pack。详见[操作与对比指南](docs/local-comparison.md)及[离线图面盲评](docs/blind-review.md)。
+
+双图手改后，可在左下角点「核对标注」。漏写温差负号、写错峰位或把 SD 写成 SEM 会阻止导出。核实后可一次恢复所选文字，保留位置与样式。无法判断的自写说明会提示复核。
+
+单张电位–电流扫描图可直接在「导入数据」选择 CHI 或 Autolab NOVA 文本。按仪器列名、单位和采集顺序连线，正扫与回扫不按电位混排。Agent 可直接给 figure_create_chart 传 data.instrument_path。若扫描中间有坏行，会给出原文件行号并停止，详见[仪器输入和修复步骤](docs/local-comparison.md#单张伏安扫描图)。
+
+在 DSH 对话中，改图时可直接传回上一步的 `doc` 引用。需要下次继续时先保存工程。参见[接续改图与纠错](docs/local-comparison.md#在-dsh-对话中接续改图)和[工具调用示例](docs/figure-tools.md)。
 
 ## 解决什么问题
 
@@ -27,7 +48,7 @@ CSV/Excel 导入后，用户先确认字段映射和统计含义，再创建图�
 | UV-Vis | Agilent Cary WinUV `.csv`、Shimadzu UVProbe 文本导出 | %T/%R 仅按列名识别 |
 | BET / 吸附 | Micromeritics `.xls` 报告与文本报告 / 表格导出、Quantachrome ASiQwin `.txt`、AIF | Micromeritics 文本报告只测过 MicroActive（Gemini）样式 |
 | EDS | EMSA/MAS `.msa`、EDAX TEAM/Genesis `.spc` | |
-| 电化学 | 辰华 CHI `.txt`（阻抗、CV、i-t）、BioLogic EC-Lab `.mpt`/`.mpr`、Gamry `.DTA`（EIS）、Metrohm Autolab NOVA 导出（CV、LSV、EIS） | CHI 的 LSV 没有找到样例，未验证 |
+| 电化学 | 辰华 CHI `.txt`（阻抗、CV、LSV、i-t）、BioLogic EC-Lab `.mpt`/`.mpr`、Gamry `.DTA`（EIS）、Metrohm Autolab NOVA 导出（CV、LSV、EIS） | CHI 的 LSV 仅以构造文件测试。NOVA 仅有电位和电流列时，不推定 CV 或 LSV |
 | 电池 | 新威 `.ndax` 和 CSV 导出、蓝电 LAND CSV 导出 | |
 | 热分析 | NETZSCH Proteus 文本导出、TA TRIOS 文本导出、METTLER STARe 文本导出 | TRIOS 只测过 DSC；STARe 公开样例的温度单位字符已损坏，按原文保留并提示 |
 | GC-MS | 岛津 GCMSsolution `.qgd`（EI 全扫描与内嵌 TIC）、ANDI/AIA `.cdf`、Agilent ChemStation `data.ms` 或 `.D` 文件夹压缩包；另支持导入 GCMSsolution 峰表（`.xlsx`/`.xls`/文本） | `.qgd` 内嵌积分表未独立解码；Agilent 只验证了经典 ChemStation GC/MS 文件 |

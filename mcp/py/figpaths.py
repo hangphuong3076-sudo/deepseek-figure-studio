@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -143,6 +142,8 @@ def migrate_legacy(
 
     返回 {copied, skipped_identical, conflicts, invalid, plan}。
     """
+    import shutil
+
     root = data_dir() if base is None else Path(base)
     ensure_layout(root)
     target_root = project_dir(root)

@@ -71,8 +71,9 @@
   var SPREADS = ["SD", "SEM", "95CI", "range"];
   var UNCERTAINTY_SOURCES = ["replicates", "column"];
 
-  // 柱图误差线当前承诺的渲染 scope
-  var ERRORBAR_CHART_TYPES = ["bar", "bar_grouped"];
+  // 逐点误差棒对应 data.js 的 pointIntervals，不按 x/group 再聚合。
+  var POINT_ERRORBAR_TYPES = ["line", "line_multi", "scatter"];
+  var ERRORBAR_CHART_TYPES = ["bar", "bar_grouped"].concat(POINT_ERRORBAR_TYPES);
 
   var FONT_FLOOR_PT = 5;       // 字形物理下限（文献指南，非硬性规则）
   var SCRIPT_RATIO = 0.7;      // 数学上下标的近似渲染比例
@@ -672,6 +673,15 @@
       ? chartSpec.data.inline.rows : null;
     if (!Array.isArray(columns) || !Array.isArray(rows)) return null;
     var mapping = isObj(chartSpec.mapping) ? chartSpec.mapping : {};
+    if (POINT_ERRORBAR_TYPES.indexOf(chartSpec.chartType) >= 0) {
+      if (SPREADS.indexOf(stats.spread) < 0) return "逐点误差棒缺少误差类型 SD/SEM/95CI/range";
+      if (Array.isArray(mapping.ys) && mapping.ys.length > 1)
+        return "逐点误差棒需使用长表 x,y,group,error";
+      if (columns.indexOf(stats.uncertainty_column || mapping.error) < 0)
+        return "缺少逐点误差列 uncertainty_column 或 mapping.error";
+      // 有效数据点的数值由渲染器逐行核验，避免把过滤掉的点当作统计单元。
+      return null;
+    }
     var FD = global.FigData;
     var unavailable = [];
     var i, j;
@@ -983,11 +993,15 @@
             cel.id, "error");
         }
       }
-      // 误差线 scope 与可用性（仅 bar/bar_grouped 在承诺范围内）
+      // 柱图按单元计算；折线与散点须声明逐点误差列，误差带不能视为误差棒。
       if (st.uncertainty_source) {
-        if (ERRORBAR_CHART_TYPES.indexOf(ctype) < 0) {
+        var pointBars = POINT_ERRORBAR_TYPES.indexOf(ctype) >= 0;
+        var plot = (cel.chart.presentation || {}).plot || {};
+        if (ERRORBAR_CHART_TYPES.indexOf(ctype) < 0 ||
+            (pointBars && (st.uncertainty_source !== "column" || plot.errorStyle === "band"))) {
           pushW(warnings, "SCOPE_NOT_COVERED",
-            "图表 " + cel.id + " 的类型为 " + (ctype ? chartTypeZh(ctype) : "未知") + "：误差线渲染当前只承诺柱状图/分组柱状图，该图不视为已覆盖（不在覆盖范围，不判通过）",
+            "图表 " + cel.id + "（" + (ctype ? chartTypeZh(ctype) : "未知") +
+            "）的误差棒未覆盖。支持柱状图/分组柱状图，以及声明逐点误差列的折线图、多折线图和散点图；误差带不算误差棒",
             cel.id, "warning");
         } else {
           var cellWarn = errorbarCellReport(cel.chart, st);
@@ -1154,9 +1168,13 @@
 
     // scientific_ready：根基齐备 + 无 error 级告警（缺证据绝不假装通过）
     var multiPanelWithoutComparison = contract.panels.length >= 2 && !hasAnyComparison(contract);
+    // 声明原始重复的统计来源本身不要求绘制误差棒。已配置但不可用的误差则须修正。
+    var uncertaintyPending = warnings.some(function (w) {
+      return w.code === "ERRORBAR_CELL_UNAVAILABLE";
+    });
     var ready = coverage.question && !!contract.figure_claim && !!contract.falsifier &&
       coverage.panels && coverage.statistics && coverage.hero_panel &&
-      !multiPanelWithoutComparison && !hasError;
+      !multiPanelWithoutComparison && !uncertaintyPending && !hasError;
 
     var checks = [
       {

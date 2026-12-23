@@ -27,7 +27,7 @@ are taken from the installed wheel metadata and license files.
 | pypdfium2 5.15.2 | BSD-3-Clause and Apache-2.0 |
 | PDFium / pdfium-binaries shipped with pypdfium2 | BSD-3-Clause |
 | pypdfium2 bundled dependencies | Abseil and Highway (Apache-2.0); agg23 (MIT); Dragonbox (Apache-2.0 with LLVM exception / Boost-1.0); fast_float (MIT); FreeType (FreeType License); HarfBuzz (MIT); ICU (Unicode License v3); LCMS (MIT); libjpeg-turbo (IJG / BSD-style); OpenJPEG (BSD-2-Clause); libpng (libpng license); libtiff (BSD-style); simdutf (Apache-2.0 / MIT); zlib (zlib); Brotli and musl (MIT); libyuv and Catapult (BSD-3-Clause); cpu_features (Apache-2.0); LLVM libc++ and libunwind (Apache-2.0 with LLVM exception); plus V8/XFA, bigint, fdlibm, fp16, inspector_protocol and Strongtalk notices, including the wheel's CC-BY-4.0 notice. |
-| Node.js | MIT (future bundled runtime; Node.js is currently supplied by the host system and is not bundled). |
+| Node.js | MIT. The Windows portable ZIP includes Node.js 22.19.0 and runtime/node/LICENSE.txt. Other packages use the host runtime. |
 
 The installed pypdfium2 wheel includes `licenses/BUILD_LICENSES/` and
 `licenses/LICENSES/` with the full notices and license texts for PDFium and

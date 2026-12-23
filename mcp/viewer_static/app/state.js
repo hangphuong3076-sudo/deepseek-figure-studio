@@ -14,7 +14,7 @@
  *   App.setDoc(doc, {reason})              immediate low-level publication (boot);
  *                                          captures a real history origin when absent
  *   App.publishDoc(docOrFactory, options)  awaitable, serialized publication
- *   App.commit(ops, {label, source})       async; the EditOp entry point
+ *   App.commit(ops, {label, source, expectedDoc?})  async; the EditOp entry point
  *   App.selection() / App.select(ids) / App.toggleSelect(id) / App.clearSelection()
  *   App.status(text) / App.error(text)
  *   App.currentJournal() / App.canvas()
@@ -53,6 +53,8 @@
   var commitsSinceSnapshot = 0;
   var lastSnapshotAt = Date.now();
   var docQueue = Promise.resolve();
+  var tabChanging = false;
+  var TAB_BUSY = "正在切换画布，本次修改未应用。请等切换完成后回到原画布重试。";
 
   function assertEventName(name, fnName) {
     if (typeof name !== "string" || EVENT_NAMES.indexOf(name) < 0) {
@@ -167,6 +169,14 @@
 
     // ------------------------------------------------------------------ doc
 
+    // Reserve the queue synchronously. Edits already accepted must finish
+    // before flush; edits meant for the old canvas must never run on the new one.
+    runTabChange: function (task) {
+      if (tabChanging) return Promise.reject(new Error(TAB_BUSY));
+      tabChanging = true;
+      return enqueueDoc(task).finally(function () { tabChanging = false; });
+    },
+
     setDoc: function (doc, opts) {
       assertDocValue(doc, "App.setDoc");
       if (!(doc.meta && doc.meta.history_origin) && global.FigOps &&
@@ -191,6 +201,7 @@
     },
 
     publishDoc: function (docOrFactory, opts) {
+      if (tabChanging) return Promise.reject(new Error(TAB_BUSY));
       opts = opts || {};
       return enqueueDoc(function () {
         var produced;
@@ -221,10 +232,21 @@
     },
 
     commit: function (ops, opts) {
+      if (tabChanging) {
+        App.error(TAB_BUSY);
+        if (global.Ui && typeof global.Ui.toast === "function") {
+          global.Ui.toast(TAB_BUSY, { type: "error" });
+        }
+        return Promise.resolve({ doc: App.doc, applied: 0, stale: true });
+      }
       opts = opts || {};
       var snapshotDue = false;
       var transaction = enqueueDoc(function () {
         assertDoc();
+        // A preview can become stale while an earlier edit is still queued.
+        if (opts.expectedDoc && opts.expectedDoc !== App.doc) {
+          return { doc: App.doc, applied: 0, stale: true };
+        }
         if (!Array.isArray(ops)) throw new Error("文档提交：操作必须是数组");
         if (!global.FigOps) throw new Error("文档提交失败：缺少操作内核");
 

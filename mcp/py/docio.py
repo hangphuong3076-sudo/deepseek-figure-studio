@@ -24,7 +24,6 @@ import hashlib
 import json
 import os
 import re
-import tempfile
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -198,6 +197,7 @@ def atomic_write(path, data, encoding: str = "utf-8") -> str:
 
     payload = data if isinstance(data, (bytes, bytearray)) else str(data).encode(encoding)
 
+    import tempfile
     fd, tmp_name = tempfile.mkstemp(dir=str(parent), prefix=p.name + ".", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
@@ -215,10 +215,17 @@ def atomic_write(path, data, encoding: str = "utf-8") -> str:
     return str(p)
 
 
-def _read_json(path: str):
+def _read_json(path: str, *, on_bytes=None):
     try:
-        with open(path, "r", encoding="utf-8-sig") as fh:
-            return json.load(fh)
+        if on_bytes is None:
+            with open(path, "r", encoding="utf-8-sig") as fh:
+                return json.load(fh)
+        with open(path, "rb") as fh:
+            payload = fh.read()
+        on_bytes(payload)
+        text = payload.decode("utf-8-sig")
+        del payload
+        return json.loads(text)
     except json.JSONDecodeError as exc:
         raise ValueError(f"文件不是有效的 JSON（{exc.msg}，第 {exc.lineno} 行）") from exc
     except UnicodeDecodeError as exc:
@@ -647,6 +654,11 @@ def _compose_canonical(value, children):
 
 
 def _project_blobs(project):
+    # Only history operations can be replaced by references. A freshly
+    # generated chart has none, so indexing its full data tree is wasted.
+    history = project.get("history")
+    if not isinstance(history, list) or not history:
+        return
     indexed = {}
     doc_order = 0
 
@@ -726,11 +738,9 @@ def _project_blobs(project):
                 return {"$blob": digest}, text, size
         return rewritten, text, size
 
-    history = project.get("history")
-    if isinstance(history, list):
-        for entry in history:
-            if isinstance(entry, dict) and isinstance(entry.get("ops"), list):
-                entry["ops"] = replace(entry["ops"])[0]
+    for entry in history:
+        if isinstance(entry, dict) and isinstance(entry.get("ops"), list):
+            entry["ops"] = replace(entry["ops"])[0]
     for digest, value in matches:
         blobs[digest] = value
     if blobs:
@@ -762,25 +772,29 @@ def _restore_project_blobs(project):
                 entry["ops"] = restore(entry["ops"])
 
 
-def save_project(doc, path, assets=None) -> str:
+def save_project(doc, path, assets=None, *, on_bytes=None) -> str:
     """Validate doc and write a *.figureproj.json project file atomically.
-    Returns the path written."""
+    Returns the path written. on_bytes receives exactly the committed bytes."""
     errors = validate_doc(doc)
     if errors:
         raise ValueError("保存工程失败，文档结构校验未通过：\n- " + "\n- ".join(errors))
     p = safe_path(path, allowed_ext=(PROJECT_EXT,))
     project = _project_for_save(doc, assets)
     _project_blobs(project)
-    text = json.dumps(project, ensure_ascii=False, separators=(",", ":")) + "\n"
-    return atomic_write(str(p), text)
+    payload = (json.dumps(project, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    written = atomic_write(str(p), payload)
+    if on_bytes is not None:
+        on_bytes(payload)
+    return written
 
 
-def load_project(path) -> dict:
+def load_project(path, *, on_bytes=None) -> dict:
     """Load a *.figureproj.json project file. Returns
     {format, format_version, doc, history, assets} where doc carries the
-    restored history (FigStore.docFromProject semantics)."""
+    restored history (FigStore.docFromProject semantics). on_bytes can reject
+    the exact input before decoding, migration or blob restoration."""
     p = safe_path(path, must_exist=True, allowed_ext=(PROJECT_EXT,))
-    project = _read_json(str(p))
+    project = _read_json(str(p), on_bytes=on_bytes)
     _restore_project_blobs(project)
     project = _migrate_project(project)
     stored = project.get("doc")

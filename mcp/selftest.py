@@ -47,7 +47,7 @@ MCP_DIR = Path(__file__).resolve().parent          # mcp/
 PLUGIN_ROOT = MCP_DIR.parent                        # 插件根目录
 SAMPLE_CSV = PLUGIN_ROOT / "examples" / "sample.csv"
 JOURNAL_ID = "nature-single"                        # 89 x 170 mm @ 300 dpi
-EXPECTED_TOOLS = 35
+EXPECTED_TOOLS = 36
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1405,7 +1405,7 @@ function lineChart() {
     mapping: {x: 'x', y: 'y'}, axes: {}};
 }
 (async () => {
-  await test('90模板能力同源RENDERS/FigDiagram：79 full / 14 layout / 0 unsupported（R10 补齐13图型）', () => {
+  await test('模板能力计数与图表、示意图渲染器和空版式声明一致', () => {
     assert.strictEqual(FigData.supportsChartType('bar'), true);
     // R10：pca/roc 等 13 图型已有真实渲染器；treemap 等仍无 RENDERS 实现
     assert.strictEqual(FigData.supportsChartType('pca'), true);
@@ -1434,7 +1434,7 @@ function lineChart() {
       {name: 'score', kind: 'numeric', nunique: 24, min: 0, max: 1},
       {name: 'group', kind: 'categorical', nunique: 2}
     ]};
-    const recommendations = FigPresets.recommend(stats, {n: 79});
+    const recommendations = FigPresets.recommend(stats, {n: templates.length});
     assert.ok(recommendations.length > 0);
     // R10：roc/pca 已可应用，不再断言推荐排除；can_apply 仍须全真
     for (const rec of recommendations) assert.strictEqual(rec.capability.can_apply, true);
@@ -2828,6 +2828,74 @@ def schematic_source_scenarios(client, out_dir):
     return results
 
 
+def reviewer_regression_probe(client, tools, out_dir):
+    """Exercise public tools through stdio. scripts/check_pack.py runs the clean install."""
+    manifest = json.loads((PLUGIN_ROOT / "package.json").read_bytes())
+    files = manifest["files"]
+    record("宿主入口、日志模块和 ./client 均在安装清单且实际存在",
+           manifest.get("exports", {}).get("./client") == "./client.js"
+           and all(f in files and (PLUGIN_ROOT / f).is_file()
+                   for f in ("index.js", "host-log.js", "llm-bridge.js", "client.js")))
+    descriptions = {t["name"]: t["description"] for t in tools}
+    record("直连工具公开画布操作、逐点误差棒与交付清单",
+           all(key in descriptions["figure_apply_edits"] for key in ("set_canvas", "update_canvas"))
+           and "point_errors" in descriptions["figure_scientific_audit"]
+           and all("delivery_files" in descriptions[t] for t in ("figure_data_pair", "figure_export_bundle")))
+
+    call = client.call_tool
+    txt = out_dir / "spectrum.TXT"
+    txt.write_bytes("\ufeff# Laser: 532 nm\r\nShift\tIntensity\r\n1000 2e1\n1001\t21\n".encode())
+    spectral = call("figure_open_data", {"path": str(txt)})
+    record("TXT 兼容注释、空格、制表符和科学计数法",
+           spectral.get("ok") and spectral.get("stats", {}).get("n_rows") == 2
+           and spectral.get("columns") == ["Shift", "Intensity"]
+           and spectral["stats"]["columns"][1]["min"] == 20 and spectral["stats"]["columns"][1]["max"] == 21
+           and "# Laser: 532 nm" in spectral.get("source_info", {}).get("headers", []), clip(spectral))
+    original = call("figure_create", {})["doc"]
+    canvas = dict(width_mm=183, height_mm=86, dpi=300)
+    edit = call("figure_apply_edits", dict(doc=original, ops=[dict(op="update_canvas", canvas=canvas)]))
+    doc = edit["doc"]
+    rejected = call("figure_apply_edits", dict(doc=doc, ops=[dict(op="change_canvas")]))
+    record("update_canvas 生效，非法操作返回位置和修正提示且不改文档",
+           edit.get("ok") and all(doc["canvas"][k] == v for k, v in canvas.items())
+           and not rejected.get("ok") and rejected.get("field") == "ops[0]"
+           and "set_canvas" in rejected.get("usage", "") and rejected.get("doc") == doc)
+    data = {"csv": "x,v,sd,group\n0,2,0.1,A\n1,3,0.3,A\n0,5,0.4,B\n1,6,0.2,B\n"}
+    for chart_type, channel in [("line_multi", "group"), ("scatter", "color")]:
+        chart = call("figure_create_chart", dict(doc=doc, chart_type=chart_type, data=data,
+                     mapping={"x": "x", "y": "v", channel: "group"},
+                     point_errors={"column": "sd", "spread": "SD"}))
+        svg = call("figure_render", {"doc": chart["doc"], "format": "svg"})["svg"]
+        record(f"{chart_type} 四个原始点各绘制一根 SD 误差棒",
+               svg.count('data-chart-part="error-bar"') == 4)
+
+    # Synthetic pair also exercises the production result marker and collision gate.
+    sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
+    try:
+        from pair_samples import sample
+    finally:
+        sys.path.pop(0)
+    source, dest = out_dir / "pair-input", out_dir / "pair-output"
+    sample(source)
+    pair = call("figure_data_pair", dict(recipe="her_raman", output_directory=str(dest),
+                left_path=str(source / "her_polarization.csv"), right_path=str(source / "raman_ru_nc.txt")))
+    delivered = set(pair.get("delivery_files", []))
+    record("双图交付清单和实际写入文件一致，保留采集参数",
+           pair.get("status") == "ready_for_review"
+           and {"figure.svg", "figure.pdf", "figure.png", "pair.json", "manifest.json", "result.json"} <= delivered
+           and delivered == {p.name for p in dest.iterdir() if p.is_file()}
+           and pair["metrics"]["acquisition"]["laser_wavelength"] == {"value": 633, "unit": "nm"})
+    pair_doc = json.loads((dest / "figure.figureproj.json").read_bytes())["doc"]
+    clean = call("figure_check", {"doc": pair_doc})
+    next(el for el in pair_doc["elements"] if el["id"] == "note-b")["transform"].update(x=132, y=16)
+    collision = call("figure_check", {"doc": pair_doc})
+    audit = call("figure_scientific_audit", {"doc": pair_doc})
+    record("正常双图通过，强度比压峰同时触发图面检查与科研审计",
+           clean.get("ok") and not audit.get("scientific_ready")
+           and all(r.get("ok") is False and r.get("rendered_layout", {}).get("status") == "issue"
+                   for r in (collision, audit)))
+
+
 def main():
     parser = argparse.ArgumentParser(description="figure-drawing 插件端到端自测")
     parser.add_argument("--out", default=None,
@@ -2877,6 +2945,7 @@ def main():
                and "panel_id" not in (export_schema.get("required") or [])
                and "transparent" not in (export_schema.get("required") or []))
 
+        reviewer_regression_probe(client, tools, out_dir)
         probe_ok, probe_detail = history_origin_memory_probe()
         record("纯内存 history_origin 捕获/恢复/去递归与旧基线边界",
                probe_ok, probe_detail)

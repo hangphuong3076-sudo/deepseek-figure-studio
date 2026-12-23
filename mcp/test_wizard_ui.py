@@ -15,6 +15,7 @@
 page.mouse / page.keyboard 真实输入，仅状态断言用只读 evaluate。
 """
 import base64
+from hashlib import sha256
 import json
 import os
 import shutil
@@ -420,8 +421,66 @@ class WizardUITest(unittest.TestCase):
                             "映射改变后预览 SVG 未变化")
         page.context.close()
 
+    def test_txt_headerless_comments_and_table_reparse(self):
+        """Real file picker, preview and commit. Include malformed rows and a table."""
+        sandbox = tempfile.TemporaryDirectory(prefix="figure-txt-")
+        self.addCleanup(sandbox.cleanup)
+        self.server = _ViewerServer(sandbox.name, python_exe=os.environ.get("FIGURE_TEST_PYTHON"))
+        self.addCleanup(self.server.stop)
+        self.server.wait_ready()
+        page = self.open_page(1024, 689)
+        page.set_default_timeout(6000)
+        errors = []
+        page.on("pageerror", lambda exc: errors.append(str(exc)))
+        raw = b"1000\t120\n1001\t125\n1002\t129\n1003\t100\n"
+        for broken in (b"1000,Intensity\n" + raw, b"\t" + raw):
+            with page.expect_file_chooser() as choose:
+                self.import_button(page, "导入数据").click()
+            with page.expect_response("**/api/import-txt") as response:
+                choose.value.set_files(dict(name="bad.txt", mimeType="text/plain", buffer=broken))
+            self.assertEqual(response.value.status, 400)
+            self.assertIn("第 1 行", response.value.json()["error"])
+            self.assertFalse(page.locator(".dw-modal").count())
+            self.assertEqual(self.stats(page)["elements"], 0)
+
+        def create(name, contents, *, table=False):
+            self.open_wizard(page, dict(name=name, mimeType="text/plain", buffer=contents))
+            if table:
+                page.select_option("[data-parse-delimiter]", ";")
+            else:
+                self.assertEqual(page.locator("[data-parse-delimiter]").count(), 0)
+            page.click("[data-wizard-quick]")
+            self.wait_overlays(page, 0)
+            chart = page.evaluate("App.doc.elements.find(e=>e.type==='chart').chart")
+            source = chart["data"]["source_info"]
+            self.assertEqual(source["sha256"], sha256(contents).hexdigest())
+            if not table:
+                self.assertEqual(chart["chartType"], "line")
+                self.assertEqual(chart["presentation"]["plot"]["lineOrder"], "input")
+            return chart["data"]["inline"]["rows"], source
+
+        rows, _ = create("raw.txt", raw)
+        self.assertEqual(rows, [[1000, 120], [1001, 125], [1002, 129], [1003, 100]])
+        headers = ["# Synthetic", "# Laser: 633 nm", "# Exposure: 8 s", "# Accumulations: 4"]
+        points = [[1000 + 2 * i, 160 + i] for i in range(451)]
+        contents = "\r\n".join(headers + [f"{x}  {y}" for x, y in points]).encode("utf-8-sig")
+        rows, source = create("spectrum.TXT", contents)
+        self.assertEqual(source["headers"], headers)
+        self.assertEqual(rows, points)
+        rows, source = create("table.txt", b"1;2;3\n4;5;6\n7;8;9\n", table=True)
+        self.assertFalse(source["has_header"])
+        self.assertEqual(rows, [[1, 2, 3], [4, 5, 6], [7, 8, 9]])
+        self.assertFalse(errors)
+
     def test_quick_create_button(self):
         """c) 「按推荐直接创建」一键建图成功。"""
+        # This checks growth on one canvas. With an existing document, import
+        # deliberately opens a second tab, so counts would compare two files.
+        sandbox = tempfile.TemporaryDirectory(prefix="figure-quick-create-")
+        self.addCleanup(sandbox.cleanup)
+        self.server = _ViewerServer(sandbox.name, python_exe=os.environ.get("FIGURE_TEST_PYTHON"))
+        self.addCleanup(self.server.stop)
+        self.server.wait_ready()
         page = self.open_page(1024, 689)
         self.open_wizard(page)
         before = self.stats(page)
@@ -2041,6 +2100,10 @@ class WizardUITest(unittest.TestCase):
             self.assertEqual(template.input_value(), "xps-c1s-carbon-metal", state)
             self.assertIn("按人工确认的元素（K、Ca）推荐",
                           page.locator(".peak-fit-element-recommendation").inner_text())
+            # C 1s 初始建议之后还有两次候选拟合。等比较完成再编辑规则。
+            page.locator(".peak-fit-element-recommendation").filter(
+                has_text="BIC=").wait_for(state="attached", timeout=90000)
+            self.assertEqual(template.input_value(), "xps-c1s-carbon-metal")
             component_labels = page.locator(
                 '.peak-fit-component-row input[aria-label="组分名称"]'
             ).evaluate_all("(inputs) => inputs.map(input => input.value)")
@@ -2089,8 +2152,7 @@ class WizardUITest(unittest.TestCase):
             page.wait_for_function("""() => {
               const stats = document.querySelector('.peak-fit-stats');
               const status = document.querySelector('.peak-fit-status').textContent;
-              return stats.textContent.includes('区域 SNR') ||
-                (status && !status.includes('正在拟合'));
+              return stats.textContent.includes('区域 SNR') && !status.includes('正在拟合');
             }""", timeout=90000)
             self.assertIn("区域 SNR", page.locator(".peak-fit-stats").inner_text(),
                           page.locator(".peak-fit-status").inner_text())
@@ -2445,24 +2507,48 @@ class WizardUITest(unittest.TestCase):
         finally:
             page.context.close()
 
+    def _open_xps_carbon(self, page):
+        self.open_wizard(page)
+        page.locator('[data-wizard-quick]').click()
+        self.wait_overlays(page, 0, timeout=20000)
+        chart_id = page.evaluate("""() => {
+          const e=App.doc.elements.find(e=>e.type==='chart');
+          e.name='C 1s';e.chart.mapping={x:'BE',y:'Counts'};
+          e.chart.characterization={technique:'xps',x_reverse:true};
+          e.chart.data={source_info:{block_label:'C 1s',elements:{confirmed:['C','O','Ca','K'],
+            categories:{Ca:'metal',K:'metal'}}},inline:{columns:['BE','Counts'],
+            rows:Array.from({length:401},(_,i)=>{const x=280+i*.05;
+              return [x,5+[[284.8,150],[286.25,40],[287.95,30],[289.3,40],[292.8,35],[295.6,17.5]]
+                .reduce((y,[c,h])=>y+h*Math.exp(-4*Math.LN2*((x-c)/1.2)**2),0)];})}};
+          return e.id;
+        }""")
+        page.evaluate('id=>{PeakFitting.open(id);}',chart_id)
+
+    def test_pending_xps_recommendation_preserves_manual_edit(self):
+        page = self.open_page(1280, 900)
+        paused = []
+        try:
+            # Hold the first candidate until the user has changed a field.
+            page.route("**/api/fit/peaks", lambda route: paused.append(route), times=1)
+            with page.expect_request("**/api/fit/peaks"):
+                self._open_xps_carbon(page)
+            label = page.locator('.peak-fit-component-row input[aria-label="组分名称"]').first
+            label.fill("Manual C 1s")
+            self.assertEqual(len(paused), 1)
+            paused[0].continue_()
+            page.locator(".peak-fit-element-recommendation").filter(
+                has_text="BIC=").wait_for(state="attached", timeout=90000)
+            self.assertEqual(label.input_value(), "Manual C 1s")
+            self.assertIn("已保留当前编辑", page.locator(".peak-fit-element-recommendation").inner_text())
+            self.assertEqual(page.get_by_test_id("peak-fit-template").input_value(),
+                             "xps-c1s-carbon-metal")
+        finally:
+            page.context.close()
+
     def test_55_merged_carbon_template_rules_fixed_center_and_elements(self):
         page = self.open_page(1280, 900)
         try:
-            self.open_wizard(page)
-            page.locator('[data-wizard-quick]').click()
-            self.wait_overlays(page, 0, timeout=20000)
-            chart_id = page.evaluate("""() => {
-              const e=App.doc.elements.find(e=>e.type==='chart');
-              e.name='C 1s';e.chart.mapping={x:'BE',y:'Counts'};
-              e.chart.characterization={technique:'xps',x_reverse:true};
-              e.chart.data={source_info:{block_label:'C 1s',elements:{confirmed:['C','O','Ca','K'],
-                categories:{Ca:'metal',K:'metal'}}},inline:{columns:['BE','Counts'],
-                rows:Array.from({length:401},(_,i)=>{const x=280+i*.05;
-                  return [x,5+[[284.8,150],[286.25,40],[287.95,30],[289.3,40],[292.8,35],[295.6,17.5]]
-                    .reduce((y,[c,h])=>y+h*Math.exp(-4*Math.LN2*((x-c)/1.2)**2),0)];})}};
-              return e.id;
-            }""")
-            page.evaluate('id=>{PeakFitting.open(id);}',chart_id)
+            self._open_xps_carbon(page)
             picker=page.get_by_test_id('peak-fit-template')
             self.assertEqual(picker.input_value(),'xps-c1s-carbon-metal')
             picker.select_option('xps-c1s-merged-284p8')
@@ -2485,6 +2571,10 @@ class WizardUITest(unittest.TestCase):
             self.assertEqual(page.get_by_test_id('peak-fit-position-3').input_value(),'A+4.05#0.25')
             self.assertEqual(page.get_by_test_id('peak-fit-width-rule-3').input_value(),'')
             carbonate.check()
+            # 候选比较与用户拟合共用 /api/fit/peaks，须等两次候选请求结束再监听。
+            page.locator(".peak-fit-element-recommendation").filter(
+                has_text="BIC=").wait_for(state="attached", timeout=90000)
+            self.assertEqual(picker.input_value(), 'xps-c1s-merged-284p8')
             with page.expect_request('**/api/fit/peaks') as request:
                 page.get_by_test_id('peak-fit-auto').click()
             spec=request.value.post_data_json['spec']

@@ -412,8 +412,9 @@
       placeIn: null,           // 'new-tab' | 'current'；null=按默认解析
       y2Right: []              // R4-HB：分配到右轴的列名（仅 mapping.ys ≥2 时生效）
     };
-    if (instrumentFlow && isObj(opts.defaultMapping)) {
-      draft.mapping = JSON.parse(JSON.stringify(opts.defaultMapping));
+    var instrumentDefaults = instrumentFlow && opts.defaultMapping;
+    if (isObj(instrumentDefaults)) {
+      draft.mapping = JSON.parse(JSON.stringify(instrumentDefaults));
       if (instrumentFlow.dataset.technique === 'tga' &&
           Array.isArray(draft.mapping.ys) && draft.mapping.ys.length > 1) {
         draft.y2Right = [draft.mapping.ys[1]];
@@ -437,8 +438,8 @@
       memApplied = true;
     }
 
-    // inferred mapping（内核 _resolveMapping 的结果，经 templateFromStats 无
-    // mapping 调用获得），作为下拉默认值展示给用户确认。
+    // 推荐卡、快速创建和切回推荐模板共用同一组默认列。扫描表的列角色由
+    // 仪器读取器声明；再按表头顺序推断会把电流、时间或 Block 当作电位。
     function inferredDraft(templateId) {
       var axesKey = JSON.stringify(axesExtraForCreate());
       if (inferredCacheData !== data || inferredCacheTitle !== draft.title ||
@@ -450,7 +451,15 @@
       }
       if (!Object.prototype.hasOwnProperty.call(inferredCache, templateId)) {
         try {
-          var built = opts.buildDraft(templateId, null, { mode: 'keep' }, draft.title, ctxForCreate());
+          var preferred = null;
+          if (scanLine(P.template(templateId)) && templateId === recommendations[0].template_id) {
+            preferred = instrumentDefaults;
+            if (!preferred || !preferred.x || !preferred.y ||
+                !memoryColumnsExist(preferred, data.columns)) {
+              fail('请核对所选扫描的电位列和电流列');
+            }
+          }
+          var built = opts.buildDraft(templateId, preferred, { mode: 'keep' }, draft.title, ctxForCreate());
           inferredCache[templateId] = {
             ok: true,
             mapping: built && built.chart && isObj(built.chart.mapping)
@@ -651,8 +660,15 @@
       } catch (e) { return null; }
     }
 
-    function dupXAdviceLines(st) {
+    function scanLine(tpl) {
+      return instrumentFlow && instrumentFlow.dataset.line_order === 'input' && tpl &&
+        (tpl.chart_type === 'line' || tpl.chart_type === 'line_multi');
+    }
+    function dupXAdviceLines(st, tpl) {
       if (!st || !(st.dupX > 0)) return [];
+      if (scanLine(tpl || currentTemplate())) {
+        return ['扫描中有 ' + st.dupX + ' 个横轴位置对应多个测量点，已按采集顺序全部保留。'];
+      }
       var lines = ['同一条线上有 ' + st.dupX + ' 个横轴位置各对应多个点（共 ' +
         st.dupPoints + ' 个点），折线会上下折返。'];
       if (st.splitColumns && st.splitColumns.length) {
@@ -755,7 +771,10 @@
         return !mapping[s];
       });
       var reason;
-      if (missing.length) {
+      if (scanLine(tpl) && instrumentDefaults && instrumentDefaults.x && instrumentDefaults.y) {
+        reason = '请在「选图与映射」核对横轴「' + instrumentDefaults.x +
+          '」和纵轴「' + instrumentDefaults.y + '」，确认同一行中两列都有数值。';
+      } else if (missing.length) {
         previewNeedsMapping = true;
         if (currentStep === 1) {
           return h('div', { 'class': 'dw-note', text: '下一步选好列后即可预览。' });
@@ -831,8 +850,8 @@
         lastBuild = null;
         previewBox.textContent = '';
         previewBox.appendChild(previewFailNode('build', err && err.message));
-        renderInfoPanels();
-        return;
+        renderInfoPanels(false);
+        return false;
       }
       // canonical 渲染链：临时 mini-doc → FigRender.toSVG
       var svg = '';
@@ -881,7 +900,8 @@
         previewBox.textContent = '';
         previewBox.appendChild(previewFailNode('render', renderError));
       }
-      renderInfoPanels();
+      renderInfoPanels(!!svg);
+      return !!svg;
     }
 
     function schedulePreview() {
@@ -893,11 +913,17 @@
     }
 
     // ---- 信息面板：第 2 步统计区 + ⓘ、第 4 步汇总 + ⓘ ----
-    function renderInfoPanels() {
+    function renderInfoPanels(previewReady) {
       var tpl = currentTemplate();
       var sem = tpl ? semanticsFor(tpl.chart_type) : null;
+      if (sem && scanLine(tpl)) {
+        sem = Object.assign({}, sem, { note: '各扫描按原始采集顺序连线，保留正扫和回扫，不合并相同电位的测量值' });
+      }
       var mapping = currentMapping();
-      var rs = rowStats();
+      // 普通折线允许分类横轴，不能用它的预计行数掩盖扫描曲线渲染失败。
+      var scanFailed = scanLine(tpl) && !previewReady;
+      var rs = scanFailed ? { ok: false, reasons: ['请先核对扫描列映射'] } : rowStats();
+      var duplicates = scanFailed ? null : dupXStatsFor(tpl ? tpl.chart_type : null, mapping);
       var curRec = recommendations.filter(function (r) {
         return r.template_id === draft.templateId;
       })[0] || recommendations[0];
@@ -931,7 +957,7 @@
         lines.forEach(function (t) {
           statsHost.appendChild(h('div', { 'class': 'dw-stat-line', text: t }));
         });
-        dupXAdviceLines(dupXStatsFor(tpl ? tpl.chart_type : null, mapping))
+        dupXAdviceLines(duplicates)
           .forEach(function (t) {
             statsHost.appendChild(h('div', {
               'class': 'dw-stat-warn', 'data-wizard-dupwarn': '1', text: t
@@ -993,7 +1019,7 @@
             text: t
           }));
         });
-        dupXAdviceLines(dupXStatsFor(tpl ? tpl.chart_type : null, mapping))
+        dupXAdviceLines(duplicates)
           .forEach(function (t) {
             summaryHost.appendChild(h('div', {
               'class': 'dw-stat-warn', 'data-wizard-dupwarn': '1', text: t
@@ -1914,7 +1940,8 @@
       if (dupSt0 && dupSt0.dupX > 0) {
         card.appendChild(h('div', {
           'class': 'dw-stat-warn', 'data-wizard-dupwarn': '1',
-          text: '推荐的折线图里有 ' + dupSt0.dupX +
+          text: scanLine(tpl0) ? dupXAdviceLines(dupSt0, tpl0)[0] :
+            '推荐的折线图里有 ' + dupSt0.dupX +
             ' 处重复的横轴位置，直接创建会出现折返；建议点「下一步」先看一下。'
         }));
       }
@@ -2655,9 +2682,13 @@
               var modeInput = instrumentStep.querySelector(
                 'input[name="instrument-layout"]:checked');
               instrumentMode = modeInput ? modeInput.value : instrumentFlow.defaultMode;
-              if (instrumentFlow.dataset.technique === 'gcms') {
+              if (instrumentFlow.dataset.technique === 'gcms' ||
+                  (instrumentFlow.dataset.line_order === 'input' && instrumentFlow.dataset.technique !== 'cv')) {
                 instrumentFlow.recommendations[0].template_id = instrumentMode === 'overlay'
                   ? 'tpl-line-multi' : 'tpl-line';
+                if (instrumentFlow.dataset.line_order === 'input') {
+                  draft.templateId = instrumentFlow.recommendations[0].template_id;
+                }
               }
               instrumentSelection = selected;
               var selectedBlocks = instrumentFlow.blocks.filter(function (block) {
@@ -2668,7 +2699,8 @@
               cellEdits = [];
               dataSummaryEl.textContent = '来源：' + opts.filename + ' · ' +
                 data.rows.length + ' 行 × ' + data.columns.length + ' 列';
-              draft.mapping = instrumentFlow.mappingFor(instrumentMode, selectedBlocks);
+              instrumentDefaults = instrumentFlow.mappingFor(instrumentMode, selectedBlocks);
+              draft.mapping = JSON.parse(JSON.stringify(instrumentDefaults));
               draft.y2Right = [];
               if (instrumentFlow.dataset.technique === 'tga' &&
                   Array.isArray(draft.mapping.ys) && draft.mapping.ys.length > 1) {
@@ -2763,7 +2795,7 @@
       refreshPreview: refreshPreview,
       lastBuild: function () { return lastBuild; },
       quickCreate: function () {
-        // 等价于：首个推荐模板 + 内核推断映射 + keep 画布 + 当前标题
+        // 等价于：首个推荐模板 + 推荐卡的默认映射 + keep 画布 + 当前标题
         draft.templateId = recommendations[0].template_id;
         draft.mapping = null;
         draft.y2Right = [];
@@ -2793,7 +2825,15 @@
         });
         if (missingSlots.length) {
           var missNames = missingSlots.map(function (s) { return slotNameLabel(tpl, s); }).join('、');
-          toast('还缺必须的列：' + missNames + '。请在第 2 步选好再创建', 'error');
+          var mappingStep = instrumentFlow ? '「选图与映射」' : '第 2 步';
+          toast('还缺必须的列：' + missNames + '。请在' + mappingStep + '选好再创建', 'error');
+          createSeq = 0;
+          return Promise.resolve(false);
+        }
+        // 列名齐全也可能全是非数值（例如把 Block 选为横轴）。用当前映射
+        // 同步校验，避免沿用上次成功的预览并把空图写入历史。
+        if (scanLine(tpl) && !refreshPreview()) {
+          toast('扫描曲线无法绘制，请在「选图与映射」核对电位列和电流列。', 'error');
           createSeq = 0;
           return Promise.resolve(false);
         }

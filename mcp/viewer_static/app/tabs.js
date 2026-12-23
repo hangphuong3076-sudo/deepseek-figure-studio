@@ -1,9 +1,8 @@
 /* app/tabs.js — 多画布标签页（R3 #5）
  *
  * 每个标签页 = 一个独立 FigureDocument；活动标签 = App.doc = 服务端 current。
- * 切换流程：ViewerBoot.flush() 落盘待发修改 → 取 base_token →
- * POST /api/tabs/{switch,close,new} → App.setDoc(返回 doc, {reason:'tab-switch'})
- * 不触发保存 → ViewerBoot.adoptServerDoc(doc, save_token) 采用新基准。
+ * 在 App 文档队列中等待已接收的编辑，落盘后带上构建信息与 base_token
+ * 操作标签页。采用回执中的新基准，再发布已经落盘的文档。
  * 409 → 错误提示并留在当前标签；ViewerBoot 处于 save_conflict 锁定态时
  * 所有标签操作禁用（tooltip 显示原因）。
  *
@@ -53,30 +52,15 @@
   // 服务端调用
   // ------------------------------------------------------------------
 
-  function api(path, payload) {
-    return fetch(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload || {})
-    }).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (j) {
-        if (!res.ok || !j || j.ok !== true) {
-          var err = new Error((j && j.error) ? String(j.error) : ("HTTP " + res.status));
-          err.status = res.status;
-          err.payload = j || null;
-          throw err;
-        }
-        return j;
-      });
-    });
-  }
+  var latestRefresh = 0;
 
   function refresh(retries) {
     if (typeof fetch !== "function") return Promise.resolve(null);
+    var request = ++latestRefresh;
     return fetch("/api/tabs", { cache: "no-store" }).then(function (res) {
       return res.json();
     }).then(function (j) {
-      if (j && j.ok) {
+      if (j && j.ok && request === latestRefresh && !conflictLocked()) {
         state.tabs = Array.isArray(j.tabs) ? j.tabs : [];
         state.activeId = j.active_id || null;
         render();
@@ -112,14 +96,11 @@
 
   function adoptAndPaint(j, reason) {
     var A = global.App;
-    if (!A || typeof A.setDoc !== "function" || !j || !j.doc) return;
-    A.setDoc(j.doc, { reason: reason || "tab-switch" });
-    if (has("ViewerBoot") && typeof ViewerBoot.adoptServerDoc === "function") {
-      ViewerBoot.adoptServerDoc(j.doc, j.save_token);
-    }
+    ViewerBoot.adoptServerDoc(j.doc, j.save_token);
     // 服务端返回的 tabs/active 即权威状态，直接采用避免多一次 GET
     if (Array.isArray(j.tabs)) state.tabs = j.tabs;
     state.activeId = j.active_id || (j.doc && j.doc.id) || state.activeId;
+    A.setDoc(j.doc, { reason: reason });
     var t = state.tabs.filter(function (x) { return x.id === state.activeId; })[0];
     afterSwitch(j.doc, t ? t.title : "");
     render();
@@ -129,32 +110,33 @@
   // 操作
   // ------------------------------------------------------------------
 
-  function baseToken() {
-    return (has("ViewerBoot") && typeof ViewerBoot.baseToken === "function")
-      ? ViewerBoot.baseToken() : null;
-  }
-
-  function flushBeforeTabChange() {
-    if (!has("ViewerBoot") || typeof ViewerBoot.flush !== "function") return Promise.resolve();
-    return ViewerBoot.flush().then(function (saved) {
-      if (saved && saved.ok === false) throw new Error("当前画布有未保存修改，请先重试保存");
+  function changeTab(path, payload, apply) {
+    if (!has("App") || typeof App.runTabChange !== "function" || !has("ViewerBoot")) {
+      return Promise.reject(new Error("画布服务未就绪，请核对工作台版本"));
+    }
+    state.busy = true;
+    return App.runTabChange(async function () {
+      render();
+      // An explicit switch can acknowledge a pending pagehide receipt.
+      // flush still enforces build, document and base-token checks.
+      var saved = await ViewerBoot.flush({force: true});
+      if (!saved.ok) {
+        throw new Error(saved.extra === "build-mismatch"
+          ? "尚未核对工作台版本，已暂停切换" : "当前画布有未保存修改，请先重试保存");
+      }
+      payload.base_token = ViewerBoot.baseToken();
+      var j = await ViewerBoot.postDocRequest(path, payload);
+      if (!j.doc || !j.doc.id || j.active_id !== j.doc.id) {
+        throw new Error("标签回执与文档不符，请刷新核对");
+      }
+      latestRefresh++; // Ignore a list fetched before this authoritative response.
+      return apply(j);
     });
   }
 
   function newTab(doc) {
     if (state.busy || conflictLocked()) return Promise.resolve(null);
-    state.busy = true;
-    render();
-    return flushBeforeTabChange()
-      .then(function () {
-        if (has("ViewerBoot") && typeof ViewerBoot.postDocRequest === "function") {
-          return ViewerBoot.postDocRequest("/api/tabs/new", {
-            doc: doc, base_token: baseToken()
-          });
-        }
-        return api("/api/tabs/new", { doc: doc, base_token: baseToken() });
-      })
-      .then(function (j) {
+    return changeTab("/api/tabs/new", { doc: doc }, function (j) {
         adoptAndPaint(j, "tab-new");
         toast("已新建画布标签页");
         return j;
@@ -176,13 +158,7 @@
         toId === state.activeId || toId === currentDocId()) {
       return Promise.resolve(null);
     }
-    state.busy = true;
-    render();
-    return flushBeforeTabChange()
-      .then(function () {
-        return api("/api/tabs/switch", { to_id: toId, base_token: baseToken() });
-      })
-      .then(function (j) {
+    return changeTab("/api/tabs/switch", { to_id: toId }, function (j) {
         adoptAndPaint(j, "tab-switch");
         return j;
       })
@@ -204,13 +180,7 @@
       toast("至少需要保留一个画布标签页", { type: "info" });
       return Promise.resolve(null);
     }
-    state.busy = true;
-    render();
-    return flushBeforeTabChange()
-      .then(function () {
-        return api("/api/tabs/close", { id: tabId, base_token: baseToken() });
-      })
-      .then(function (j) {
+    return changeTab("/api/tabs/close", { id: tabId }, function (j) {
         // 只关掉非活动标签时当前文档没变：不重铺画布、不清选择、
         // 不作废 AI 方案——仅同步标签列表。
         var prevId = currentDocId();
@@ -361,13 +331,7 @@
 
   function restoreTab(file) {
     if (state.busy || conflictLocked() || !file) return Promise.resolve(null);
-    state.busy = true;
-    render();
-    return flushBeforeTabChange()
-      .then(function () {
-        return api("/api/tabs/restore", { file: file, base_token: baseToken() });
-      })
-      .then(function (j) {
+    return changeTab("/api/tabs/restore", { file: file }, function (j) {
         adoptAndPaint(j, "tab-restore");
         state.closedOpen = false;
         toast("已还原画布标签页");

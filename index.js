@@ -6,12 +6,12 @@
  *   - 工具 = ctx.tools.register(defineTool({...}))（@deepseek-ai/dsh-tools）
  *   - 配置 = 导出 Config 的 Schemastery schema（@deepseek-ai/schemastery）
  *
- * 本插件把 26 个 figure_* 工具注册进 DSH 的 tool registry；每个工具的 execute
+ * 本插件把 清单中的 figure_* 工具注册进 DSH 的 tool registry；每个工具的 execute
  * 把调用转发给同包内的 Python 后端 `mcp/server.py`（stdio JSON-RPC 2.0 MCP），
  * 从而完整复用已经过端到端测试的图形内核、期刊预设、光栅导出与可追溯历史。
  * 工具 schema 的单一事实来源是 `mcp/tools.json`（由 `mcp/tools_spec.py` 生成）。
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync, existsSync } from 'node:fs'
 import http from 'node:http'
 import { createInterface } from 'node:readline'
@@ -21,6 +21,9 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import Schema from '@deepseek-ai/schemastery'
 import { startLlmBridge, getLlmBridgeUrl, closeLlmBridge } from './llm-bridge.js'
 import { log as hostLog } from './host-log.js'
+import { runtimeBuild, buildWarning, createTransport, guardedCall, mayWrite } from './mcp/host-runtime.mjs'
+import { hostDescription, hostParameterDescription, selectHostTools } from './mcp/host-catalog.mjs'
+import { createHostReplies, decodeHostPayload, hasReplyMode, queryElements, toolFailure } from './mcp/host-replies.mjs'
 
 export const name = 'dsh-figure-studio'
 export const inject = ['tools', 'llm', 'agentDefaultModel']
@@ -28,16 +31,25 @@ export const inject = ['tools', 'llm', 'agentDefaultModel']
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const SERVER = path.join(__dirname, 'mcp', 'server.py')
 const PACKAGE_VERSION = JSON.parse(readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version
+const BUILD = {version: PACKAGE_VERSION, ...runtimeBuild(__dirname)}
 
 // ---------------------------------------------------------------------------
 // 配置（cordis.yml 里 figure-studio 行的 config 字段，经 Schema 校验）
 //   Config = { python: string, viewerPort: number, deepseekKeyFile: string }
 // ---------------------------------------------------------------------------
+// Explicit startViewer wins. A batch process should never open a native window by default.
+export function viewerDefault(env = process.env) {
+  if (env.CI || env.FIGURE_HEADLESS === '1' || !process.stdout.isTTY) return false
+  return process.platform !== 'linux' || Boolean(env.DISPLAY || env.WAYLAND_DISPLAY)
+}
+
 export const Config = Schema.object({
   python: Schema.string().default(''),
   viewerPort: Schema.number().default(8770),
   deepseekKeyFile: Schema.string().default(''),
-  startViewer: Schema.boolean().default(true),
+  startViewer: Schema.boolean().default(viewerDefault()),
+  compactReplies: Schema.boolean().default(true),
+  toolProfile: Schema.string().default('all'),
   llmBridgePort: Schema.number().default(8771),
   provider: Schema.string().default(''),
   model: Schema.string().default(''),
@@ -61,35 +73,36 @@ const TOOLS = (() => {
 // ---------------------------------------------------------------------------
 // 常驻 Python 子进程 + JSON-RPC 客户端（stdio 逐行协议）
 // ---------------------------------------------------------------------------
-let child = null
-let rl = null
-let nextId = 1
-const pending = new Map()
-let ready = false
-let initPromise = null
-let pythonBin = null
+let cachedPython = null
 let nativeWindow = null
-let applyStartedAt = 0
 
-function resolvePython() {
-  if (pythonBin) return pythonBin
-  if (process.env.FIGURE_PYTHON) return (pythonBin = process.env.FIGURE_PYTHON)
-  const venv = process.platform === 'win32'
-    ? path.join(__dirname, '.venv', 'Scripts', 'python.exe')
-    : path.join(__dirname, '.venv', 'bin', 'python')
-  const portable = process.platform === 'win32'
-    ? path.join(__dirname, 'runtime', 'python', 'python.exe')
-    : path.join(__dirname, 'runtime', 'python', 'bin', 'python')
-  pythonBin = existsSync(venv) ? venv : existsSync(portable) ? portable : 'python'
-  return pythonBin
+export function resolvePython(config = {}) {
+  const explicit = config.python?.trim() || process.env.FIGURE_PYTHON?.trim()
+  if (explicit) return explicit
+  if (cachedPython) return cachedPython
+  const win = process.platform === 'win32'
+  const candidates = [
+    path.join(__dirname, '.venv', win ? 'Scripts/python.exe' : 'bin/python'),
+    path.join(__dirname, 'runtime/python', win ? 'python.exe' : 'bin/python'),
+    'python3', 'python',
+  ]
+  for (const bin of candidates) {
+    if (path.isAbsolute(bin) && !existsSync(bin)) continue
+    const probe = spawnSync(bin, ['-c', 'import sys;sys.exit(sys.version_info < (3,10))'],
+      { stdio: 'ignore', windowsHide: true, timeout: 4000 })
+    if (probe.status === 0) return (cachedPython = bin)
+  }
+  throw new Error('未找到 Python 3.10+，请配置 python 或 FIGURE_PYTHON')
 }
 
 function probeViewer(port) {
   return new Promise((resolve) => {
     let settled = false
+    let timer
     const finish = (value) => {
       if (settled) return
       settled = true
+      clearTimeout(timer)
       resolve(value)
     }
     const req = http.get({
@@ -100,129 +113,148 @@ function probeViewer(port) {
     }, (res) => {
       let raw = ''
       res.setEncoding('utf8')
+      res.on('aborted', () => finish({healthy: false}))
+      res.on('error', () => finish({healthy: false}))
       res.on('data', (chunk) => { if (raw.length < 8192) raw += chunk })
       res.on('end', () => {
         let body = null
         try { body = JSON.parse(raw) } catch {}
-        finish({ healthy: res.statusCode === 200 && body?.ok === true, version: body?.version || null })
+        finish({ healthy: res.statusCode === 200 && body?.ok === true, version: body?.version || null,
+          build_id: body?.build_id, build_protocol: body?.build_protocol })
       })
     })
-    req.on('timeout', () => req.destroy())
+    const abort = () => { finish({healthy: false}); req.destroy() }
+    if (!settled) timer = setTimeout(abort, 1000)
+    req.on('timeout', abort)
     req.on('error', () => finish({ healthy: false, version: null }))
   })
 }
 
-function spawnServer(config, withViewer = config.startViewer !== false) {
-  const bin = resolvePython()
-  const args = [SERVER, '--port', String(config.viewerPort || 8770)]
+function spawnServer(config, withViewer, firstTool) {
+  const bin = resolvePython(config)
+  // Only overlap startup for a known drawing request. Catalog browsing and
+  // idle sessions must not pay for a renderer or gain an extra process.
+  const drawing = config.startViewer === false &&
+    (firstTool === 'figure_create' || firstTool === 'figure_data_pair')
+  const entry = drawing ? path.join(__dirname, 'mcp', 'draw_start.py') : SERVER
+  const args = [entry, '--port', String(config.viewerPort || 8770)]
   if (config.deepseekKeyFile) args.push('--key-file', config.deepseekKeyFile)
   // startViewer=true 时让 MCP 后端同进程托管可视化工作台，插件加载即出双栏 UI。
   if (withViewer) args.push('--viewer')
   const env = { ...process.env }
   if (!env.FIGURE_NODE) env.FIGURE_NODE = process.execPath
   // 把本机 llm 桥地址传给工作台后端，让窗口右栏 AI 面板零 key 复用 DSH 的 DeepSeek。
-  const bridgeUrl = getLlmBridgeUrl()
+  const bridgeUrl = getLlmBridgeUrl(config)
   if (bridgeUrl) env.FIGURE_LLM_BRIDGE = bridgeUrl
   const proc = spawn(bin, args, { stdio: ['pipe', 'pipe', 'inherit'], env, windowsHide: true })
   hostLog('backend.spawn', { pid: proc.pid, port: config.viewerPort || 8770, viewer: withViewer })
-  proc.on('exit', (code, signal) => {
-    hostLog('backend.exit', { pid: proc.pid, code, signal })
-    // 后端退出后清空状态，下一次 execute 会自动重启。
-    if (child === proc) { child = null; rl = null; ready = false }
-    for (const [, p] of pending) p.reject(new Error('figure 后端进程已退出'))
-    pending.clear()
-  })
-  proc.on('error', (err) => {
-    hostLog('backend.spawn_error', { error: err && err.message })
-    if (child === proc) { child = null; rl = null; ready = false }
-    for (const [, p] of pending) p.reject(err)
-    pending.clear()
-  })
-  child = proc
-  rl = createInterface({ input: proc.stdout, terminal: false })
-  rl.on('line', (line) => {
-    const t = line.trim()
-    if (!t) return
-    let msg
-    try { msg = JSON.parse(t) } catch { return }
-    if (msg && msg.id !== undefined && pending.has(msg.id)) {
-      const p = pending.get(msg.id)
-      pending.delete(msg.id)
-      if (msg.error) p.reject(new Error(msg.error.message || JSON.stringify(msg.error)))
-      else p.resolve(msg.result)
+  proc.once('exit', (code, signal) => hostLog('backend.exit', { pid: proc.pid, code, signal }))
+  proc.once('error', err => hostLog('backend.spawn_error', { error: err?.message }))
+  return createTransport(proc, createInterface({ input: proc.stdout, terminal: false }))
+}
+
+// Each apply() owns its backend. A delayed probe, a late exit or an old
+// disposer must never reset another generation's initialization or requests.
+function createBackend(config, ctx) {
+  const startedAt = Date.now()
+  const port = config.viewerPort || 8770
+  let current = null
+  let initializing = null
+  let disposed = false
+  let bridgeStarted = false
+
+  function assertActive() {
+    if (disposed) throw new Error('figure 插件已卸载，请从新会话重新打开已保存的工程。')
+  }
+
+  async function start(firstTool) {
+    const health = config.startViewer ? await probeViewer(port) : null
+    assertActive()
+    const warning = health?.healthy ? buildWarning(BUILD, health) : null
+    if (warning) {
+      hostLog('viewer.build_mismatch', { port, running_build: health.build_id, expected_build: BUILD.build_id })
+      ctx.logger?.warn?.(warning)
+    } else if (health?.healthy) {
+      hostLog('viewer.reuse', { port, version: health.version, build_id: health.build_id })
     }
-  })
-}
-
-function rawRequest(method, params) {
-  if (!child || !rl) throw new Error('figure 后端未启动')
-  const id = nextId++
-  return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject })
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
-  })
-}
-
-async function ensureReady(config) {
-  if (ready && child && rl) return
-  if (initPromise) return initPromise
-  initPromise = (async () => {
-    let viewerHealthy = false
-    let viewerVersion = null
-    if (config.startViewer !== false) {
-      const health = await probeViewer(config.viewerPort || 8770)
-      viewerHealthy = health.healthy
-      viewerVersion = health.version
-      if (viewerHealthy) {
-        if (viewerVersion === PACKAGE_VERSION) {
-          hostLog('viewer.reuse', { port: config.viewerPort || 8770, version: viewerVersion })
-        } else {
-          hostLog('viewer.version_mismatch', {
-            port: config.viewerPort || 8770, running_version: viewerVersion,
-            expected_version: PACKAGE_VERSION
-          })
-        }
+    if (config.startViewer && !warning && !bridgeStarted) {
+      bridgeStarted = true
+      await startLlmBridge(ctx, config, {
+        callLlm: callHarnessLlm, hasImage: hasImageContent, imageErr: IMAGE_UNSUPPORTED_ERROR,
+      })
+      assertActive()
+    }
+    const transport = spawnServer(config, config.startViewer && !health?.healthy, firstTool)
+    current = transport
+    try {
+      const info = await transport.request('initialize', {
+        protocolVersion: '2024-11-05', capabilities: {},
+        clientInfo: { name: 'dsh-figure-studio', version: PACKAGE_VERSION },
+      })
+      assertActive()
+      if (transport.closed) throw new Error('figure 后端在初始化时已退出')
+      const mismatch = buildWarning(BUILD, info?.serverInfo || {})
+      if (mismatch) throw new Error('MCP 后端与宿主不匹配。' + mismatch)
+      if (config.startViewer && !warning && nativeWindow === null) {
+        const url = new URL('http://127.0.0.1:' + port + '/')
+        url.searchParams.set('expect', PACKAGE_VERSION)
+        url.searchParams.set('expect_build', BUILD.build_id)
+        url.searchParams.set('expect_protocol', String(BUILD.build_protocol))
+        nativeWindow = openNativeWindow(config, url.toString())
       }
+      hostLog('mcp.initialize.done', {
+        ms_since_apply: Date.now() - startedAt, build_id: BUILD.build_id,
+        viewer_reused: Boolean(health?.healthy && !warning), viewer_version: health?.version || null,
+      })
+      return transport
+    } catch (error) {
+      transport.stop('figure 后端初始化失败')
+      throw error
     }
-    spawnServer(config, config.startViewer !== false && !viewerHealthy)
-    if (config.startViewer !== false && nativeWindow === null) {
-      const url = new URL(`http://127.0.0.1:${config.viewerPort || 8770}/`)
-      url.searchParams.set('expect', PACKAGE_VERSION)
-      nativeWindow = openNativeWindow(config, url.toString())
-    }
-    await rawRequest('initialize', {
-      protocolVersion: '2024-11-05',
-      capabilities: {},
-      clientInfo: { name: 'dsh-figure-studio', version: '1.0.0' },
-    })
-    ready = true
-    hostLog('mcp.initialize.done', {
-      ms_since_apply: applyStartedAt ? Date.now() - applyStartedAt : null,
-      viewer_reused: viewerHealthy, viewer_version: viewerVersion
-    })
-  })()
-  try {
-    await initPromise
-  } finally {
-    initPromise = null
   }
-}
 
-async function callTool(name_, args, config) {  await ensureReady(config)
-  const result = await rawRequest('tools/call', { name: name_, arguments: args || {} })
-  const text = result && result.content && result.content[0] && result.content[0].text
-  let payload
-  try { payload = JSON.parse(text) } catch { payload = { ok: false, error: 'figure 后端返回非 JSON：' + text } }
-  if (payload && payload.ok === false) {
-    throw new Error(payload.error || ('figure 工具 ' + name_ + ' 执行失败'))
+  function ensureReady(firstTool) {
+    assertActive()
+    if (initializing) return initializing
+    if (current && !current.closed) return Promise.resolve(current)
+    initializing = start(firstTool).finally(() => { initializing = null })
+    return initializing
   }
-  return payload
+
+  async function call(name, args, context = {}) {
+    const transport = await ensureReady(name)
+    assertActive()
+    return guardedCall(name, args || {}, context.exec, async params => {
+      const result = await transport.request('tools/call', {name, arguments: params})
+      let payload
+      try {
+        payload = decodeHostPayload(result?.content?.[0]?.text)
+        if (typeof payload?.ok !== 'boolean') throw new Error('missing result status')
+      } catch {
+        throw Object.assign(new Error('figure 后端回执无法解析'), {code:'FIGURE_RPC_INTERRUPTED'})
+      }
+      if (!payload.ok) {
+        // Full-mode tools do not expose reply_mode. Preserve their diagnostics
+        // while keeping the session identity above for write protection.
+        const error = toolFailure(name, payload, config.compactReplies === false ? undefined : context)
+        if (payload.error_code === 'VIEWER_WRITE_UNCONFIRMED') error.code = 'FIGURE_RPC_INTERRUPTED'
+        throw error
+      }
+      return payload
+    })
+  }
+
+  function dispose() {
+    disposed = true
+    current?.stop('figure 插件已卸载')
+  }
+  return {assertActive, ensureReady, call, dispose}
 }
 
 // ---------------------------------------------------------------------------
 // JSON Schema → defineTool parameters（object 顶层 → 参数名到 {type,required,description}）
 // ---------------------------------------------------------------------------
-function toParameters(schema) {
+function toParameters(schema, tool) {
   const props = (schema && schema.properties) || {}
   const required = new Set(Array.isArray(schema && schema.required) ? schema.required : [])
   const out = {}
@@ -232,7 +264,7 @@ function toParameters(schema) {
     t = t || 'string'
     const spec = {
       type: t,
-      description: p.description || '',
+      description: hostParameterDescription(tool, key, p),
     }
     // DSH 的 harness.defineTool 只接受受限 JSON Schema 子集，两条硬约束：
     //   1) 非必填参数必须整个省略 required，写成 required:false 会被拒绝
@@ -261,7 +293,7 @@ function renderText(_args, value) {
 // 独立子进程、脱离父进程生命周期；窗口由用户关闭，插件卸载不强行杀掉 GUI。
 function openNativeWindow(config, url) {
   try {
-    const bin = resolvePython()
+    const bin = resolvePython(config)
     const native = path.join(__dirname, 'mcp', 'native_viewer.py')
     const proc = spawn(bin, [native, '--url', url, '--wait-health',
       '--phase', '正在启动绘图服务…'], { stdio: 'ignore', detached: true })
@@ -359,7 +391,7 @@ function harnessError(reason) {
 // 供 viewer.py /api/ai/progress 轻量轮询。任务表只保留最近有限条，
 // 不保存 messages / key 等请求内容。
 // ---------------------------------------------------------------------------
-async function consumeHarnessStream(stream, progress) {
+async function consumeHarnessStream(stream, progress, requireStop = false) {
   const parts = []
   const textIndexes = new Set()
   let finish = null
@@ -386,6 +418,13 @@ async function consumeHarnessStream(stream, progress) {
     }
   }
   if (!finish) throw new Error('DSH 模型响应没有终态 finish 事件')
+  // A truncated JSON response can contain a complete-looking sub-array.
+  // Never submit it for extraction, even when its prefix parses.
+  if (requireStop && finish.kind !== 'stop') {
+    const error = new Error('结构化审阅未完整结束')
+    error.code = finish.kind === 'max-tokens' ? 'REVIEW_TRUNCATED' : 'REVIEW_INCOMPLETE'
+    throw error
+  }
   if (finish.kind !== 'stop' && finish.kind !== 'tool-calls' && finish.kind !== 'max-tokens') {
     throw new Error('DSH 模型响应未完成（' + finish.kind + '）')
   }
@@ -394,7 +433,7 @@ async function consumeHarnessStream(stream, progress) {
   return text
 }
 
-async function callHarnessLlm(ctx, messages, config, progress, onRoute) {
+async function callHarnessLlm(ctx, messages, config, progress, onRoute, {requireStop = false} = {}) {
   if (!ctx.llm || typeof ctx.llm.stream !== 'function') {
     if (progress) progress.fail(new Error('当前 DSH 没有可用的 llm 流式服务'))
     throw new Error('当前 DSH 没有可用的 llm 流式服务')
@@ -420,7 +459,7 @@ async function callHarnessLlm(ctx, messages, config, progress, onRoute) {
     ? call.stream(streamInput)
     : ctx.llm.stream(streamInput)
   try {
-    const text = await consumeHarnessStream(stream, progress)
+    const text = await consumeHarnessStream(stream, progress, requireStop)
     if (progress) progress.phase('model_complete', '模型返回完成')
     return text
   } catch (err) {
@@ -471,10 +510,10 @@ function reviewDocumentContext(doc) {
   }
 }
 
-async function buildHarnessReviewMessages(args, config) {
+async function buildHarnessReviewMessages(args, backend) {
   const request = { doc: args && args.doc, build_messages_only: true }
   if (args && args.journal_id) request.journal_id = args.journal_id
-  const built = await callTool('figure_review', request, config)
+  const built = await backend.call('figure_review', request)
   const messages = built && built.messages
   if (!Array.isArray(messages) || !messages.length) {
     throw new Error('figure_review 后端未返回审阅 messages，无法构建 DSH 结构化审阅上下文')
@@ -493,71 +532,100 @@ async function buildHarnessReviewMessages(args, config) {
 // ---------------------------------------------------------------------------
 // apply：注册 figure_* 工具（当前含科学论证合同与科学审计工具）
 // ---------------------------------------------------------------------------
-export function apply(ctx, config) {
-  applyStartedAt = Date.now()
-  hostLog('apply.start', { version: PACKAGE_VERSION, start_viewer: config.startViewer !== false })
+export function apply(ctx, config = {}) {
+  config = { ...config, startViewer: config.startViewer ?? viewerDefault() }
+  const backend = createBackend(config, ctx)
+  hostLog('apply.start', { ...BUILD, start_viewer: config.startViewer !== false })
   if (!Array.isArray(TOOLS) || TOOLS.length === 0) {
     ctx.logger?.error?.('[dsh-figure-studio] 未找到 mcp/tools.json，figure_* 工具未注册')
     return
   }
 
-  for (const tool of TOOLS) {
+  const replies = createHostReplies()
+  const compact = config.compactReplies !== false
+  const selected = selectHostTools(TOOLS, config.toolProfile)
+  for (const tool of selected) {
+    const parameters = toParameters(tool.inputSchema, compact ? tool : null)
+    if (mayWrite(tool.name)) {
+      parameters.retry_after_check = {type:'string', description:'回执丢失且已核对目标后，填原操作编号。'}
+    }
+    if (compact && hasReplyMode(tool)) {
+      parameters.reply_mode = { type: 'string', description: 'full 取完整数据，默认 compact' }
+    }
+    if (compact && ['figure_templates','figure_journals'].includes(tool.name)) {
+      parameters.detail_id = { type: 'string', description: '仅查指定 ID 完整详情' }
+    }
+    const canQuery = compact && tool.name === 'figure_anchors'
+    if (canQuery) {
+      parameters.element_query = { type: 'object', additionalProperties: true,
+        description: '改查元素 {id?,type?,text?,offset?}。文字/名称/图题/显式轴名区分大小写，翻页传 next_offset。' }
+    }
     const isReview = tool.name === 'figure_review'
     ctx.tools.register(defineTool({
       name: tool.name,
-      description: tool.description,
-      parameters: toParameters(tool.inputSchema),
+      description: compact ? hostDescription(tool) : tool.description,
+      parameters,
       output: {
         // DSH 的 schema DSL 要求：type:'object' 必须显式声明 additionalProperties 布尔值
         // → 否则 JsonSchemaError: schema.additionalProperties must be explicitly true or false
         schema: { type: 'object', additionalProperties: true },
-        render: renderText,
+        render: compact ? replies.render : renderText,
       },
-      async execute(args) {
-        // figure_review 优先复用 DSH 自带的模型连接（ctx.llm），零 key；
-        // 失败则回退到 Python 路径（插件自持 key 或离线规则）。
+      async execute(input, exec) {
+        backend.assertActive()
+        const args = compact ? replies.expand(input, exec, tool.name) : input
+        // Search the same authorized snapshot without a backend round trip or a new reference.
+        if (canQuery && Object.hasOwn(args, 'element_query')) return queryElements(args.doc, args.element_query)
+        const run = async options => {
+          const payload = await backend.call(tool.name, options, {input, exec})
+          return compact ? replies.prepare(tool.name, input, exec, payload) : payload
+        }
+        // Only this text route is authorized for a DSH review. Never replay
+        // the original arguments (including images) through another provider.
         if (isReview) {
+          const review = {doc: args.doc}
+          if (args.journal_id) review.journal_id = args.journal_id
+          let stage = 'context'
           try {
-            const messages = await buildHarnessReviewMessages(args || {}, config)
-            const text = await callHarnessLlm(ctx, messages, config)
-            if (text != null) {
-              return await callTool('figure_review', { ...(args || {}), model_response: text }, config)
-            }
+            const messages = await buildHarnessReviewMessages(review, backend)
+            backend.assertActive()
+            stage = 'prepare'
+            const text = await callHarnessLlm(ctx, messages, config, null,
+              () => { stage = 'stream' }, {requireStop: true})
+            stage = 'parse'
+            return await run({ ...review, model_response: text })
           } catch (err) {
-            console.error('[dsh-figure-studio] harness llm 审阅失败，回退 Python 路径：', err && err.message)
+            backend.assertActive()
+            if (err?.code === 'REVIEW_TRUNCATED') stage = 'truncated'
+            hostLog('review.offline', {stage})
+            const fallback = await run({ ...review, offline_only: true })
+            return {...fallback, via: 'offline', review_failure: {
+              stage, next_action: '本次仅提供离线规则结果，未转直连或发送附图。如需模型复核，请确认后另行发起。'
+            }}
           }
         }
-        return callTool(tool.name, args, config)
+        return run(args)
       },
     }))
   }
 
+  hostLog('tools.registered', { count: selected.length, tools: selected.map(tool => tool.name) })
+
   // 卸载时杀掉常驻 Python 子进程（ctx.effect 的 disposer）。
   ctx.effect(() => {
     return () => {
-      if (child) { try { child.stdin.end() } catch { /* 忽略 */ } child.kill() }
-      child = null
-      rl = null
-      ready = false
-      initPromise = null
-      pending.clear()
-      closeLlmBridge()
+      backend.dispose()
+      replies.clear()
+      closeLlmBridge(config)
     }
   })
 
-  ctx.logger?.info?.('[dsh-figure-studio] 已注册 %d 个 figure_* 工具（后端 %s）', TOOLS.length, SERVER)
+  ctx.logger?.info?.('[dsh-figure-studio] 已注册 %d 个 figure_* 工具（后端 %s）', selected.length, SERVER)
 
   // 插件加载时立即拉起后端；startViewer=true 时可视化双栏工作台以「原生窗口」打开。
   if (config.startViewer !== false) {
-    // 先起本机 llm 桥（同步设置桥地址），再 spawn 后端，把地址通过环境变量传给 viewer.py。
-    const bridgeReady = startLlmBridge(ctx, config, {
-      callLlm: callHarnessLlm,
-      hasImage: hasImageContent,
-      imageErr: IMAGE_UNSUPPORTED_ERROR,
-    })
-    const url = 'http://127.0.0.1:' + (config.viewerPort || 8770) + '/'
-    Promise.resolve(bridgeReady).then(() => ensureReady(config))
-      .then(() => ctx.logger?.info?.('[dsh-figure-studio] 可视化工作台服务已启动：%s', url))
+    backend.ensureReady()
+      .then(() => ctx.logger?.info?.('[dsh-figure-studio] 绘图后端已就绪'))
       .catch((err) => ctx.logger?.warn?.('[dsh-figure-studio] 可视化工作台启动失败：%s', err && err.message))
   }
 }

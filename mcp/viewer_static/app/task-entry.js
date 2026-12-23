@@ -138,15 +138,15 @@
         'align-items:center;justify-content:center;pointer-events:none;background:#eef4fb;'
     });
     var sheet = h('div', {
-      style: 'pointer-events:auto;max-width:760px;width:calc(100% - 40px);padding:18px;'
+      style: 'pointer-events:auto;max-width:760px;width:calc(100% - 40px);padding:18px;max-height:100%;overflow:auto;'
     }, [
       h('div', {
         style: 'font-size:17px;font-weight:bold;color:#17325c;margin-bottom:4px;',
-        text: '从这三步开始你的科研图'
+        text: '开始绘制科研图'
       }),
       h('div', {
         style: 'font-size:12px;color:#5b6472;margin-bottom:14px;',
-        text: '所有修改都会保留数据来源与历史；AI 修改先预览再应用。'
+        text: '从原始数据、已有矢量图或多张画布开始。AI 修改可先预览。'
       }),
       h('div', { style: 'display:flex;gap:12px;flex-wrap:wrap;' }, [
         card('从数据绘图',
@@ -171,6 +171,14 @@
           '打开组图', function () {
             global.Compose.open();
           })
+      ]),
+      h('button', {
+        class: 'pair-start', id: 'task-data-pair',
+        onClick: function () { global.DataPair.open(); }
+      }, [
+        h('strong', { text: '两份数据生成双图' }),
+        h('span', { text: 'HER + 拉曼光谱　/　酶动力学 + DSF' }),
+        h('span', { 'aria-hidden': 'true', text: '→' })
       ]),
       h('div', {
         style: 'margin-top:14px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;'

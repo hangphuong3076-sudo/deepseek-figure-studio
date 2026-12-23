@@ -82,8 +82,9 @@
   var CP_PRES_PEAK_KEYS = ["color", "fontSizePt"];
   var CP_PRES_PLOT_KEYS = ["frame", "tickDirection", "mirrorTicks", "minorTicks", "axisWidthPt", "tickLengthPt",
     "markerSizePt", "lineWidthPt", "markerFill", "markerCycle", "dashCycle",
-    "background", "gridColor", "seriesColors", "componentFill", "errorStyle"];
+    "background", "gridColor", "seriesColors", "componentFill", "errorStyle", "lineOrder"];
   var CP_PRES_ERROR_STYLE = ["bars", "band"];
+  var CP_PRES_LINE_ORDER = ["input", "x"];
   var CP_PRES_PLOT_FRAME = ["open", "box"];
   var CP_PRES_PLOT_TICKDIR = ["out", "in"];
   var CP_PRES_MARKER_FILL = ["solid", "hollow"];
@@ -382,7 +383,10 @@
 
   function getCache(doc) {
     if (!doc || typeof doc !== "object") return null;
-    return doc.__snapshots || null;
+    // Runtime snapshots are non-enumerable. Never promote a user-supplied
+    // JSON field of the same name into a trusted revision.
+    var prop = Object.getOwnPropertyDescriptor(doc, "__snapshots");
+    return prop && !prop.enumerable ? prop.value : null;
   }
 
   function attachCache(doc, cache) {
@@ -391,10 +395,14 @@
       Object.defineProperty(doc, "__snapshots", {
         value: cache, enumerable: false, configurable: true, writable: true
       });
-    } catch (e) {
-      try { doc.__snapshots = cache; } catch (e2) { /* ignore */ }
-    }
+    } catch (e) { /* Frozen input: skip runtime caching. */ }
     return doc;
+  }
+
+  function inheritSnapshots(target, source) {
+    var cache = getCache(source);
+    if (cache) attachCache(target, copyCache(cache));
+    return target;
   }
 
   function ensureCache(doc) {
@@ -474,6 +482,29 @@
     return next;
   }
 
+  // Before record_source, figure_create_chart appended provenance *before*
+  // applying add_element. Reuse the exact descriptor from those transactions
+  // only. A pasted chart or a later edit is not evidence of a new import.
+  function legacyImport(rec) {
+    if (!rec || rec.source !== "template" || !/^(创建图表|绑定数据 slot)（/.test(rec.label) ||
+        !Array.isArray(rec.ops) || rec.ops.some(function (op) { return op.record_source != null; })) {
+      return null;
+    }
+    return rec.ops.find(function (op) {
+      var el = op.op === "add_element" && op.element;
+      var info = el && el.type === "chart" && el.chart && el.chart.data && el.chart.data.source_info;
+      return info && typeof info === "object" && !Array.isArray(info);
+    });
+  }
+
+  function replayOps(rec) {
+    var imported = legacyImport(rec);
+    if (!imported) return rec.ops || [];
+    return rec.ops.map(function (op) {
+      return op === imported ? Object.assign({}, op, { record_source: true }) : op;
+    });
+  }
+
   function historyOriginOf(doc) {
     var origin = doc && doc.meta && doc.meta.history_origin;
     if (origin === undefined || origin === null) return null;
@@ -484,11 +515,28 @@
         !Array.isArray(origin.doc.elements)) {
       throw new Error("meta.history_origin 持久化检查点无效，无法用于历史恢复");
     }
+    // The first import could leak a single source into an empty rev 0.
+    // Repair only that exact signature, on a copy. Preserve unrelated metadata.
+    var meta = origin.doc.meta;
+    var first = doc.history && doc.history[0];
+    if (origin.rev === 0 && !origin.doc.elements.length && meta && meta.source_info &&
+        Array.isArray(meta.data_sources) && meta.data_sources.length === 1 &&
+        first && first.rev === 1 && first.base_rev === 0) {
+      var op = legacyImport(first);
+      if (op) {
+        var info = stableStringify(op.element.chart.data.source_info);
+        if (info === stableStringify(meta.source_info) && info === stableStringify(meta.data_sources[0])) {
+          origin = deepCopy(origin);
+          delete origin.doc.meta.source_info;
+          delete origin.doc.meta.data_sources;
+        }
+      }
+    }
     return origin;
   }
 
   function inheritHistoryOrigin(target, source) {
-    var origin = source && source.meta && source.meta.history_origin;
+    var origin = historyOriginOf(source);
     if (!origin) return target;
     target.meta = target.meta || {};
     target.meta.history_origin = deepCopy(origin);
@@ -499,6 +547,7 @@
   // requested. Ops are not invertible, so a pre-origin target without an
   // exact runtime cache is always an explicit checkpoint-compatibility error.
   function ensureSnapshot(doc, rev, cache) {
+    cache = cache || getCache(doc) || Object.create(null);
     if (cache[rev] != null) return cache[rev];
     var P = contentRevOf(doc);
     var origin = historyOriginOf(doc);
@@ -538,7 +587,7 @@
           throw new Error("无法恢复版本 " + rev + "：从检查点 rev " + cur +
             " 向前重放失败，历史记录不连续");
         }
-        var ops = r.ops || [];
+        var ops = replayOps(r);
         for (var j = 0; j < ops.length; j++) {
           state = apply(state, ops[j], {
             replay: true, ts: r.ts, source: r.source
@@ -605,9 +654,15 @@
     }
     var state = cloneDoc(origin.doc);
     var cur = origin.rev;
-    var snapshots = Object.create(null);
-    snapshots[cur] = cloneDoc(state);
     var hist = (doc.history || []).slice().sort(function (a, b) { return a.rev - b.rev; });
+    // Replay every operation, but only reverts can consume an earlier state.
+    // null marks a requested revision that has not actually been reached.
+    var snapshots = Object.create(null);
+    for (var k = 0; k < hist.length; k++) {
+      var entry = hist[k];
+      if (entry.kind === "revert") snapshots[entry.revert_to == null ? 0 : entry.revert_to] = null;
+    }
+    if (snapshots[cur] === null) snapshots[cur] = cloneDoc(state);
     for (var i = 0; i < hist.length; i++) {
       var rec = hist[i];
       var rev = rec.rev || 0;
@@ -624,17 +679,19 @@
           throw new Error("rev " + rev + " 的 base_rev=" + rec.base_rev +
             " 与恢复播放头 rev " + cur + " 不连续");
         }
-        var ops = rec.ops || [];
+        var ops = replayOps(rec);
         for (var j = 0; j < ops.length; j++) {
-          state = apply(state, ops[j], {
+          // This state is private to verification. The origin and every
+          // saved target are isolated copies, so no per-op copy is needed.
+          state = applyOne(state, ops[j], {
             replay: true, ts: rec.ts, source: rec.source
-          }).doc;
+          }, true).doc;
         }
         state.meta = state.meta || {};
         state.meta.updated = rec.ts;
       }
       cur = rev;
-      snapshots[cur] = cloneDoc(state);
+      if (snapshots[cur] === null) snapshots[cur] = cloneDoc(state);
     }
   }
 
@@ -648,7 +705,9 @@
       for (var i = 0; i < planned.history.length; i++) {
         if (!planned.history[i].checkpoint) { idx = i; break; }
       }
-      if (idx < 0) break; // all remaining records are checkpoints
+      if (idx < 0 || idx === planned.history.length - 1) {
+        throw new Error("无法裁剪历史：旧记录均为检查点，不能删除最新操作。请先另存备份。");
+      }
       var remaining = planned.history.filter(function (rec, i) { return i !== idx; });
       var nextOriginRev = requiredOriginRev(planned, remaining);
       var oldOrigin = historyOriginOf(planned);
@@ -1071,6 +1130,16 @@
     if (!el.transform || typeof el.transform !== "object") {
       throw new Error("add_element 的元素缺少 transform");
     }
+    if (op.record_source === true) {
+      var source = el.type === "chart" && el.chart && el.chart.data && el.chart.data.source_info;
+      if (!source || typeof source !== "object" || Array.isArray(source)) {
+        throw new Error("记录图表来源需要 chart.data.source_info 对象");
+      }
+      var meta = doc.meta = doc.meta || {};
+      if (!Array.isArray(meta.data_sources)) meta.data_sources = [];
+      meta.data_sources.push(deepCopy(source));
+      meta.source_info = deepCopy(source);
+    }
     if (el.z == null) el.z = maxZOf(doc) + 1;
     doc.elements.push(el);
     if (el.parent_id != null) {
@@ -1095,7 +1164,7 @@
     return any;
   }
 
-  function opGroup(doc, op) {
+  function opGroup(doc, op, ctx) {
     var ids = resolveTargets(doc, op.targets);
     if (!ids.length) return false;
     var F = figdoc();
@@ -1108,6 +1177,9 @@
       });
     });
     if (!keep.length) return false;
+    if (ctx.replay && !op.id) {
+      throw new Error("旧分组记录缺少 group id，无法精确恢复组及其后续操作");
+    }
     var groupId = op.id || F.uid("group");
     if (!ID_PATTERN.test(groupId)) throw new Error("元素 id 含非法字符: " + groupId);
     if (getEl(doc, groupId)) throw new Error("元素 id 已存在: " + groupId);
@@ -1134,6 +1206,7 @@
       parent_id: commonParent,
       style: {}
     };
+    op.id = groupId; // Subsequent edits address this group by its original id.
     doc.elements.push(group);
     if (commonParent) {
       var p = getEl(doc, commonParent);
@@ -1837,10 +1910,41 @@
     }
   }
 
-  function opSetCanvas(doc, op) {
+  var CANVAS_FIELDS = ["width_mm", "height_mm", "dpi", "background", "color_mode",
+                       "journal_preset_id", "bleed_mm"];
+
+  function canvasPatchErrors(op) {
+    var cv = op.canvas;
+    if (!cv || typeof cv !== "object" || Array.isArray(cv) || !Object.keys(cv).length) {
+      return ["set_canvas 需要非空 canvas 对象，请将尺寸放入 canvas.width_mm / canvas.height_mm"];
+    }
+    var errors = [];
+    var unknown = Object.keys(cv).filter(function (k) { return CANVAS_FIELDS.indexOf(k) < 0; });
+    if (unknown.length) {
+      errors.push("set_canvas 未知字段 " + unknown.join(", ") + "，可用 " + CANVAS_FIELDS.join(", "));
+    }
+    ["width_mm", "height_mm", "dpi"].forEach(function (k) {
+      if (cv[k] !== undefined && (!Number.isFinite(cv[k]) || cv[k] <= 0)) {
+        errors.push("set_canvas 的 " + k + " 必须是大于 0 的数字");
+      }
+    });
+    if (cv.bleed_mm !== undefined && (!Number.isFinite(cv.bleed_mm) || cv.bleed_mm < 0)) {
+      errors.push("set_canvas 的 bleed_mm 必须是非负数字");
+    }
+    ["background", "color_mode", "journal_preset_id"].forEach(function (key) {
+      if (cv[key] != null && typeof cv[key] !== "string") {
+        errors.push("set_canvas 的 " + key + " 必须是字符串");
+      }
+    });
+    return errors;
+  }
+
+  function opSetCanvas(doc, op, ctx) {
     var patch = op.canvas;
-    if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
-      throw new Error("set_canvas 缺少 canvas 补丁");
+    // Historical operations may contain fields from a previous release.
+    if (!ctx || !ctx.replay) {
+      var errors = canvasPatchErrors(op);
+      if (errors.length) throw new Error(errors.join("；"));
     }
     var keys = Object.keys(patch);
     for (var i = 0; i < keys.length; i++) {
@@ -2165,6 +2269,21 @@
     }
   }
 
+  // FigOps.apply 也可单独调用。校验与直接应用均按补丁后的状态检查，允许清除误设的 x。
+  function checkScanEdit(chart, props) {
+    var source = chart.data && chart.data.source_info;
+    if (!source || source.line_order !== "input" || !source.scan_mapping ||
+        (chart.chartType !== "line" && chart.chartType !== "line_multi")) return;
+    if (!global.FigData || typeof global.FigData.linePathOrder !== "function") {
+      throw new Error("校验伏安扫描绑定需要加载 FigData");
+    }
+    global.FigData.linePathOrder({
+      chartType: chart.chartType, mapping: chart.mapping, data: chart.data,
+      presentation: props.presentation === undefined ? chart.presentation :
+        cpPatchPresentation(chart.presentation, props.presentation)
+    });
+  }
+
   function opSetChartProperties(doc, op) {
     var ids = resolveTargets(doc, op.targets);
     if (!ids.length) return false;
@@ -2174,6 +2293,7 @@
       var el = getEl(doc, ids[i]);
       if (!el || el.type !== "chart") continue;
       var chart = el.chart = el.chart || {};
+      checkScanEdit(chart, props);
       if (props.axes) {
         var nextAxes = cpPatchAxes(chart.axes, props.axes);
         if (!deepEq(chart.axes || {}, nextAxes)) {
@@ -2393,6 +2513,8 @@
       plotIn.gridColor = tokens.grid.color;
     }
     var newPlot = {};
+    // 连线顺序随目标图的数据保留，不从其他图的风格 token 复制。
+    if (oldPres.plot && oldPres.plot.lineOrder != null) newPlot.lineOrder = oldPres.plot.lineOrder;
     CS_PLOT_TOKEN_KEYS.forEach(function (k) {
       if (plotIn[k] !== undefined) {
         newPlot[k] = Array.isArray(plotIn[k]) ? plotIn[k].slice() : plotIn[k];
@@ -2861,7 +2983,7 @@
       case "set_color": return { doc: work, changed: opSetColor(work, op) };
       case "add_element": return { doc: work, changed: opAddElement(work, op) };
       case "delete": return { doc: work, changed: opDelete(work, op) };
-      case "group": return { doc: work, changed: opGroup(work, op) };
+      case "group": return { doc: work, changed: opGroup(work, op, ctx) };
       case "ungroup": return { doc: work, changed: opUngroup(work, op) };
       case "align": return { doc: work, changed: opAlign(work, op) };
       case "distribute": return { doc: work, changed: opDistribute(work, op) };
@@ -2873,7 +2995,7 @@
       case "apply_journal": return opApplyJournal(work, op, ctx);
       case "recolor": return { doc: work, changed: opRecolor(work, op) };
       case "panel_layout": return { doc: work, changed: opPanelLayout(work, op) };
-      case "set_canvas": return { doc: work, changed: opSetCanvas(work, op) };
+      case "set_canvas": return { doc: work, changed: opSetCanvas(work, op, ctx) };
       case "note": return { doc: work, changed: opNote(work, op, ctx) };
       case "set_scientific_contract": return { doc: work, changed: opSetScientificContract(work, op) };
       case "set_chart_properties": return { doc: work, changed: opSetChartProperties(work, op) };
@@ -2895,6 +3017,11 @@
   // Apply a single op. Falls through silently (changed=false) when the
   // targets resolve to nothing; structural errors throw (Chinese message).
   function apply(doc, op, ctx) {
+    // Public callers always get a copy, even if they request replay.
+    return applyOne(doc, op, ctx, false);
+  }
+
+  function applyOne(doc, op, ctx, privateReplay) {
     assertDoc(doc);
     if (!op || typeof op !== "object" || Array.isArray(op)) {
       throw new Error("op 必须是对象");
@@ -2903,7 +3030,7 @@
       throw new Error("未知操作类型: " + safeStr(op.op));
     }
     var cache = getCache(doc);
-    var work = cloneDoc(doc);
+    var work = privateReplay ? doc : cloneDoc(doc);
     var r = execOp(work, op, ctx || {});
     if (r.changed && !(ctx && ctx.replay === true)) {
       if (!(r.doc.meta && r.doc.meta.history_origin)) {
@@ -2923,9 +3050,15 @@
     if (!Array.isArray(ops)) return { ok: false, errors: ["ops 必须是数组"] };
     var errors = [];
     var simulated = null;
+    var firstFailure = null;
     for (var i = 0; i < ops.length; i++) {
       var state = simulated || doc;
       var v = validate(ops[i], state);
+      if (!v.ok && !firstFailure) {
+        var name = ops[i] && ops[i].op;
+        var spec = OP_TYPES.indexOf(name) >= 0 && OP_SPECS[name];
+        firstFailure = { index: i, usage: spec ? spec.usage : "可用操作 " + OP_TYPES.join(", ") };
+      }
       for (var j = 0; j < v.errors.length; j++) {
         errors.push("ops[" + i + "] " + v.errors[j]);
       }
@@ -2935,11 +3068,14 @@
           simulated = apply(simulated, deepCopy(ops[i]), { validation: true }).doc;
         } catch (e) {
           errors.push("ops[" + i + "] 应用失败: " + e.message);
+          if (!firstFailure) firstFailure = { index: i, usage: (OP_SPECS[ops[i].op] || {}).usage };
           break;
         }
       }
     }
-    return { ok: errors.length === 0, errors: errors };
+    var result = { ok: errors.length === 0, errors: errors };
+    if (firstFailure) result.first_failure = firstFailure;
+    return result;
   }
 
   function applyAll(doc, ops, opts) {
@@ -2948,15 +3084,15 @@
     if (!Array.isArray(ops)) throw new Error("ops 必须是数组");
     var v = validateAll(ops, doc);
     if (!v.ok) {
+      if (o.returnValidation === true) return { validation: v };
       throw new Error("操作校验失败，未应用任何变更: " + v.errors.join("；"));
     }
     var ts = o.ts || nowIso();
     var source = o.source || "ai";
     var label = o.label || "";
-    // Fork the cache until both the redo trim and durable-origin pruning pass.
-    // A rejected prune must leave the caller's snapshots and redo tail intact.
-    var originalCache = getCache(doc);
-    var cache = copyCache(originalCache);
+    // Each returned branch owns its revision map. Never publish its redo
+    // trims or reused revision numbers into the caller's snapshot map.
+    var cache = copyCache(getCache(doc));
     var work = cloneDoc(doc);
     attachCache(work, cache);
 
@@ -2986,7 +3122,8 @@
     }
 
     var lastRev = work.history.length ? (work.history[work.history.length - 1].rev || 0) : 0;
-    var rev = lastRev + 1;
+    // A branch starting exactly at the pruned origin has no retained rows.
+    var rev = Math.max(P, lastRev) + 1;
     work.history.push({
       rev: rev,
       ts: ts,
@@ -3001,7 +3138,6 @@
     cache[rev] = cloneDoc(work);
     attachCache(work, cache);
     pruneHistory(work, cache);
-    replaceCacheContents(originalCache, cache);
     return { doc: work, changed: changed, applied: applied };
   }
 
@@ -3035,8 +3171,7 @@
   // ------------------------------------------------------------------
 
   function revertToRev(doc, rev, kind) {
-    var originalCache = getCache(doc);
-    var cache = copyCache(originalCache);
+    var cache = copyCache(getCache(doc));
     var snap = cache ? cache[rev] : null;
     if (!snap) throw new Error("无法回到版本 " + rev + "：缺少运行期快照");
     var hist = doc.history || [];
@@ -3065,7 +3200,6 @@
     cache[C + 1] = cloneDoc(work);
     attachCache(work, cache);
     pruneHistory(work, cache);
-    replaceCacheContents(originalCache, cache);
     return work;
   }
 
@@ -3719,6 +3853,9 @@
             typeof pv2.componentFill !== "boolean") {
           errors.push("presentation.plot.componentFill 必须是 true/false");
         }
+        if (pv2.lineOrder != null && CP_PRES_LINE_ORDER.indexOf(pv2.lineOrder) < 0) {
+          errors.push("presentation.plot.lineOrder 仅允许 input、x 或 null");
+        }
         if (pv2.errorStyle !== undefined && pv2.errorStyle !== null &&
             CP_PRES_ERROR_STYLE.indexOf(pv2.errorStyle) < 0) {
           errors.push("presentation.plot.errorStyle 必须是 " + CP_PRES_ERROR_STYLE.join("/"));
@@ -3874,6 +4011,9 @@
       if (typeof pl !== "object" || Array.isArray(pl)) {
         errors.push(where + ".plot 必须是对象或 null");
       } else {
+        if (pl.lineOrder !== undefined) {
+          errors.push(where + ".plot.lineOrder 不属于视觉风格，请通过 set_chart_properties 指定");
+        }
         var pseudo = { plot: pl };
         var sub = [];
         validatePresentationPatch(pseudo, sub);
@@ -4392,22 +4532,9 @@
         checkResolvedTypes(op, doc, errors, "panel");
         break;
       }
-      case "set_canvas": {
-        var cv = op.canvas;
-        if (!cv || typeof cv !== "object" || Array.isArray(cv) || !Object.keys(cv).length) {
-          errors.push("set_canvas 需要非空 canvas 对象");
-          break;
-        }
-        ["width_mm", "height_mm", "dpi"].forEach(function (k) {
-          if (cv[k] !== undefined && (typeof cv[k] !== "number" || cv[k] <= 0)) {
-            errors.push("set_canvas 的 " + k + " 必须是大于 0 的数字");
-          }
-        });
-        if (cv.background !== undefined && cv.background !== null && typeof cv.background !== "string") {
-          errors.push("set_canvas 的 background 必须是字符串");
-        }
+      case "set_canvas":
+        errors = errors.concat(canvasPatchErrors(op));
         break;
-      }
       case "note":
         if (!(typeof op.note === "string" && op.note.length)
             && !(typeof op.reason === "string" && op.reason.length)) {
@@ -4533,6 +4660,14 @@
             if (cel.type !== "chart") {
               errors.push("目标 " + cids[ci] + " 不是 chart 元素");
               continue;
+            }
+            checkScanEdit(cel.chart || {}, cp);
+            if (cp.presentation && cp.presentation.plot && cp.presentation.plot.lineOrder != null) {
+              var targetSpec = cel.chart || {};
+              var charMode = cp.characterization !== undefined ? cp.characterization : targetSpec.characterization;
+              if (["line", "line_multi"].indexOf(targetSpec.chartType) < 0 || charMode) {
+                errors.push("lineOrder 仅适用于普通 line 和 line_multi 折线");
+              }
             }
             if (hasCurves && cel.chart && cel.chart.data && cel.chart.data.inline
                 && Array.isArray(cel.chart.data.inline.columns)) {
@@ -4773,7 +4908,7 @@
         "子图字母 labelPosition：top-left（框外左上）/top-right/below/inside-top-left（框内左上）；labelStyle {fontSizePt,fontFamily,fontWeight,fill}"
       ]
     },
-    set_canvas: { usage: "set_canvas: {canvas:{width_mm, height_mm, dpi, background, ...}}" },
+    set_canvas: { usage: "set_canvas: {canvas:{width_mm, height_mm, dpi, background, ...}}", fields: CANVAS_FIELDS },
     note: { usage: "note: {note}（无副作用说明）" },
     set_scientific_contract: {
       usage: "set_scientific_contract: {contract:{...}}（科学论证合同，可撤销）",
@@ -4798,6 +4933,7 @@
         "presentation.keys": CP_PRES_KEYS,
         "presentation.legend.position": CP_PRES_LEGEND_POS,
         "presentation.plot.keys": CP_PRES_PLOT_KEYS,
+        "presentation.plot.lineOrder": CP_PRES_LINE_ORDER,
         "presentation.plot.frame": CP_PRES_PLOT_FRAME,
         "presentation.plot.tickDirection": CP_PRES_PLOT_TICKDIR,
         "presentation.series[键].keys": CP_PRES_SERIES_KEYS,
@@ -4814,14 +4950,14 @@
         "characterization:null 表示清除表征参数回到通用渲染",
         "presentation 为展示覆盖（不改数据/统计/绑定列）：axes.{x,y}.{title,tick}.{fontSizePt,color,fontWeight}（tick 另支持 hidden:true 隐藏刻度线与数字）、" +
           "legend.{position,fontSizePt,color}（position 另支持 inline 行内标签/inside-best 自动角）、series[稳定键].{stroke,strokeWidthPt,dash,marker,markerSizePt,opacity,hatch,markerFill}、" +
-          "plot.{frame,tickDirection,mirrorTicks,minorTicks,axisWidthPt,tickLengthPt,markerSizePt,lineWidthPt,markerFill,markerCycle,dashCycle,background,gridColor,seriesColors,componentFill,errorStyle}、" +
+          "plot.{frame,tickDirection,mirrorTicks,minorTicks,axisWidthPt,tickLengthPt,markerSizePt,lineWidthPt,markerFill,markerCycle,dashCycle,background,gridColor,seriesColors,componentFill,errorStyle,lineOrder}、" +
           "points[标记键].{fill,sizePt,opacity,marker,stroke,strokeWidthPt}（单次≤" + CP_PRES_POINTS_MAX + " 键）、" +
           "peaks[峰id].{color,fontSizePt}；null 语义＝删除该级覆盖（恢复继承），presentation:null 清除整块",
         "R6 表征标注（chart 级，整组替换）：axes.xMin/xMax/yMin/yMax 为 number|null 坐标范围（刻度限于范围内、超范围数据计数进 warnings）；" +
           "references≤8 组 {label,source?,color?,style:sticks|lines,positions[≤200],heights?[0..1]} 标准卡参考线（sticks 画底部带、lines 画贯穿虚线）；" +
           "bands≤20 {x0,x1,color?,opacity?,label?} 区间底色；significance≤30 {a,b,label,group?} 显著性括号（仅 bar/bar_grouped/box，类别须存在）；" +
           "letters {类别或 类别|分组: 字母} 顶部字母标注；series[key].hatch ∈ / \\ x . - | 斜线填充；" +
-          "plot.seriesColors={mode:gradient,palette,reverse?,colorbar?} 渐变系列色；plot.componentFill 仅表征 component 曲线；plot.errorStyle=bars|band（band 仅 line/line_multi）；" +
+          "plot.seriesColors={mode:gradient,palette,reverse?,colorbar?} 渐变系列色；plot.componentFill 仅表征 component 曲线；plot.errorStyle=bars|band（band 仅 line/line_multi）；普通折线 plot.lineOrder=input 按采集行连接，x 按横坐标升序；" +
           "所有标注数值（峰位/显著性/字母/区间）必须由用户或模板提供，渲染器不计算不推断",
         "系列稳定键先用 FigData.seriesIdentity(chart) 查询（group|分组列|类型:组名 / curve|role|列名 / raw|y列 / series|y列 / color|列|类型:值）；" +
           "标记键：数据点 pt|行号|散列（FigData.pointKey(chart,rowIndex) 取得）、柱子 bar|类别[|组]；覆盖按数据值散列绑定，数据替换后旧键不转移",
@@ -5156,6 +5292,10 @@
       }
       var plot = pres.plot && typeof pres.plot === "object" ? pres.plot : null;
       if (plot) {
+        if (plot.lineOrder !== undefined) {
+          bits.push(plot.lineOrder === null ? "连线顺序恢复默认"
+            : (plot.lineOrder === "input" ? "按原始行顺序连线" : "按横坐标升序连线"));
+        }
         if (plot.frame !== undefined) {
           bits.push(plot.frame === null ? "边框恢复默认"
             : "边框改为" + (FRAME_NAMES[plot.frame] || safeStr(plot.frame)));
@@ -5359,6 +5499,7 @@
     captureHistoryOrigin: captureHistoryOrigin,
     contentRev: contentRevOf,
     ensureSnapshot: ensureSnapshot,
+    inheritSnapshots: inheritSnapshots,
     finalizeHistory: finalizeHistory,
     undo: undo,
     redo: redo,

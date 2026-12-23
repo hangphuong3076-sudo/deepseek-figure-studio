@@ -273,16 +273,7 @@ class ModalLayoutTest(unittest.TestCase):
     def setUpClass(cls):
         if not SAMPLE_CSV.exists():
             raise unittest.SkipTest("缺少 examples/sample.csv")
-        cls.datadir = tempfile.mkdtemp(prefix="fig-modal-data-")
         cls.fixtures = tempfile.mkdtemp(prefix="fig-modal-fix-")
-        cls.server = _ViewerServer(cls.datadir)
-        try:
-            cls.server.wait_ready()
-        except Exception:
-            cls.server.stop()
-            shutil.rmtree(cls.datadir, ignore_errors=True)
-            shutil.rmtree(cls.fixtures, ignore_errors=True)
-            raise
         cls.csv_path = str(SAMPLE_CSV)
         cls.xlsx_path = str(Path(cls.fixtures) / "modal-fixture.xlsx")
         cls.svg_path = str(Path(cls.fixtures) / "modal-fixture.svg")
@@ -297,8 +288,6 @@ class ModalLayoutTest(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        cls.server.stop()
-        shutil.rmtree(cls.datadir, ignore_errors=True)
         shutil.rmtree(cls.fixtures, ignore_errors=True)
 
     # ---------------------------------------------------------- helpers
@@ -315,9 +304,17 @@ class ModalLayoutTest(unittest.TestCase):
             self._pw.stop()
 
     def open_page(self, vw, vh):
+        # A browser context alone does not isolate the viewer's current.figureproj.json.
+        # Each viewport needs a blank canvas. Reusing a populated one makes the
+        # import wizard open a separate tab, invalidating before/after counts.
+        data = tempfile.TemporaryDirectory(prefix="fig-modal-data-")
+        self.addCleanup(data.cleanup)
+        server = _ViewerServer(data.name)
+        self.addCleanup(server.stop)
+        server.wait_ready()
         ctx = self.browser.new_context(viewport={"width": vw, "height": vh})
         page = ctx.new_page()
-        page.goto(self.server.base + "/", wait_until="domcontentloaded")
+        page.goto(server.base + "/", wait_until="domcontentloaded")
         page.wait_for_selector("#panel-import button", timeout=20000)
         page.wait_for_timeout(1200)
         return page

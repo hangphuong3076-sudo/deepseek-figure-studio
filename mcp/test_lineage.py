@@ -30,6 +30,39 @@ class LineageTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + '\n' + proc.stderr)
         return json.loads(proc.stdout.strip().splitlines()[-1])
 
+    def test_audit_and_lookup_share_one_extraction_per_chart_and_refresh_on_edit(self):
+        self.run_js(r"""
+const bar = chart('bar', 'bar', ['key', 'y'],
+  [['A', 20], ['A', 30]], {x: 'key', y: 'y'});
+const line = chart('line', 'line', ['x', 'y'],
+  [[2, 30], [1, 10], [1, 15]], {x: 'x', y: 'y'});
+const doc = {elements: [bar, line]};
+let calls = 0;
+const extract = FigData.getChartPoints;
+FigData.getChartPoints = function (spec) { calls++; return extract(spec); };
+const audit = FigLineage.audit(doc);
+assert.ok(!('lookup' in audit));
+for (const query of [{}, {source_row: 0}, {element_id: 'bar', source_row: 1},
+                     {element_id: 'line'}, {source_row: 99}]) {
+  const expected = FigLineage.lookup(doc, query);
+  calls = 0;
+  const result = FigLineage.audit(doc, query);
+  assert.strictEqual(calls, 2);
+  assert.deepStrictEqual(result, {...audit, lookup: expected});
+}
+const query = {element_id: 'bar', source_row: 0};
+const first = FigLineage.audit(doc, query);
+bar.chart.data.inline.rows[0][1] = 50;
+const second = FigLineage.audit(doc, query);
+assert.strictEqual(first.lookup.matches[0].value, 25);
+assert.strictEqual(second.lookup.matches[0].value, 40);
+assert.strictEqual(second.lookup.matches[0].raw_point.y, 50);
+assert.throws(() => FigLineage.audit(doc, {source_row: -1}), /非负整数/);
+assert.throws(() => FigLineage.audit(doc, {element_id: 'absent'}), /不存在/);
+assert.throws(() => FigLineage.audit({elements: [bar, bar]}, query), /不唯一/);
+console.log(JSON.stringify({ok: true}));
+""")
+
     def test_bar_mean_raw_values_reverse_lookup_and_real_svg(self):
         result = self.run_js(r"""
 const sha = 'a'.repeat(64);
@@ -156,6 +189,9 @@ const before = JSON.stringify(el.chart.data.inline);
 const c = FigLineage.manifest({elements: [el]}).charts[0];
 const raw = c.points.filter(p => p.role === 'raw');
 const fit = c.points.filter(p => p.role === 'fit');
+// The measured and fitted glyphs share source rows. Each field lists them once, in row order.
+assert.deepStrictEqual(c.field_matrix_by_role.x.source_rows, [0, 1, 2]);
+assert.deepStrictEqual(c.field_matrix_by_role.y.source_rows, [0, 1, 2]);
 assert.deepStrictEqual(raw.map(p => p.source_row), [2, 1, 0]);
 assert.deepStrictEqual(raw.map(p => p.rendered_value), [1, 0, 0.5]);
 assert.deepStrictEqual(fit.map(p => p.raw_y), [4, 2, 8]);

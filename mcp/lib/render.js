@@ -738,7 +738,10 @@
         presentation.legend = Object.assign({}, presentation.legend || {}, { position: 'none' });
         chartSpec.presentation = presentation;
       }
+      // Scope clip IDs to this render, independent of time and process state.
+      ctx.chartClipIndex = (ctx.chartClipIndex || 0) + 1;
       frag = String(fd.renderChartSVG(chartSpec, {
+        chartClipIndex: ctx.chartClipIndex,
         width_mm: t.w,
         height_mm: t.h,
         dpi: ctx.dpi,
@@ -883,14 +886,14 @@
       var owner = ctx.byId[el.relation_label_for];
       if (owner && owner.type === 'connector') {
         var labelGeometry = connectorGeometry(owner, ctx);
-        t = { x: labelGeometry.middle.x - 10, y: labelGeometry.middle.y - 2.5,
-          w: 20, h: 5, rotation: 0 };
         // R9-F：关系标签带白底，压在线中部不被连线穿过；宽度贴合文字
         var fs = (el.style && el.style.fontSizePt) || 6;
         var lw = (global.FigDiagram && typeof global.FigDiagram.measureLabel === 'function')
           ? global.FigDiagram.measureLabel(el.text, fs) + 2.6 : 20;
         lw = Math.min(24, Math.max(3, lw));
-        var labelBg = '<rect x="' + fmt(labelGeometry.middle.x - lw / 2) +
+        var center = global.FigDiagram.relationLabelCenter(ctx.doc, owner, labelGeometry, lw, 3.9);
+        t = { x: center.x - 10, y: center.y - 2.5, w: 20, h: 5, rotation: 0 };
+        var labelBg = '<rect x="' + fmt(center.x - lw / 2) +
           '" y="' + fmt(t.y + 0.55) + '" width="' + fmt(lw) +
           '" height="' + fmt(t.h - 1.1) + '" rx="0.8" fill="#FFFFFF"/>';
         return labelBg + renderText(el, ctx, t, svgStyleAttrs(el, ctx));

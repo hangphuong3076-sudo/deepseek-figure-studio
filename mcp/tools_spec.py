@@ -213,14 +213,14 @@ TOOLS = [
     },
     {
         "name": "figure_open_data",
-        "description": "打开数据：csv/json/path/xlsx_base64 四选一（禁止同时提供多个源）。支持 CSV/JSON 文本与文件，以及本机 .xlsx/.xlsm/.xls 工作簿或 xlsx_base64；sheet_name 与 sheet 为同项别名，header_row 为 1 起始表头行，切换后重读。工作簿只在内存中读取单元格，不执行宏/公式，也不加载外部工作簿。返回 data:{columns,rows} 可直接供 figure_create_chart.data.inline 使用；同时返回列统计、按真实渲染能力过滤的模板推荐、sheets、sheet_name、header_row、notices/warnings 与含 sha256 的 source_info。include_unsupported=true 仅用于示意预览，unsupported 仍禁止应用。CSV/JSON 文本源保持旧返回 {columns,stats,recommended}。",
+        "description": "打开数据：csv/json/path/xlsx_base64 四选一（禁止同时提供多个源）。支持带 # 注释、空格或制表符分隔的双列 .txt 光谱（行数见 stats.n_rows，头信息见 source_info，不返回 data，建图复用 data.path），CSV/JSON 文本与文件，以及本机 .xlsx/.xlsm/.xls 工作簿或 xlsx_base64；sheet_name 与 sheet 为同项别名，header_row 为 1 起始表头行，切换后重读。工作簿只在内存中读取单元格，不执行宏/公式，也不加载外部工作簿。仅工作簿返回 data:{columns,rows} 可直接供 figure_create_chart.data.inline 使用；同时返回列统计、按真实渲染能力过滤的模板推荐、sheets、sheet_name、header_row、notices/warnings 与含 sha256 的 source_info。include_unsupported=true 仅用于示意预览，unsupported 仍禁止应用。CSV/JSON 文本源保持旧返回 {columns,stats,recommended}。",
         "output": "{data?, columns, stats, recommended, sheets?, sheet_name?, header_row?, notices?, warnings?, source_info?}",
         "input_schema": {
             "type": "object",
             "properties": {
                 "csv": {"type": "string", "description": "CSV 文本；不得与其他数据源同传"},
                 "json": {"type": "string", "description": "JSON 文本（[{...}] 或 [[...]]）；不得与其他数据源同传"},
-                "path": {"type": "string", "description": "本机 csv/json/xlsx/xlsm/xls 数据文件路径"},
+                "path": {"type": "string", "description": "本机 txt/csv/tsv/json/xlsx/xlsm/xls 数据文件路径"},
                 "xlsx_base64": {"type": "string", "description": "工作簿 Base64 或受支持 Excel MIME 的 Base64 data URL；最大 20 MiB，不得与其他数据源同传"},
                 "file_name": {"type": "string", "description": "Base64 工作簿文件名（不含路径），扩展名 .xlsx/.xlsm/.xls；缺省 workbook.xlsx"},
                 "sheet_name": {"type": "string", "description": "工作表名称；与 sheet 同义，冲突时报错"},
@@ -379,7 +379,7 @@ TOOLS = [
     },
     {
         "name": "figure_create_chart",
-        "description": "由数据建图：解析数据 → 推断图表类型/模板 → 按当前 FigData 实际渲染能力校验 → 生成图表元素并写入文档。data 必须且只能含 csv/json/inline/path/xlsx_base64 一个源；path/xlsx_base64 支持工作簿及 sheet_name/sheet/header_row，多个源直接报错，绝不按优先级误读。工作簿预览所得 data 可原样作为 inline。capability=unsupported 的模板会在服务端拒绝；layout 只创建空白复合版式。若示意图节点显式 kind/shape=chart，唯一数据 slot 自动绑定，多 slot 必须明确 scene_id/node_id；只取模板真实 chart 放进原生 slot bbox，不引入默认满画面板，不改原 inline/source/style/series；slot 与 transform 互斥。旧无 slot 路径保持原行为，跨实体的 chart/panel 遮挡由 layout_audit 给出 collision id/bbox/area 和改善路径。返回：{doc,warnings,capability,layout_audit,slot_binding,status,template_id?}。",
+        "description": "折线、分组多折线和散点逐点误差棒使用长表并传 point_errors={column:sd,spread:SD}。由数据建图：解析数据 → 推断图表类型/模板 → 按当前 FigData 实际渲染能力校验 → 生成图表元素并写入文档。data 必须且只能含 csv/json/inline/path/xlsx_base64/instrument_path 一个源；原始伏安扫描优先直接传 data.instrument_path，按仪器列角色和采集顺序建图，不需要转抄数据。遇 SCAN_ORDER 或 SCAN_GROUP 按建议参数调整，SCAN_ROW 或 SCAN_COLUMNS 先核对原文件与采集通道，禁止补点或盲目重试。path/xlsx_base64 支持工作簿及 sheet_name/sheet/header_row，多个源直接报错，绝不按优先级误读。工作簿预览所得 data 可原样作为 inline。capability=unsupported 的模板会在服务端拒绝；layout 只创建空白复合版式。若示意图节点显式 kind/shape=chart，唯一数据 slot 自动绑定，多 slot 必须明确 scene_id/node_id；只取模板真实 chart 放进原生 slot bbox，不引入默认满画面板，不改原 inline/source/style/series；slot 与 transform 互斥。旧无 slot 路径保持原行为，跨实体的 chart/panel 遮挡由 layout_audit 给出 collision id/bbox/area 和改善路径。返回：{doc,warnings,capability,layout_audit,slot_binding,status,template_id?}。",
         "output": "{doc, warnings, capability, layout_audit, slot_binding, status, template_id?}",
         "input_schema": {
             "type": "object",
@@ -387,8 +387,11 @@ TOOLS = [
                 "doc": {"type": "object", "description": "FigureDocument 对象"},
                 "data": {
                     "type": "object",
-                    "description": "单一数据来源：csv/json/inline/path/xlsx_base64",
+                    "description": "单一数据来源：csv/json/inline/path/xlsx_base64/instrument_path",
                     "properties": {
+                        "instrument_path": {"type": "string", "description":"本机伏安仪器文件。按原始电位和电流列建图，保留单位及采集顺序。"},
+                        "format_id": {"type": "string", "description":"instrument_path 可选仪器格式，无法确定时先用 figure_open_instrument"},
+                        "block_ids": {"type":"array","items":{"type":"string"},"description":"instrument_path 可选扫描块 ID，默认按块分组"},
                         "csv": {"type": "string"},
                         "json": {"type": "string"},
                         "inline": {
@@ -400,7 +403,7 @@ TOOLS = [
                             },
                             "required": ["columns", "rows"],
                         },
-                        "path": {"type": "string", "description": "本机 .xlsx/.xlsm/.xls 工作簿路径"},
+                        "path": {"type": "string", "description": "本机 .txt 双列光谱、.csv/.tsv/.json 或 .xlsx/.xlsm/.xls 工作簿路径"},
                         "xlsx_base64": {"type": "string", "description": "工作簿 Base64；最大 20 MiB"},
                         "file_name": {"type": "string", "description": "Base64 工作簿文件名，不得包含路径"},
                         "sheet_name": {"type": "string", "description": "工作表名称；与 sheet 同义"},
@@ -411,6 +414,12 @@ TOOLS = [
                 },
                 "template_id": {"type": "string", "description": "指定模板 id（如 tpl-bar）；缺省时按 chart_type 匹配或自动推断"},
                 "chart_type": {"type": "string", "description": "指定图表类型；缺省时由数据推断"},
+                "line_order": {"type":"string", "enum":["input", "x"], "description":"普通 line/line_multi 的连线顺序。input 按采集行序逐组连接，x 按横轴升序。仪器伏安扫描自动保留 input，禁止重排正扫和回扫。"},
+                "point_errors": {
+                    "type": "object", "description": "普通 line/line_multi/scatter 长表逐行误差柱。column 指向非负对称半宽，spread 指明 SD、SEM 或 95CI。",
+                    "properties": {"column": {"type": "string"}, "spread": {"type": "string", "enum": ["SD","SEM","95CI"]}},
+                    "required": ["column","spread"], "additionalProperties": False,
+                },
                 "mapping": {"type": "object", "description": "显式字段映射 {槽位: 列名|null}；优先于自动推断"},
                 "journal_id": {"type": "string", "description": "期刊预设 id，影响字号与配色"},
                 "palette_id": {"type": "string", "description": "配色 id，如 npg、aaas"},
@@ -434,7 +443,7 @@ TOOLS = [
     {
         "name": "figure_apply_edits",
         "description": (
-            "对文档应用一批 EditOp（edit-op.schema.json）：经 FigOps.validateAll 顺序校验，"
+            "合法操作：move, resize, rotate, set_text, set_style, set_color, add_element, delete, group, ungroup, align, distribute, z_order, add_anchor, remove_anchor, update_anchor, apply_template, apply_journal, recolor, panel_layout, set_canvas, note, set_scientific_contract, set_chart_properties, apply_schematic, layout_schematic, apply_diagram_text, set_chart_data, set_doc_title, apply_chart_style。示例 {op:set_canvas,canvas:{width_mm:183,height_mm:86,dpi:300}}（兼容 update_canvas）。对文档应用一批 EditOp：经 FigOps.validateAll 顺序校验，"
             "全部合法后由 FigOps.applyAll 一次应用并写一条事务历史（不部分应用）。"
             "校验错误保留原始 ops[i] 零基索引，不会静默跳过非法操作。"
             "返回：{doc, applied, errors}；applied 为实际变更条数，errors 为校验失败明细（成功时为空数组）。"
@@ -453,7 +462,7 @@ TOOLS = [
                 "doc": {"type": "object", "description": "FigureDocument 对象"},
                 "ops": {
                     "type": "array",
-                    "description": "EditOp 数组。apply_template 的 data/options 由本 schema 展开，其余 op 字段见 edit-op.schema.json。",
+                    "description": "EditOp 数组。apply_template 的 data/options 由本 schema 展开，参数校验失败按 field 和 usage 修正，禁止原样重试。",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -606,8 +615,8 @@ TOOLS = [
     },
     {
         "name": "figure_check",
-        "description": "按期刊规范检查文档（字号过小/宽度不符/DPI 过低/面板越界/低对比/无锚点等）。返回：{ok, warnings:[{code,message,element_id?}]}。",
-        "output": "{ok, warnings:[{code, message, element_id?}]}",
+        "description": "按期刊规范检查文档（字号过小/宽度不符/DPI 过低/面板越界/低对比/无锚点等，在 300 DPI 分层检查独立文字互压、越界及与曲线、点、误差棒和轴框相交，缺少依赖标为 needs_review）。已绑定的双图同时核对峰位、峰比、温差、重复数和图例辅助线。annotations.issues 列出矛盾与待确认项，repair_ops 只给出可恢复的错误文字操作。确认后可传给 figure_apply_edits，再次检查。",
+        "output": "{ok, warnings:[{code, message, element_id?}], annotations?:{status,issues,repairable,repair_ops}}",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -619,8 +628,8 @@ TOOLS = [
     },
     {
         "name": "figure_render",
-        "description": "把文档渲染为 SVG 字符串（确定性渲染，同输入同输出）。不支持的 chartType、数据/映射绘制失败或“需 v2”占位结果均明确失败，绝不作为成功 SVG 返回；纯空白复合版式仅标注“空版式（未填图）”，不代表自动填图。返回：{svg}。",
-        "output": "{svg}",
+        "description": "把文档渲染为 SVG 字符串（必传 format=svg，同输入同输出）。不支持的 chartType、数据/映射绘制失败或“需 v2”占位结果均明确失败，绝不作为成功 SVG 返回；纯空白复合版式仅标注“空版式（未填图）”，不代表自动填图。返回 SVG 预览与 rendered_layout。needs_layout_review 表示需先调整，禁止作为成品交付。",
+        "output": "{svg, status, rendered_layout}",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -633,13 +642,14 @@ TOOLS = [
     },
     {
         "name": "figure_export",
-        "description": "导出文件：svg/png/jpeg/tiff/pdf 全部先复用同一内核科学映射生成 SVG；svg 直接写盘，其余格式经 py/figraster.py 的 export_svg 交给 svg2pdf-py 生成服务端矢量 PDF、pypdfium2 栅格化，再由 Pillow 编码 PNG/JPEG/TIFF 并写尺寸/DPI 元数据。Pillow 不承担科学映射。可选 panel_id 接受文档中一个 type=panel 或 type=chart 的元素 id；未知 id、rect/group 等其他类型、重复 id 或不可见元素均精确拒绝，绝不回退到整图。panel 导出只含该 panel 及后代，范围含实际 transform 与 padding，不另加边；top-left/top-right 标签向上扩 0.6mm 加一个字号，below 向下扩 1.2 个字号。chart 导出仅把 canonical 整图 SVG 的根 width/height/viewBox 裁为该 chart 的实际 mm 范围，其他 chart 的坐标/矢量可保留在画幅外，但不得进入最终 PNG/PDF 画幅；不改 doc、doc.canvas、data、映射或源 SVG 几何。文件名使用 chart-id 或 panel-id，px 按裁后物理 root 尺寸和上取整规则计算。transparent=true 仅 PNG 合法，删除默认白底但保留用户显式绘制的白色元素；其他格式必须显式拒绝，不转 RGB 冒充透明。默认仍是完整画布和不透明 PNG，canvas.background 非默认白色时不应被误删。dpi 缺省取 doc.canvas.dpi；out_path 缺省按 图题[_panel-id|_chart-id]_scope宽x高mm_实际dpi.ext 落在当前目录。位图/PDF 导出需要 svg2pdf-py、pypdfium2 与 Pillow，转换依赖缺失会明确报错。返回：{path, bytes, px:{width,height}}。自动导出不等同于数据真实性、字体或视觉出版验收。",
+        "description": "导出文件：svg/png/jpeg/tiff/pdf 全部先复用同一内核科学映射生成 SVG；svg 直接写盘，其余格式经 py/figraster.py 的 export_svg 交给 svg2pdf-py 生成服务端矢量 PDF、pypdfium2 栅格化，再由 Pillow 编码 PNG/JPEG/TIFF 并写尺寸/DPI 元数据。Pillow 不承担科学映射。可选 panel_id 接受文档中一个 type=panel 或 type=chart 的元素 id；未知 id、rect/group 等其他类型、重复 id 或不可见元素均精确拒绝，绝不回退到整图。panel 导出只含该 panel 及后代，范围含实际 transform 与 padding，不另加边；top-left/top-right 标签向上扩 0.6mm 加一个字号，below 向下扩 1.2 个字号。chart 导出仅把 canonical 整图 SVG 的根 width/height/viewBox 裁为该 chart 的实际 mm 范围，其他 chart 的坐标/矢量可保留在画幅外，但不得进入最终 PNG/PDF 画幅；不改 doc、doc.canvas、data、映射或源 SVG 几何。文件名使用 chart-id 或 panel-id，px 按裁后物理 root 尺寸和上取整规则计算。transparent=true 仅 PNG 合法，删除默认白底但保留用户显式绘制的白色元素；其他格式必须显式拒绝，不转 RGB 冒充透明。默认仍是完整画布和不透明 PNG，canvas.background 非默认白色时不应被误删。dpi 缺省取 doc.canvas.dpi；out_path 缺省按 图题[_panel-id|_chart-id]_scope宽x高mm_实际dpi.ext 落在当前目录。位图/PDF 导出需要 svg2pdf-py、pypdfium2 与 Pillow，转换依赖缺失会明确报错。返回：{path, bytes, px:{width,height}}。正式导出遇到文字重叠、越界或未能核验会先停止并返回 review_layout。自动导出不等同于数据真实性、字体或视觉出版验收。",
         "output": "{path, bytes, px:{width, height}}",
         "input_schema": {
             "type": "object",
             "properties": {
                 "doc": {"type": "object", "description": "FigureDocument 对象"},
                 "format": {"type": "string", "enum": ["png", "jpeg", "tiff", "pdf", "svg"], "description": "导出格式"},
+                "layout_draft": {"type": "boolean", "description": "仅用户明确要排版草稿时设 true。正式导出对遮挡、裁切或未能核验直接拒绝。"},
                 "dpi": {"type": "number", "description": "导出分辨率，缺省用画布 dpi；自动文件名和位图元数据均使用本次实际覆盖值"},
                 "out_path": {"type": "string", "description": "输出文件绝对/相对路径；缺省时按 scope 后物理尺寸、实际 dpi 和可读 panel/chart id 命名"},
                 "panel_id": {"type": "string", "description": "可选，仅导出指定的一个 type=panel 或 type=chart 元素；chart 按 transform 对 canonical SVG 做 canvas viewBox 裁剪，不改 doc/canvas/data；未知 id、rect/group 等其他类型或不可见元素报错，绝不回退整图"},
@@ -652,7 +662,7 @@ TOOLS = [
     {
         "name": "figure_review",
         "description": (
-            "审阅结构化文档与检查结果：DSH 桥可调用文本聊天，当前 DSH 审阅路径不发送附图；"
+            "审阅结构化文档与检查结果：DSH 桥可调用文本聊天，当前 DSH 审阅路径不发送附图，失败时使用离线规则，不改走直连。"
             "不传图时只能进行结构化审阅，不得声称看过像素或完成视觉/审美验收。"
             "Python 直连路径可通过 png_base64 附带当前渲染光栅图，实际以 OpenAI text+image_url parts 发送；"
             "仅接受不超过 20 MiB 的有效 PNG/JPEG Base64 或对应 data URL，明确拒绝 SVG、远程 URL、"
@@ -685,6 +695,10 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "doc": {"type": "object", "description": "FigureDocument 对象"},
+                "reply_mode": {"type": "string", "enum": ["compact", "full"],
+                               "description": "MCP 默认 full 返回原记录。compact 返回最近 20 条摘要、操作类型、恢复起点 origin_rev 和翻页位置。"},
+                "before_rev": {"type": "integer", "minimum": 0,
+                               "description": "仅取早于此版本的最近 20 条。传上页 next_before_rev，为 null 时已到最早记录。"},
             },
             "required": ["doc"],
             "additionalProperties": False,
@@ -706,13 +720,16 @@ TOOLS = [
     },
     {
         "name": "figure_save_project",
-        "description": "保存工程文件（*.figureproj.json）：doc 的 history 提升到工程顶层，assets 一并写入。返回：{path}。",
-        "output": "{path}",
+        "description": "保存工程文件（*.figureproj.json），含历史与 assets。返回 path 和文件字节指纹 project_sha256，恢复此版本时传给 expected_sha256。",
+        "output": "{path, project_sha256}",
         "input_schema": {
             "type": "object",
             "properties": {
                 "doc": {"type": "object", "description": "FigureDocument 对象"},
                 "path": {"type": "string", "description": "工程文件路径，建议扩展名 .figureproj.json"},
+                "create_only": {"type": "boolean", "description": "仅新建，目标已存在则停止。不可与 expected_sha256 同用。"},
+                "expected_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$",
+                                    "description": "更新同一文件时传入读取或保存时的 project_sha256，版本不符则不覆盖。"},
                 "assets": {"type": "object", "description": "可选，{名称: 内容} 的资产字典"},
             },
             "required": ["doc", "path"],
@@ -721,12 +738,14 @@ TOOLS = [
     },
     {
         "name": "figure_load_project",
-        "description": "读取工程文件（*.figureproj.json），history 回填进 doc。返回：{doc, history}。",
-        "output": "{doc, history}",
+        "description": "读取工程文件（*.figureproj.json），history 回填进 doc。返回 doc、history 和文件字节指纹 project_sha256。",
+        "output": "{doc, history, project_sha256}",
         "input_schema": {
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": "工程文件路径"},
+                "expected_sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$",
+                                    "description": "可选，恢复指定版本时传原 project_sha256。不符则停止，勿自动换指纹。"},
             },
             "required": ["path"],
             "additionalProperties": False,
@@ -798,13 +817,13 @@ TOOLS = [
             "hero_panel 建议/悬挂/未声明/目标类型错误、多面板无决定性比较 → NOT_AUDITABLE、统计溯源（n/center/spread/"
             "source_data）、单位缺失、有误差源未申报误差类型、有 p_value 缺 test/correction/"
             "comparison、字号 5pt 字形下限与数学 script 风险、线宽、元素越界；并明确说明不能从"
-            "颜色/数值/形状推断 SD/SEM/检验或结论。覆盖范围（scope）：误差线渲染仅承诺 bar/"
-            "bar_grouped，其余图型如实标注 not covered（不判 PASS）。返回：{ok, scientific_ready, "
+            "颜色/数值/形状推断 SD/SEM/检验或结论。覆盖范围（scope）：bar/bar_grouped 误差线及长表 "
+            "line/line_multi/scatter 的 point_errors 逐点误差棒，未覆盖不判通过。复核实际渲染的文字碰撞、越界与双图标注。返回：{ok, scientific_ready, "
             "coverage:{question,panels,statistics,hero_panel,final_size}（各值均为 bool；statistics 要求每个有效 chart 独立覆盖），warnings:[{code,message,"
             "element_id?,severity}], checks?}；severity ∈ error/warning/info，缺证据时 "
             "scientific_ready=false，绝不假装通过。"
         ),
-        "output": "{ok, scientific_ready, coverage, warnings, checks?}",
+        "output": "{ok, scientific_ready, coverage, warnings, rendered_layout, annotations?, human_visual_review, checks?}",
         "input_schema": {
             "type": "object",
             "properties": {
@@ -838,6 +857,8 @@ TOOLS = [
             "type": "object",
             "properties": {
                 "doc": {"type": "object", "description": "待审计 FigureDocument"},
+                "reply_mode": {"type": "string", "enum": ["compact", "full"],
+                               "description": "MCP 默认 full 完整逐点记录。compact 保留全图审计与来源，最多预览 6 条匹配和各 6 个原始行号。"},
                 "lookup": {"type": "object", "description": "可选 {element_id?: string, source_row?: integer>=0}，source_row 从 0 开始"},
             },
             "required": ["doc"],
@@ -846,13 +867,14 @@ TOOLS = [
     },
     {
         "name": "figure_export_bundle",
-        "description": "在明确非空 output_directory 写入可编辑工程、实际 SVG/PNG/JPEG/PDF/TIFF、lineage、result.json 和 manifest。output_contract 按其动态格式/文件名/dpi 请求驱动，原公开字段全部保留；refs/result 中的 apiKey 等凭据必须脱敏，不会读取环境模型配置冒称实际模型。input_source 可为路径、对象或数组，只读取字节以计算实际 SHA-256，可选核对声明 hash，缺失/不一致清楚 partial，不默认复制论文。每个导出件真实解码验证实际格式、像素与 DPI（PDF 校验实际 MediaBox）；不熟扩展名或失败保留 honest partial，不写成功检查。result 含 case_id、source、uncertainty、changes、checks、带 path/sha256 的 artifacts、version、ui_native_result_status、model id/config（仅调用者显式给值，否则 null）及 human_review（默认 null，不冒称 DeepSeek 视觉复核）。旧 figure_export 的默认输出目录和 directory 等级不变。",
-        "output": "{status,output_directory,result_path,manifest_path,case_id,source,sources,uncertainty,changes,checks,artifacts,errors,model,human_review,ui_native_result_status,...}",
+        "description": "在明确指定的新目录或空目录 output_directory 写入可编辑工程、实际 SVG/PNG/JPEG/PDF/TIFF、lineage、result.json 和 manifest。output_contract 按其动态格式/文件名/dpi 请求驱动，原公开字段全部保留；refs/result 中的 apiKey 等凭据必须脱敏，不会读取环境模型配置冒称实际模型。input_source 可为路径、对象或数组，只读取字节以计算实际 SHA-256，可选核对声明 hash，缺失/不一致清楚 partial，不默认复制论文。每个导出件真实解码验证实际格式、像素与 DPI（PDF 校验实际 MediaBox）；不熟扩展名或失败保留 honest partial，不写成功检查。result 含 case_id、source、uncertainty、changes、checks、带 path/sha256 的 artifacts、version、ui_native_result_status、model id/config（仅调用者显式给值，否则 null）及 human_review（默认 null，不冒称 DeepSeek 视觉复核）。正式导出前核对文字与图面，未通过不会写出图件。仅按 ready_for_review 返回的 output_directory 和 delivery_files 列交付物，勿把 output_contract 中的请求当成已写文件。",
+        "output": "{status,output_directory,delivery_files?,result_path,manifest_path,case_id,source,sources,uncertainty,changes,checks,artifacts,errors,model,human_review,ui_native_result_status,...}",
         "input_schema": {
             "type": "object",
             "properties": {
                 "doc": {"type": "object", "description": "要交付的 FigureDocument；不会读取或改写正式 current.figureproj.json"},
-                "output_directory": {"type": "string", "minLength": 1, "description": "明确实际输出目录，可以先不存在；已存在则必须是目录"},
+                "layout_draft": {"type": "boolean", "description": "仅用户明确请求排版草稿时启用。未通过的草稿仅记 partial。"},
+                "output_directory": {"type": "string", "minLength": 1, "description": "明确的新目录或空目录，不与原工程或已有文件共用目录"},
                 "output_contract": {"type": "object", "description": "调用方原生合同；formats/export_formats/exports/artifacts/previews/deliverables 可提供格式字符串或 {format/extension/filename,dpi}，其他公开字段原样保留"},
                 "input_source": {"type": ["array", "object", "string"], "description": "可选 paper/data 的路径、{path,sha256?,locator?} 对象或同类数组；只核对 hash，不执行来源"},
                 "case_id": {"description": "优先于合同 case_id 的调用方标识，缺失为 null，不编造官方案例 ID"},
@@ -863,6 +885,31 @@ TOOLS = [
             },
             "required": ["doc", "output_directory"],
             "additionalProperties": False,
+        },
+    },
+    {
+        "name": "figure_data_pair",
+        "description": "双栏数据图优先用此工具一次完成读取、计算、排版和 SVG/PDF/300 DPI PNG、可编辑工程导出。her_raman：left_path 为电位 V + 电流密度 mA/cm² 宽表，right_path 为双列 cm⁻¹ 光谱；kinetics_dsf：左表底物浓度 + 每组重复列（如 WT_1,WT_2,WT_3），右表温度 °C + 各组原始荧光 a.u.。新建动力学图需由实验记录或用户明确 reference_group，禁止按列序推断。换表可提供 refresh_from（旧结果）或 refresh_project（保留工程中的样式），二选一。遇 needs_input 按 next_action 核对原表或补齐信息，勿原样重试。向用户说明 warnings 中待确认的单位与信号类型。输出目录需为空。保留单位及正负号，返回计算口径、检查结果及可识别的采集参数。仅按 ready_for_review 返回的 output_directory 和 delivery_files 列出交付物。",
+        "output": "{ok,status,metrics,checks,warnings,changes,semantics,output_directory,delivery_files?,replay,worksheets?} 或 {ok:false,status:needs_input,error_code,field,next_action,retry_unchanged:false,error}",
+        "input_schema": {
+            "type": "object", "additionalProperties": False,
+            "properties": {
+                "recipe": {"type": "string", "enum": ["her_raman", "kinetics_dsf"]},
+                "left_path": {"type": "string"}, "right_path": {"type": "string"},
+                "left_sheet": {"type": "string", "description": "左工作簿的可见工作表名称。存在多个可见表时需指定，换表默认沿用原名称。"},
+                "right_sheet": {"type": "string", "description": "右工作簿的可见工作表名称。存在多个可见表时需指定，换表默认沿用原名称。"},
+                "left_header_row": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "左工作簿表头行，从 1 起。换表默认沿用原行号。"},
+                "right_header_row": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "右工作簿表头行，从 1 起。换表默认沿用原行号。"},
+                "output_directory": {"type": "string"},
+                "reference_group": {"type": "string", "description": "DSF 参照组原名。ΔTm 为另一组减此组"},
+                "outline_svg": {"type": "boolean", "description": "另存文字转曲 SVG，供缺字体的阅读端使用。默认在扩展汉字等易缺字标签时生成。"},
+                "draw_document": {"type": "boolean", "description": "另存 LibreOffice Draw 文件和转曲 SVG，用对象标题保留标签原文。"},
+                "refresh_project": {"type": "string", "description": "已保存的双图工程 JSON 文件路径。按样品身份保留可识别的手动样式，覆盖数据前请另存，输出必须用新目录"},
+                "refresh_from": {"type": "string", "description": "上次通过验收的 pair.json 路径。仅替换两份数据，不能同时改参照组或轴标题"},
+                "x_label": {"type": "string", "description": "左图横轴含单位，缺省沿用表头"},
+                "y_label": {"type": "string", "description": "左图纵轴，动力学需给出实测单位，不猜单位"},
+            },
+            "required": ["recipe", "left_path", "right_path", "output_directory"],
         },
     },
 ]
