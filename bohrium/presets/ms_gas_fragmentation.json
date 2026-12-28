@@ -1,0 +1,340 @@
+{
+  "schema": "ms-gas-fragmentation/1",
+  "nominal_use_energy_eV": 70,
+  "energy_status": "empirical default; JCAMP does not specify electron energy",
+  "normalization": "each species full base peak = 1; not renormalized to measured subset",
+  "species": {
+    "H2": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C1333740&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C1333740&Mask=200",
+      "source_sha256": "bdd4853c3e5097c059e929bce9172d10b08f3ea3d119ff938264f4b73514a3dc",
+      "nist_mass_spec_no": "245692",
+      "available": true,
+      "relative": {
+        "1": 0.021002100210021003,
+        "2": 1.0
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "He": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C7440597&Index=0&Type=Mass",
+      "available": false,
+      "reason": "NIST WebBook JCAMP: Spectrum not found."
+    },
+    "CH4": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C74828&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C74828&Mask=200",
+      "source_sha256": "2110b6a5aff0f281d0f9dbb698a54a0f43daa32545b52a5e59281a88ac2ef169",
+      "nist_mass_spec_no": "61313",
+      "available": true,
+      "relative": {
+        "12": 0.038003800380038005,
+        "13": 0.10691069106910692,
+        "14": 0.20422042204220422,
+        "15": 0.887988798879888,
+        "16": 1.0,
+        "17": 0.016401640164016403
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "H2O": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C7732185&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C7732185&Mask=200",
+      "source_sha256": "d48c64b0d87560b97bd702fe41e8df52f6af3ffa50b623e2b95c584f18a4a14a",
+      "nist_mass_spec_no": "7",
+      "available": true,
+      "relative": {
+        "16": 0.009000900090009001,
+        "17": 0.21222122212221223,
+        "18": 1.0,
+        "19": 0.005000500050005001,
+        "20": 0.003000300030003
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "NH3": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C7664417&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C7664417&Mask=200",
+      "source_sha256": "e03d275afb5b79cd47212f551e773c80772e1cdd45cda0c84dd21337a780eef0",
+      "nist_mass_spec_no": "6",
+      "available": true,
+      "relative": {
+        "14": 0.022002200220022004,
+        "15": 0.07510751075107511,
+        "16": 0.8007800780078008,
+        "17": 1.0,
+        "18": 0.004000400040004
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "N2": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C7727379&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C7727379&Mask=200",
+      "source_sha256": "5738cbce8ad6354d9e11c13fa1eb934e66f46fa0627ba2852651bb2d0195e959",
+      "nist_mass_spec_no": "61309",
+      "available": true,
+      "relative": {
+        "14": 0.13791379137913792,
+        "28": 1.0,
+        "29": 0.007400740074007401
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "CO": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C630080&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C630080&Mask=200",
+      "source_sha256": "9787b59bf8ab21b9a9a47295be6488df20c5adc23c9c1e2dde1231f73742f3e9",
+      "nist_mass_spec_no": "19",
+      "available": true,
+      "relative": {
+        "12": 0.047004700470047005,
+        "16": 0.017001700170017002,
+        "28": 1.0,
+        "29": 0.012001200120012
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "C2H4": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C74851&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C74851&Mask=200",
+      "source_sha256": "b34ba2d82a6fe76049dc79db8791b1246da0853ddc7b3758f173801fd7336965",
+      "nist_mass_spec_no": "18814",
+      "available": true,
+      "relative": {
+        "2": 0.001000100010001,
+        "12": 0.005000500050005001,
+        "13": 0.009000900090009001,
+        "14": 0.021002100210021003,
+        "15": 0.003000300030003,
+        "24": 0.023002300230023004,
+        "25": 0.0781078107810781,
+        "26": 0.5295529552955296,
+        "27": 0.6236623662366236,
+        "28": 1.0,
+        "29": 0.023002300230023004,
+        "30": 0.001000100010001
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "C2H6": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C74840&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C74840&Mask=200",
+      "source_sha256": "198da8795ba8a6454d35fccc580b6933b6aa0bf1ee3d1e3bd4d1a88e0bc6d2c7",
+      "nist_mass_spec_no": "23",
+      "available": true,
+      "relative": {
+        "2": 0.002000200020002,
+        "12": 0.004000400040004,
+        "13": 0.010001000100010001,
+        "14": 0.030003000300030003,
+        "15": 0.04400440044004401,
+        "16": 0.001000100010001,
+        "24": 0.005000500050005001,
+        "25": 0.035003500350035,
+        "26": 0.23222322232223222,
+        "27": 0.3323332333233323,
+        "28": 1.0,
+        "29": 0.2152215221522152,
+        "30": 0.26222622262226225,
+        "31": 0.005000500050005001
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "O2": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C7782447&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C7782447&Mask=200",
+      "source_sha256": "218fbf94b2ca681c87a76e5a22352a9b406e007695a13717316a291c1b0ef9ec",
+      "nist_mass_spec_no": "61306",
+      "available": true,
+      "relative": {
+        "16": 0.21802180218021802,
+        "32": 1.0
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "Ar": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C7440371&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C7440371&Mask=200",
+      "source_sha256": "4cd67599e3b5657ba2c4c62061f8b68204f1c6b6159415114406358d0e67cbf9",
+      "nist_mass_spec_no": "34321",
+      "available": true,
+      "relative": {
+        "20": 0.14621462146214623,
+        "36": 0.003000300030003,
+        "38": 0.0005000500050005,
+        "40": 1.0
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "CO2": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C124389&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C124389&Mask=200",
+      "source_sha256": "ad2109f008c4a1d1c5ed408ec052bd1db909092e11252bc6c6fec9f19295f8f8",
+      "nist_mass_spec_no": "69",
+      "available": true,
+      "relative": {
+        "12": 0.08710871087108711,
+        "16": 0.0961096109610961,
+        "22": 0.019001900190019003,
+        "28": 0.09810981098109811,
+        "29": 0.001000100010001,
+        "44": 1.0,
+        "45": 0.012001200120012,
+        "46": 0.004000400040004
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "N2O": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C10024972&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C10024972&Mask=200",
+      "source_sha256": "95499095247e63222a89f0682a36967a5bdcac8e1b4588fa0e57e72e5c1f5663",
+      "nist_mass_spec_no": "70",
+      "available": true,
+      "relative": {
+        "14": 0.12911291129112912,
+        "15": 0.001000100010001,
+        "16": 0.05000500050005,
+        "28": 0.10811081108110811,
+        "29": 0.001000100010001,
+        "30": 0.31133113311331134,
+        "31": 0.001000100010001,
+        "44": 1.0,
+        "45": 0.0070007000700070005
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "NO": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C10102439&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C10102439&Mask=200",
+      "source_sha256": "9c37c868150e18219c80ee146bffb207f78625eb68cec400e8e2082b928be1ee",
+      "nist_mass_spec_no": "31",
+      "available": true,
+      "relative": {
+        "14": 0.07510751075107511,
+        "15": 0.024002400240024,
+        "16": 0.015001500150015001,
+        "30": 1.0,
+        "31": 0.004000400040004,
+        "32": 0.002000200020002
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "CH3OH": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C67561&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C67561&Mask=200",
+      "source_sha256": "44d5fc77e4894acac7a6225422366a70b356fc7ccb00fd6eb852cc0d09b6bb33",
+      "nist_mass_spec_no": "229809",
+      "available": true,
+      "relative": {
+        "2": 0.003000300030003,
+        "12": 0.002000200020002,
+        "13": 0.006000600060006,
+        "14": 0.0169016901690169,
+        "15": 0.12391239123912391,
+        "16": 0.001000100010001,
+        "17": 0.003000300030003,
+        "18": 0.0070007000700070005,
+        "19": 0.001000100010001,
+        "28": 0.04590459045904591,
+        "29": 0.44594459445944595,
+        "30": 0.06490649064906491,
+        "31": 1.0,
+        "32": 0.743974397439744,
+        "33": 0.011901190119011902,
+        "34": 0.001000100010001
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "C2H5OH": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C64175&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C64175&Mask=200",
+      "source_sha256": "a0b5588ad2131da87ddb7fe01a188e137aabd2eaae3314297d646fdf6b32839d",
+      "nist_mass_spec_no": "118507",
+      "available": true,
+      "relative": {
+        "12": 0.002000200020002,
+        "13": 0.0139013901390139,
+        "14": 0.014501450145014501,
+        "15": 0.0664066406640664,
+        "17": 0.0070007000700070005,
+        "18": 0.005500550055005501,
+        "19": 0.0279027902790279,
+        "24": 0.006100610061006101,
+        "25": 0.024602460246024603,
+        "26": 0.09850985098509851,
+        "27": 0.22412241224122412,
+        "28": 0.034503450345034506,
+        "29": 0.29852985298529855,
+        "30": 0.0812081208120812,
+        "31": 1.0,
+        "33": 0.0031003100310031005,
+        "41": 0.013701370137013702,
+        "42": 0.047404740474047406,
+        "43": 0.11441144114411442,
+        "44": 0.007100710071007101,
+        "45": 0.514951495149515,
+        "46": 0.21632163216321632,
+        "47": 0.007300730073007301
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    },
+    "HCOOH": {
+      "source_url": "https://webbook.nist.gov/cgi/cbook.cgi?JCAMP=C64186&Index=0&Type=Mass",
+      "page_url": "https://webbook.nist.gov/cgi/cbook.cgi?ID=C64186&Mask=200",
+      "source_sha256": "df73de59f54a7a6adc44198c0a6e5e02e5a1f7c95abb65fe19d90ca67cd32ac4",
+      "nist_mass_spec_no": "81",
+      "available": true,
+      "relative": {
+        "12": 0.033003300330033,
+        "13": 0.029002900290029002,
+        "14": 0.004000400040004,
+        "16": 0.052005200520052,
+        "17": 0.1712171217121712,
+        "19": 0.002000200020002,
+        "28": 0.17221722172217221,
+        "29": 1.0,
+        "30": 0.017001700170017002,
+        "31": 0.006000600060006,
+        "32": 0.002000200020002,
+        "44": 0.1001100110011001,
+        "45": 0.47644764476447643,
+        "46": 0.6095609560956096,
+        "47": 0.010001000100010001,
+        "48": 0.003000300030003
+      },
+      "electron_energy_eV": null,
+      "nominal_use_energy_eV": 70,
+      "energy_status": "经验默认值：按常用 EI 70 eV 使用，WebBook JCAMP 未注明电子能量；需用户标定确认"
+    }
+  }
+}

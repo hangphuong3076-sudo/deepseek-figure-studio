@@ -1,0 +1,70 @@
+{
+  "schema": "figure-library/1",
+  "generated": "2026-12-24",
+  "source": {
+    "name": "MassBank",
+    "release": "2026.11",
+    "homepage": "https://massbank.eu/MassBank/",
+    "data_repository": "https://github.com/MassBank/MassBank-data",
+    "release_url": "https://github.com/MassBank/MassBank-data/releases/tag/2026.11",
+    "download_msp": "https://github.com/MassBank/MassBank-data/releases/download/2026.11/MassBank_NISTformat.msp",
+    "msp_sha256": "436efa9197ba7e255f6da0822fe2172f47422c3529d63df5afc607cdb012d236",
+    "download_json": "https://github.com/MassBank/MassBank-data/releases/download/2026.11/MassBank.json",
+    "json_sha256": "293e4738173558c3c344b7eb9ecb05187ada8e99922c65d216060f7b981e472d",
+    "citation": "MassBank: a public repository for mass spectrometry data. See MASSBANK_NOTICE.md for citations and attribution."
+  },
+  "selection": {
+    "spectrum_type": "MS",
+    "ionization_filter": "Instrument_type contains EI",
+    "requires_license": true,
+    "fields_added": ["License", "Source_URL", "Library"],
+    "peak_values_modified": false,
+    "note": "EI subset of the MassBank 2026.11 release. Per-record License, DB#, name and peak list are preserved; the source URL and Library tag are added to each MSP record."
+  },
+  "default": "massbank-ei-open",
+  "libraries": [
+    {
+      "id": "massbank-ei-open",
+      "name": "MassBank EI 开放子集",
+      "file": "massbank-ei-open.msp",
+      "format": "msp",
+      "bytes": 4276866,
+      "sha256": "447cd99a059f821d6075b44e39c503de1646bb4e99374808662446834203dbeb",
+      "records": 1964,
+      "peaks": 319337,
+      "version": "MassBank 2026.11",
+      "source_url": "https://massbank.eu/MassBank/",
+      "release_url": "https://github.com/MassBank/MassBank-data/releases/tag/2026.11",
+      "license": "CC BY 4.0 / CC BY-SA 4.0（逐条见记录 License 字段）",
+      "license_summary": {
+        "https://creativecommons.org/licenses/by/4.0/": 799,
+        "https://creativecommons.org/licenses/by-sa/4.0/": 1165
+      },
+      "contains_noncommercial": false,
+      "description": "MassBank 2026.11 中 Spectrum_type=MS、EI 仪器且许可为 CC BY 4.0 或 CC BY-SA 4.0 的 1,964 条谱图；可随插件再分发，保留署名与逐条许可。"
+    },
+    {
+      "id": "massbank-ei",
+      "name": "MassBank EI 全 EI 子集",
+      "file": "massbank-ei.msp",
+      "format": "msp",
+      "bytes": 15234015,
+      "sha256": "fbe0cbdc9d78fc09d2bdbc79a9a23d7248d2cb5a6e23db83655e5d1a37bb6a54",
+      "records": 13584,
+      "peaks": 836617,
+      "version": "MassBank 2026.11",
+      "source_url": "https://massbank.eu/MassBank/",
+      "release_url": "https://github.com/MassBank/MassBank-data/releases/tag/2026.11",
+      "license": "CC BY 4.0 / CC BY-SA 4.0 / CC BY-NC-SA 4.0（逐条见记录 License 字段）",
+      "license_summary": {
+        "https://creativecommons.org/licenses/by/4.0/": 799,
+        "https://creativecommons.org/licenses/by-sa/4.0/": 1165,
+        "https://creativecommons.org/licenses/by-nc-sa/4.0": 11620
+      },
+      "contains_noncommercial": true,
+      "noncommercial_records": 11620,
+      "description": "MassBank 2026.11 的 EI 子集共 13,584 条谱图；其中 11,620 条为 CC BY-NC-SA 4.0，仅限非商业使用。加载前请确认使用场景，逐条许可见记录 License 字段。"
+    }
+  ],
+  "attribution": "MassBank (https://massbank.eu), release 2026.11. Records retain their original licenses; see MASSBANK_NOTICE.md. Built for offline EI candidate search; similarity scores are not identification and are not NIST Match Factor / SI."
+}

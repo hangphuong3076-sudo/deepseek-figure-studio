@@ -1,0 +1,28 @@
+.ui-modal.ms-batch-modal { width: min(1460px, calc(100vw - 32px)); max-width: none; }
+.ms-batch-modal .ui-modal-body { min-height: 0; overflow: auto; }
+.ms-batch { font-size: 13px; color: var(--text, #273444); }
+.ms-batch p { line-height: 1.6; margin: 8px 0; }
+.ms-batch [role=status] { margin: 0 0 12px; padding: 9px 12px; background: var(--panel, #edf4fa); border: 1px solid var(--border, #cbd5df); border-radius: 6px; }
+.ms-batch-layout { display: grid; grid-template-columns: minmax(510px, 1fr) minmax(440px, 1fr); gap: 20px; }
+.ms-batch fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.ms-batch h3 { font-size: 14px; margin: 8px 0 10px; }
+.ms-batch h3:not(:first-child) { margin-top: 18px; }
+.ms-batch button, .ms-batch input:not([type=checkbox]), .ms-batch select { padding: 6px 8px; border: 1px solid var(--border, #cbd5df); border-radius: 4px; }
+.ms-batch button { cursor: pointer; margin: 4px 5px 4px 0; }
+.ms-batch button:disabled { cursor: default; opacity: .55; }
+.ms-batch-field { display: inline-flex; flex-direction: column; gap: 5px; margin: 0 8px 6px 0; max-width: 100%; }
+.ms-batch-field:has(input[type=checkbox]) { flex-direction: row; align-items: center; margin-top: 8px; }
+.ms-batch input, .ms-batch select { max-width: 100%; min-width: 0; box-sizing: border-box; }
+.ms-batch input[type=file] { width: 270px; }
+.ms-batch-runs { border-block: 1px solid var(--border, #cbd5df); }
+.ms-batch-run { display: grid; grid-template-columns: 22px minmax(160px, 1fr) 110px 70px; gap: 4px 8px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--border, #cbd5df); }
+.ms-batch-run:last-child { border-bottom: 0; }
+.ms-batch-run .ms-batch-field { margin: 0; }
+.ms-batch-run small { grid-column: 2 / -1; color: var(--muted, #626c79); overflow-wrap: anywhere; }
+.ms-batch-order { display: flex; }
+.ms-batch-order button { padding: 6px 8px; }
+.ms-batch-result { min-width: 0; position: sticky; top: 0; align-self: start; }
+.ms-batch-preview { padding: 10px; border: 1px solid var(--border, #cbd5df); border-radius: 6px; }
+.ms-batch-preview svg { display: block; width: 100%; height: auto; background: white; }
+.ms-batch-preview pre { white-space: pre-wrap; max-height: 140px; overflow: auto; }
+@media (max-width: 1080px) { .ms-batch-layout { grid-template-columns: 1fr; } .ms-batch-result { position: static; } }

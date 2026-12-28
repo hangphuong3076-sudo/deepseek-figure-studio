@@ -1,0 +1,11 @@
+- insert:
+    - id: scix-figure-studio
+      name: scix-figure-studio
+      config:
+        python: !!js process.env.SCIX_FIGURE_PYTHON || ''
+    - id: scix-figure-studio-skills
+      name: '@deepseek-ai/dsh-skill-filesystem'
+      config:
+        providerName: scix-figure-studio
+        bundledSkillDir: !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('scix-figure-studio/package.json')), 'skills')
+        watch: false

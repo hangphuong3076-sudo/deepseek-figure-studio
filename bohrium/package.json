@@ -1,0 +1,37 @@
+{
+  "name": "scix-figure-studio",
+  "displayName": "科研绘图助理",
+  "version": "1.16.3",
+  "type": "module",
+  "license": "MIT",
+  "description": "选图、选模板、放入原始数据，直接得到 SVG、PDF 和 300 DPI PNG。由固定代码读取仪器文件和表格并绘制，附可编辑工程和数据来源记录；四个模板都不合适时，可把参考截图和数据交给 AI 定制。",
+  "keywords": [
+    "科研绘图",
+    "原始数据",
+    "Raman",
+    "HER",
+    "酶动力学",
+    "DSF",
+    "仪器分析",
+    "误差棒"
+  ],
+  "exports": {
+    ".": "./bohrium/host.js",
+    "./client": "./bohrium/client.js",
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "platforms": [
+        "win32"
+      ]
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

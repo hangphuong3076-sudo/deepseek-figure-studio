@@ -10,8 +10,9 @@
 |---|---|---|
 | DeepSeek Harness | `dsh-figure-studio-1.11.0.tgz` | 准备 Python 依赖，使用宿主插件管理器安装。[安装指南](INSTALL.md) |
 | Windows x64 免安装工作台 | `DeepSeekFigureStudio-1.11.0-win64-portable.zip` | 完整解压后双击「启动工作台.bat」，内含 Python 和 Node.js。 |
+| 玻尔·科学空间（Windows x64） | [`scix-figure-studio-1.16.3-win-x64.zip`](https://github.com/hangphuong3076-sudo/deepseek-figure-studio/releases/download/bohrium-v1.16.3/scix-figure-studio-1.16.3-win-x64.zip) | 在玻尔的插件管理里添加。[介绍和源码](bohrium/README.md) |
 
-[图文操作手册](docs/user-guide.md)
+[图文操作手册](docs/user-guide.md) · [复评要求核对](docs/review-fixes.md)
 
 ## 双栏数据图与本地对比
 
